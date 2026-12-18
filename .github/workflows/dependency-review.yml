@@ -19,10 +19,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@v5
         with:
           # Moderate rather than high: this framework parses input a peer controls, and a moderate
           # advisory in something on that path is worth a conversation before the merge rather than

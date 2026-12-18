@@ -139,7 +139,7 @@ public final class CompressionStage {
      * {@link #WIRE_FRAME_LENGTH_CEILING}, found once at class initialization by searching against the
      * Zstandard binding this module was actually built with, rather than a number carried over from its
      * formula by hand and left to drift the next time that formula changes. Measured against Zstandard
-     * {@code 1.5.7-16}: {@code 2_088_988} bytes.
+     * {@code 1.6.0-2}: {@code 2_088_988} bytes.
      */
     public static final int LARGEST_UNCOMPRESSED_LENGTH = computeLargestUncompressedLength();
 

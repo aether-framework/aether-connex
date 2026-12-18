@@ -7,8 +7,6 @@ import de.splatgames.aether.connex.api.protocol.PhaseId;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.SslHandler;
-import io.netty.handler.ssl.util.SelfSignedCertificate;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -66,7 +64,7 @@ class TranscriptBindingTest {
 
     private static final byte[] PROLOGUE_DIGEST_ONE_BIT_APART = flipOneBitOf(PROLOGUE_DIGEST);
 
-    private static SelfSignedCertificate certificate;
+    private static TestCertificate certificate;
 
     private static X509ExtendedTrustManager trustManager;
 
@@ -75,20 +73,11 @@ class TranscriptBindingTest {
     private static Session secondConnection;
 
     @BeforeAll
-    @SuppressWarnings("deprecation")
     static void handshakeTwiceOverTwoIndependentConnections() throws Exception {
-        certificate = new SelfSignedCertificate(CERTIFIED_HOST);
+        certificate = TestCertificate.issuedFor(CERTIFIED_HOST);
         trustManager = trustManagerAccepting(certificate.cert());
         firstConnection = handshake();
         secondConnection = handshake();
-    }
-
-    @AfterAll
-    @SuppressWarnings("deprecation")
-    static void removeTheCertificateFiles() {
-        if (certificate != null) {
-            certificate.delete();
-        }
     }
 
     @Test
@@ -512,7 +501,6 @@ class TranscriptBindingTest {
     // A completed TLS 1.3 session survives the channel it was negotiated on: the exporter master
     // secret was captured during the handshake and stays readable, which is what lets the channels be
     // released here rather than held open for the whole class.
-    @SuppressWarnings("deprecation")
     private static Session handshake() {
         final SslHandler initiator = (SslHandler) TlsCryptoStage.forInitiator(trustManager)
                 .handoverAt(new CryptoHandover(

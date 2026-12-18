@@ -37,7 +37,7 @@ jobs:
     outputs:
       names: ${{ steps.discover.outputs.names }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: List every method annotated with FuzzTest
         id: discover
@@ -77,10 +77,10 @@ jobs:
       matrix:
         method: ${{ fromJSON(needs.methods.outputs.names) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
@@ -136,7 +136,7 @@ jobs:
       # "libFuzzer ran N executions" and not merely "the checkout happened".
       - name: Publish the corpus and any crash
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.method }}
           include-hidden-files: true

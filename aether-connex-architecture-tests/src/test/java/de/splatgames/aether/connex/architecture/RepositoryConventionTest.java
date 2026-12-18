@@ -21,6 +21,7 @@ import javax.xml.parsers.ParserConfigurationException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.lang.module.ModuleDescriptor;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -286,6 +287,8 @@ class RepositoryConventionTest {
     private static final Pattern DEPENDENCIES_BLOCK = Pattern.compile(
             "<dependencies>(.*?)</dependencies>", Pattern.DOTALL);
     private static final String NETTY_VERSION_FLOOR = "4.2.17.Final";
+    private static final Pattern NETTY_VERSION_PROPERTY = Pattern.compile(
+            "<netty\\.version>\\s*([0-9.]+)\\.Final\\s*</netty\\.version>");
     // The literal word lives only here, in a single named constant, rather than repeated in every
     // place this class talks about the rule; every javadoc comment below refers to "the forbidden
     // word" instead, which is also why this class does not need excluding from its own check on
@@ -907,11 +910,16 @@ class RepositoryConventionTest {
                         + "rule")
                 .containsPattern("<exclude>\\s*io\\.netty:\\*:\\[,\\s*"
                         + Pattern.quote(NETTY_VERSION_FLOOR) + "\\s*\\)\\s*</exclude>");
-        assertThat(rootPom)
-                .as("and the version actually resolved must sit on that floor rather than merely "
-                        + "above the range the enforcer refuses")
-                .containsPattern("<netty\\.version>\\s*" + Pattern.quote(NETTY_VERSION_FLOOR)
-                        + "\\s*</netty\\.version>");
+        final Matcher nettyVersion = NETTY_VERSION_PROPERTY.matcher(rootPom);
+        assertThat(nettyVersion.find())
+                .as("the root pom.xml must still name one final Netty version, or the comparison "
+                        + "below has nothing to read")
+                .isTrue();
+        assertThat(ModuleDescriptor.Version.parse(nettyVersion.group(1)))
+                .as("and the version this project builds with must be at or above that floor, "
+                        + "compared as numbers because 4.2.9 is older than 4.2.17")
+                .isGreaterThanOrEqualTo(ModuleDescriptor.Version.parse(
+                        NETTY_VERSION_FLOOR.replace(".Final", "")));
 
         // Read in both directions on purpose. Three of these four were named in comments here and
         // asserted nowhere, so deleting one from the pom changed no test result at all - measured on

@@ -19,9 +19,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.handler.ssl.SslHandler;
-import io.netty.handler.ssl.util.SelfSignedCertificate;
 import org.jetbrains.annotations.NotNull;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -58,26 +56,17 @@ class CoalescedClientHelloTest {
     // progress into a failed assertion rather than a build that hangs.
     private static final int MAX_HANDSHAKE_ROUNDS = 16;
 
-    private static SelfSignedCertificate certificate;
+    private static TestCertificate certificate;
 
     private static X509ExtendedTrustManager trustManager;
 
     private static TlsCryptoStage acceptorTls;
 
     @BeforeAll
-    @SuppressWarnings("deprecation")
     static void issueACertificateForTheHostTheInitiatorAsksFor() throws Exception {
-        certificate = new SelfSignedCertificate(CERTIFIED_HOST);
+        certificate = TestCertificate.issuedFor(CERTIFIED_HOST);
         trustManager = trustManagerAccepting(certificate.cert());
         acceptorTls = TlsCryptoStage.forAcceptor(certificate.key(), certificate.cert());
-    }
-
-    @AfterAll
-    @SuppressWarnings("deprecation")
-    static void removeTheCertificateFiles() {
-        if (certificate != null) {
-            certificate.delete();
-        }
     }
 
     @Test

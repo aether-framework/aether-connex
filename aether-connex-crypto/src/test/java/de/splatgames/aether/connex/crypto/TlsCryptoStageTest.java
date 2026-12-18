@@ -10,8 +10,6 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
-import io.netty.handler.ssl.util.SelfSignedCertificate;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -53,23 +51,14 @@ class TlsCryptoStageTest {
     // progress into a failed assertion rather than a build that hangs.
     private static final int MAX_HANDSHAKE_ROUNDS = 16;
 
-    private static SelfSignedCertificate certificate;
+    private static TestCertificate certificate;
 
     private static X509ExtendedTrustManager trustManager;
 
     @BeforeAll
-    @SuppressWarnings("deprecation")
     static void issueACertificateForOneHostOnly() throws Exception {
-        certificate = new SelfSignedCertificate(CERTIFIED_HOST);
+        certificate = TestCertificate.issuedFor(CERTIFIED_HOST);
         trustManager = trustManagerAccepting(certificate.cert());
-    }
-
-    @AfterAll
-    @SuppressWarnings("deprecation")
-    static void removeTheCertificateFiles() {
-        if (certificate != null) {
-            certificate.delete();
-        }
     }
 
     @Test
@@ -184,7 +173,6 @@ class TlsCryptoStageTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void forAcceptorRejectsANullPrivateKey() {
         assertThatThrownBy(() -> TlsCryptoStage.forAcceptor(null, certificate.cert()))
                 .isInstanceOf(NullPointerException.class)
@@ -192,7 +180,6 @@ class TlsCryptoStageTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void forAcceptorRejectsAnEmptyCertificateChain() {
         assertThatThrownBy(() -> TlsCryptoStage.forAcceptor(certificate.key()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -200,7 +187,6 @@ class TlsCryptoStageTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void forAcceptorRejectsANullCertificateInTheChain() {
         assertThatThrownBy(() -> TlsCryptoStage.forAcceptor(
                 certificate.key(), certificate.cert(), null))
@@ -218,7 +204,6 @@ class TlsCryptoStageTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void aStageBuiltForTheAcceptorRefusesToAnswerForTheInitiator() {
         final CryptoStage acceptorStage =
                 TlsCryptoStage.forAcceptor(certificate.key(), certificate.cert());
@@ -233,7 +218,6 @@ class TlsCryptoStageTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void anAcceptorStageAnswersEveryBoundaryAfterTheFirstWithNothing() {
         final CryptoStage stage = TlsCryptoStage.forAcceptor(certificate.key(), certificate.cert());
 
@@ -343,7 +327,6 @@ class TlsCryptoStageTest {
                 .handoverAt(firstBoundary(CryptoHandover.Role.INITIATOR, peer(peerHost)));
     }
 
-    @SuppressWarnings("deprecation")
     private static SslHandler acceptorHandler() {
         return (SslHandler) TlsCryptoStage.forAcceptor(certificate.key(), certificate.cert())
                 .handoverAt(firstBoundary(CryptoHandover.Role.ACCEPTOR, INITIATOR_ADDRESS));

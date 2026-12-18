@@ -87,36 +87,30 @@
         <!-- Reproducible builds: a fixed timestamp in every archive entry. -->
         <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
 
-        <!-- 4.2.17.Final is a floor, not a preference. GHSA-p85m-gvr3-788c (high, 2026-08-07):
-             on Java 25 sun.misc.Unsafe is gone, and with it the OpenSSL path lost hostname
+        <!-- 4.2.17.Final is the floor, and this may only ever be newer.
+             GHSA-p85m-gvr3-788c (high, 2026-08-07): on Java 25 sun.misc.Unsafe is gone, and with it the OpenSSL path lost hostname
              verification for a plain X509TrustManager. Both halves of that hit this project. The
              enforcer below rejects anything older rather than trusting this property. -->
-        <netty.version>4.2.17.Final</netty.version>
-        <zstd.version>1.5.7-16</zstd.version>
+        <netty.version>4.2.22.Final</netty.version>
+        <zstd.version>1.6.0-2</zstd.version>
         <slf4j.version>2.0.18</slf4j.version>
         <annotations.version>26.1.0</annotations.version>
         <datafixers.version>1.0.0-rc.1</datafixers.version>
 
-        <!-- JUnit is on 5.14.x. It used to be pinned there because jqwik pinned junit-platform
-             1.14.4 and a 6.x BOM would have split the platform across two versions on the test
-             classpath; jqwik is gone and nothing on this classpath pins the platform any more.
-             What remains is a plain choice of version rather than a constraint: 5.14.4 is what
-             this repository is tested against, and moving to 6.x is a change somebody may make on
-             its own merits. -->
-        <junit.version>5.14.4</junit.version>
+        <junit.version>6.1.3</junit.version>
         <assertj.version>3.27.7</assertj.version>
-        <archunit.version>1.5.0</archunit.version>
+        <archunit.version>1.5.1</archunit.version>
         <jazzer.version>0.30.0</jazzer.version>
         <jmh.version>1.37</jmh.version>
         <hdrhistogram.version>2.2.2</hdrhistogram.version>
 
-        <maven.compiler.plugin.version>3.15.0</maven.compiler.plugin.version>
-        <maven.enforcer.plugin.version>3.6.3</maven.enforcer.plugin.version>
-        <maven.surefire.plugin.version>3.5.6</maven.surefire.plugin.version>
-        <maven.failsafe.plugin.version>3.5.6</maven.failsafe.plugin.version>
+        <maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
+        <maven.enforcer.plugin.version>3.7.0</maven.enforcer.plugin.version>
+        <maven.surefire.plugin.version>3.7.0</maven.surefire.plugin.version>
+        <maven.failsafe.plugin.version>3.7.0</maven.failsafe.plugin.version>
         <maven.javadoc.plugin.version>3.12.0</maven.javadoc.plugin.version>
         <maven.checkstyle.plugin.version>3.6.0</maven.checkstyle.plugin.version>
-        <checkstyle.version>14.1.0</checkstyle.version>
+        <checkstyle.version>14.5.0</checkstyle.version>
         <maven.source.plugin.version>3.4.0</maven.source.plugin.version>
         <maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
         <central.publishing.plugin.version>0.12.0</central.publishing.plugin.version>
@@ -140,8 +134,8 @@
         <maven.clean.plugin.version>3.5.0</maven.clean.plugin.version>
         <maven.resources.plugin.version>3.5.0</maven.resources.plugin.version>
         <maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>
-        <maven.install.plugin.version>3.1.4</maven.install.plugin.version>
-        <maven.deploy.plugin.version>3.1.4</maven.deploy.plugin.version>
+        <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
+        <maven.deploy.plugin.version>3.2.0</maven.deploy.plugin.version>
         <maven.site.plugin.version>3.22.0</maven.site.plugin.version>
 
         <!-- Overridden to true in the three modules that are built and tested but never published. -->
