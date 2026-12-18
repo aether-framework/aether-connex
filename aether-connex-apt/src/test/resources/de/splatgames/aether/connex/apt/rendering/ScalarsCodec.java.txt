@@ -1,0 +1,36 @@
+// Generated from probe.Scalars by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+
+public final class ScalarsCodec {
+
+    private ScalarsCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("login");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<probe.Scalars> codec() {
+        return Codec.decoding(probe.Scalars.class, ScalarsCodec::decode);
+    }
+
+    private static probe.Scalars decode(final PacketBuffer $buffer) {
+        final java.lang.String username = $buffer.readString(16);
+        final int protocolVersion = $buffer.readVarInt();
+        final byte[] token = $buffer.readByteArray(8);
+        final boolean compressed = $buffer.readBoolean();
+        final java.time.DayOfWeek day = $buffer.readEnum(java.time.DayOfWeek.class);
+        return new probe.Scalars(username, protocolVersion, token, compressed, day);
+    }
+}

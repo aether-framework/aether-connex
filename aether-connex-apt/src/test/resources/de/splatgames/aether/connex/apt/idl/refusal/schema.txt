@@ -1,0 +1,199 @@
+# Every sentence this module refuses with, pinned whole.
+#
+# Assertions elsewhere check that a refusal contains the facts a developer needs. That is
+# not enough on its own: a substring assertion survives anything prepended or appended, so
+# a sentence can be corrupted at either end and every one of them stays green. This file
+# is the whole sentence, and a change to any of them is a diff here.
+#
+# A character outside printable ASCII is written as an escape, so that a file quoting a
+# control character back is still a file somebody can review.
+
+a first line that is not a marker at all
+AC5007@1:1
+A schema file's first line is its version marker, and this file's first line is not one: "packet Hello login TO_ACCEPTOR".
+Make the first line read "connex schema 1", with no leading space and no byte order mark.
+
+an empty file
+AC5007@1:1
+A schema file's first line is its version marker, and this file's first line is not one: "".
+Make the first line read "connex schema 1", with no leading space and no byte order mark.
+
+a marker naming a version with no reader
+AC5008@1:1
+This file's first line names a schema format version this release has no reader for: "connex schema 9".
+Write the file against a version this release reads, or build against a release that reads the version it was written for.
+
+a line beginning with no keyword this language has
+AC5009@4:3
+"frobnicate" begins no declaration this language has.
+Begin the line with package, packet, scalar, text, bytes or repeated, or with # to make it a comment.
+
+a word after repeated that names no shape
+AC5009@4:12
+"frobnicate" begins no declaration this language has.
+Begin the line with package, packet, scalar, text, bytes or repeated, or with # to make it a comment.
+
+a packet declaration missing a word
+AC5010@3:1
+This declaration states 3 words, which no form of it takes.
+Write it as: packet <name> <phase> <direction>.
+
+a repeated declaration with nothing after the keyword
+AC5010@4:3
+This declaration states 1 word, which no form of it takes.
+Write it as: repeated scalar, repeated text or repeated bytes.
+
+a packet name that is not a Java identifier
+AC5011@3:8
+A packet name is written as a Java identifier, and "9A" is not one.
+Spell it as a Java identifier: a letter, a digit, an underscore or a dollar sign, not starting with a digit and not a Java keyword.
+
+a package segment that is not a Java identifier
+AC5011@2:12
+A package name is a dotted sequence of Java identifiers, and "9a" in "de.9a" is not one.
+Spell every segment as a Java identifier: a letter, a digit, an underscore or a dollar sign, not starting with a digit and not a Java keyword.
+
+an enum type whose first segment is not a Java identifier
+AC5011@4:27
+An enum type is a dotted sequence of Java identifiers, and "9java" in "9java.time.DayOfWeek" is not one.
+Spell every segment as a Java identifier: a letter, a digit, an underscore or a dollar sign, not starting with a digit and not a Java keyword.
+
+a packet named a word Java reserves at a type declaration
+AC5012@3:8
+A packet becomes a Java type, and "record" is one of the words Java reserves at a type declaration even though it is a usable identifier everywhere else: permits, record, sealed, var, yield.
+Name the packet a word Java does not reserve at a type declaration.
+
+a component named the generated decode's own buffer parameter
+AC5013@4:8
+Component $buffer is named the local the generated decode method reserves for its own buffer parameter.
+Rename the component to anything else.
+
+a component named the count local a repeated sibling above it derives
+AC5013@5:8
+Component tags$count is named the count or index local the generated decode derives for a repeated component declared above it.
+Rename the component, or rename the repeated component whose derived local it collides with.
+
+a repeated component deriving a local a component above it already uses
+AC5013@5:17
+The generated decode derives a count and an index local from this repeated component's name, and tags$index, declared above it, is one of them.
+Rename this component, or rename the component whose name collides with the local derived from it.
+
+a maximum that is not written as a decimal integer
+AC5014@4:16
+A max bytes is written as a decimal integer, and "many" is not one.
+State the maximum as a plain decimal number between 1 and 2097151, with no sign, no leading zero and no digits from another numeral system.
+
+a maximum that is not greater than zero
+AC5015@4:16
+The max bytes stated here is 0, which is outside the range a length- or count-prefixed read can use.
+State a maximum between 1 and 2097151, chosen for what this component is worth allocating for.
+
+a maximum below zero
+AC5015@4:16
+The max bytes stated here is -1, which is outside the range a length- or count-prefixed read can use.
+State a maximum between 1 and 2097151, chosen for what this component is worth allocating for.
+
+a maximum above the largest a three-byte count can carry
+AC5015@4:16
+The max bytes stated here is 2097152, which is outside the range a length- or count-prefixed read can use.
+State a maximum between 1 and 2097151, chosen for what this component is worth allocating for.
+
+a maximum too large to be an int at all
+AC5015@4:16
+The max bytes stated here is 99999999999, which is outside the range a length- or count-prefixed read can use.
+State a maximum between 1 and 2097151, chosen for what this component is worth allocating for.
+
+a word that names no wire encoding
+AC5016@4:15
+"BOOLEANISH" names no wire encoding this framework has.
+Write the name of a Wire.Encoding constant, such as VAR_INT, INT or ENUM_ORDINAL.
+
+a word that names no packet direction
+AC5016@3:16
+"SIDEWAYS" names no packet direction this framework has.
+Write TO_ACCEPTOR for a packet the acceptor reads, or TO_INITIATOR for one the initiator reads.
+
+a phase name PhaseId refuses
+AC5017@3:10
+"\u0001" is not a phase name this framework accepts: A phase name must not contain whitespace or cont...
+Choose a phase name that is non-empty and free of whitespace, control characters, format characters and unpaired surrogates.
+
+an ENUM_ORDINAL scalar naming no enum type
+AC5018@4:14
+ENUM_ORDINAL renders readEnum(<type>.class), and this declaration names no enum type for it to read.
+Add the enum's fully qualified name as the last word of the declaration.
+
+an enum type stated beside an encoding that reads none
+AC5018@4:21
+Only a component encoded as ENUM_ORDINAL names an enum type, and this one is encoded as VAR_INT.
+Remove the enum type, or encode the component as ENUM_ORDINAL if that is what it carries.
+
+a component declared before any packet
+AC5019@2:3
+A component is declared before any packet line, so nothing says which packet reads it.
+Write a packet line above it, such as "packet Hello login TO_ACCEPTOR".
+
+a packet declared before any package
+AC5019@2:1
+This packet is declared before any package line, so nothing says which package a generator would write its codec into.
+Write a package line above it, such as "package com.example.protocol".
+
+two components of one packet named alike
+AC5020@5:8
+Component m is declared twice in one packet, which the generated decode cannot declare as two locals of one name.
+Rename one of the two components.
+
+two packets of one package named alike
+AC5020@4:8
+Packet A is declared twice in package de.a, which would generate two files claiming one path.
+Rename one of the two packets, or declare it in a different package.
+
+a file with more lines than the parse allows
+AC5021@3:1
+This schema file has more than 2 lines, which is the maximum this parse was given.
+Split the schema across several files, or parse it with a larger maximum if this file is genuinely that long.
+
+a line with more characters than the parse allows
+AC5022@1:9
+Line 1 is longer than 8 characters, which is the maximum this parse was given.
+Shorten the line: this language declares one packet or one component per line and needs no long ones.
+
+a first line that is a marker with one character too many
+AC5007@1:1
+A schema file's first line is its version marker, and this file's first line is not one: "connex schema 1 ".
+Make the first line read "connex schema 1", with no leading space and no byte order mark.
+
+a second version marker below the first line
+AC5024@3:1
+A version marker is a schema file's first line and this line is a second one, so this file is two schemas rather than one.
+Parse each schema on its own, or delete the marker line that begins the second one if the two were meant to be one file.
+
+a second version marker naming a version with no reader
+AC5024@3:1
+A version marker is a schema file's first line and this line is a second one, so this file is two schemas rather than one.
+Parse each schema on its own, or delete the marker line that begins the second one if the two were meant to be one file.
+
+a maximum spelled with a leading plus
+AC5014@4:16
+A max bytes is written as a decimal integer, and "+16" is not one.
+State the maximum as a plain decimal number between 1 and 2097151, with no sign, no leading zero and no digits from another numeral system.
+
+a maximum spelled with a leading zero
+AC5014@4:16
+A max bytes is written as a decimal integer, and "0016" is not one.
+State the maximum as a plain decimal number between 1 and 2097151, with no sign, no leading zero and no digits from another numeral system.
+
+a maximum spelled in another numeral system's digits
+AC5014@4:16
+A max bytes is written as a decimal integer, and "\u0661\u0666" is not one.
+State the maximum as a plain decimal number between 1 and 2097151, with no sign, no leading zero and no digits from another numeral system.
+
+a package line refused, and a packet below it that would repeat a name
+AC5011@4:12
+A package name is a dotted sequence of Java identifiers, and "9b" in "de.9b" is not one.
+Spell every segment as a Java identifier: a letter, a digit, an underscore or a dollar sign, not starting with a digit and not a Java keyword.
+
+a file carrying more mistakes than one parse reports
+AC5023@201:1
+This schema file carries more than 199 mistakes, which is as many as one parse reports.
+Fix the mistakes reported above and parse again; the rest of the file has not been read.

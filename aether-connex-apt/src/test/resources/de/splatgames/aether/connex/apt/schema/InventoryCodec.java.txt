@@ -1,0 +1,160 @@
+// Generated from probe.Inventory by de.splatgames.aether.connex.apt.idl.SchemaCodeGenerator.
+// Edit the schema and run the generator again; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+import java.util.ArrayList;
+
+public final class InventoryCodec {
+
+    private InventoryCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("play");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_INITIATOR;
+    }
+
+    public static Codec<probe.Inventory> codec() {
+        return Codec.decoding(probe.Inventory.class, InventoryCodec::decode);
+    }
+
+    private static probe.Inventory decode(final PacketBuffer $buffer) {
+        final int flags$count = $buffer.readVarInt();
+        if (flags$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component flags of probe.Inventory accepts at most 4 elements, but " + flags$count + " were announced.");
+        }
+        final java.util.List<java.lang.Boolean> flags = new ArrayList<>(Math.min(flags$count, $buffer.readableBytes()));
+        for (int flags$index = 0; flags$index < flags$count; flags$index++) {
+            flags.add($buffer.readBoolean());
+        }
+        final int octets$count = $buffer.readVarInt();
+        if (octets$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component octets of probe.Inventory accepts at most 4 elements, but " + octets$count + " were announced.");
+        }
+        final java.util.List<java.lang.Byte> octets = new ArrayList<>(Math.min(octets$count, $buffer.readableBytes()));
+        for (int octets$index = 0; octets$index < octets$count; octets$index++) {
+            octets.add($buffer.readByte());
+        }
+        final int smalls$count = $buffer.readVarInt();
+        if (smalls$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component smalls of probe.Inventory accepts at most 4 elements, but " + smalls$count + " were announced.");
+        }
+        final java.util.List<java.lang.Short> smalls = new ArrayList<>(Math.min(smalls$count, $buffer.readableBytes()));
+        for (int smalls$index = 0; smalls$index < smalls$count; smalls$index++) {
+            smalls.add($buffer.readShort());
+        }
+        final int fixedInts$count = $buffer.readVarInt();
+        if (fixedInts$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component fixedInts of probe.Inventory accepts at most 4 elements, but " + fixedInts$count + " were announced.");
+        }
+        final java.util.List<java.lang.Integer> fixedInts = new ArrayList<>(Math.min(fixedInts$count, $buffer.readableBytes()));
+        for (int fixedInts$index = 0; fixedInts$index < fixedInts$count; fixedInts$index++) {
+            fixedInts.add($buffer.readInt());
+        }
+        final int fixedLongs$count = $buffer.readVarInt();
+        if (fixedLongs$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component fixedLongs of probe.Inventory accepts at most 4 elements, but " + fixedLongs$count + " were announced.");
+        }
+        final java.util.List<java.lang.Long> fixedLongs = new ArrayList<>(Math.min(fixedLongs$count, $buffer.readableBytes()));
+        for (int fixedLongs$index = 0; fixedLongs$index < fixedLongs$count; fixedLongs$index++) {
+            fixedLongs.add($buffer.readLong());
+        }
+        final int singles$count = $buffer.readVarInt();
+        if (singles$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component singles of probe.Inventory accepts at most 4 elements, but " + singles$count + " were announced.");
+        }
+        final java.util.List<java.lang.Float> singles = new ArrayList<>(Math.min(singles$count, $buffer.readableBytes()));
+        for (int singles$index = 0; singles$index < singles$count; singles$index++) {
+            singles.add($buffer.readFloat());
+        }
+        final int doubles$count = $buffer.readVarInt();
+        if (doubles$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component doubles of probe.Inventory accepts at most 4 elements, but " + doubles$count + " were announced.");
+        }
+        final java.util.List<java.lang.Double> doubles = new ArrayList<>(Math.min(doubles$count, $buffer.readableBytes()));
+        for (int doubles$index = 0; doubles$index < doubles$count; doubles$index++) {
+            doubles.add($buffer.readDouble());
+        }
+        final int compactInts$count = $buffer.readVarInt();
+        if (compactInts$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component compactInts of probe.Inventory accepts at most 4 elements, but " + compactInts$count + " were announced.");
+        }
+        final java.util.List<java.lang.Integer> compactInts = new ArrayList<>(Math.min(compactInts$count, $buffer.readableBytes()));
+        for (int compactInts$index = 0; compactInts$index < compactInts$count; compactInts$index++) {
+            compactInts.add($buffer.readVarInt());
+        }
+        final int signedInts$count = $buffer.readVarInt();
+        if (signedInts$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component signedInts of probe.Inventory accepts at most 4 elements, but " + signedInts$count + " were announced.");
+        }
+        final java.util.List<java.lang.Integer> signedInts = new ArrayList<>(Math.min(signedInts$count, $buffer.readableBytes()));
+        for (int signedInts$index = 0; signedInts$index < signedInts$count; signedInts$index++) {
+            signedInts.add($buffer.readVarIntZigZag());
+        }
+        final int compactLongs$count = $buffer.readVarInt();
+        if (compactLongs$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component compactLongs of probe.Inventory accepts at most 4 elements, but " + compactLongs$count + " were announced.");
+        }
+        final java.util.List<java.lang.Long> compactLongs = new ArrayList<>(Math.min(compactLongs$count, $buffer.readableBytes()));
+        for (int compactLongs$index = 0; compactLongs$index < compactLongs$count; compactLongs$index++) {
+            compactLongs.add($buffer.readVarLong());
+        }
+        final int signedLongs$count = $buffer.readVarInt();
+        if (signedLongs$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component signedLongs of probe.Inventory accepts at most 4 elements, but " + signedLongs$count + " were announced.");
+        }
+        final java.util.List<java.lang.Long> signedLongs = new ArrayList<>(Math.min(signedLongs$count, $buffer.readableBytes()));
+        for (int signedLongs$index = 0; signedLongs$index < signedLongs$count; signedLongs$index++) {
+            signedLongs.add($buffer.readVarLongZigZag());
+        }
+        final int days$count = $buffer.readVarInt();
+        if (days$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component days of probe.Inventory accepts at most 4 elements, but " + days$count + " were announced.");
+        }
+        final java.util.List<java.time.DayOfWeek> days = new ArrayList<>(Math.min(days$count, $buffer.readableBytes()));
+        for (int days$index = 0; days$index < days$count; days$index++) {
+            days.add($buffer.readEnum(java.time.DayOfWeek.class));
+        }
+        final int tags$count = $buffer.readVarInt();
+        if (tags$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component tags of probe.Inventory accepts at most 4 elements, but " + tags$count + " were announced.");
+        }
+        final java.util.List<java.lang.String> tags = new ArrayList<>(Math.min(tags$count, $buffer.readableBytes()));
+        for (int tags$index = 0; tags$index < tags$count; tags$index++) {
+            tags.add($buffer.readString(8));
+        }
+        final int signatures$count = $buffer.readVarInt();
+        if (signatures$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component signatures of probe.Inventory accepts at most 4 elements, but " + signatures$count + " were announced.");
+        }
+        final java.util.List<byte[]> signatures = new ArrayList<>(Math.min(signatures$count, $buffer.readableBytes()));
+        for (int signatures$index = 0; signatures$index < signatures$count; signatures$index++) {
+            signatures.add($buffer.readByteArray(32));
+        }
+        return new probe.Inventory(flags, octets, smalls, fixedInts, fixedLongs, singles, doubles, compactInts, signedInts, compactLongs, signedLongs, days, tags, signatures);
+    }
+}

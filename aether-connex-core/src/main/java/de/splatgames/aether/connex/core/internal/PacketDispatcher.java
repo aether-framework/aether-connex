@@ -1,0 +1,1140 @@
+package de.splatgames.aether.connex.core.internal;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.PhaseBoundaryRefusedException;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.packet.Packet;
+import de.splatgames.aether.connex.api.packet.PacketListener;
+import de.splatgames.aether.connex.api.protocol.DispatchMode;
+import de.splatgames.aether.connex.api.protocol.PacketContext;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+import de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy;
+import de.splatgames.aether.connex.api.registry.Protocol;
+import de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.util.concurrent.EventExecutor;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Turns one frame into one packet and hands it to the listener that declared itself willing to
+ * receive it, or refuses it because the connection's current phase registers nothing under its id.
+ *
+ * <p>This is the engine's last inbound handler and the whole of what a packet's arrival costs: read
+ * the id, index the frozen table for the phase this connection is in and the direction it reads,
+ * decode with the codec that came back, and let the packet call its own method on the listener. A
+ * frame whose id resolves to nothing takes the phase's
+ * {@link de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy} instead, and no policy
+ * value delivers it.
+ *
+ * <h2>What is decided once, not per packet</h2>
+ *
+ * <p>The direction is a role of the connection rather than a property of a packet, so it is fixed
+ * for this handler's life and arrives in the constructor. The listeners arrive there too, one per
+ * phase, in the order
+ * {@link ProtocolTable#phaseIndex(de.splatgames.aether.connex.api.protocol.PhaseId)} assigns - an
+ * array a phase index addresses, never a map from a listener class to an instance, because that map
+ * would be the per-packet lookup this whole shape exists to avoid, wearing a different hat.
+ *
+ * <p>The phase is this handler's own state, written by {@link #enterPhase} and read by nothing
+ * outside this class. Entering a phase translates it into the table's index once, reads everything
+ * that phase was declared with out of the {@link de.splatgames.aether.connex.api.registry.Protocol}
+ * once, and picks that phase's listener out of the array once; the phase, the index, the policy and
+ * the listener are then plain fields the per-packet path reads.
+ * {@link de.splatgames.aether.connex.api.registry.Protocol#attributes(
+ * de.splatgames.aether.connex.api.protocol.PhaseId)}
+ * is backed by a real map lookup, which is exactly why it is called on phase entry and never on the
+ * path a packet takes - and why it is called once there rather than once per attribute, so that a
+ * phase change costs one lookup however many attributes a declaration carries.
+ *
+ * <p>{@link #dispatchMode()} is resolved at the same time and out of the same lookup, and it is one
+ * of the fields the per-packet path reads, because delivery branches on it. The branch is a field
+ * read and a comparison against an enum constant, taken once a packet has been decoded, so a phase
+ * that names no mode pays nothing for the existence of the other one.
+ *
+ * <h2>Where a decoded packet is handled</h2>
+ *
+ * <p>A phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD} has its packets
+ * handed to the executor this dispatcher was built with, and every other phase is handled inline, on
+ * the event loop that read the frame, before {@code channelRead} returns. One executor serves one
+ * connection for its whole life, which is where the ordering comes from: a single-threaded serial
+ * executor handles that connection's packets one at a time in the order they were handed over, so
+ * two packets that arrived in order are handled in order however long the first one takes.
+ *
+ * <p>That ordering is per connection <em>within one dispatch mode</em>, and the qualification is
+ * not a technicality. A packet of an inline phase is handled on the loop that read it, ahead of
+ * whatever this connection still has queued on its offload thread - so if the connection's mode
+ * changes while packets are queued, a packet that arrived later can be handled first. The change
+ * cannot come from an offloaded listener, which is refused with {@code AC4012}, and it cannot come
+ * from a packet of the offloaded phase itself for the same reason. What can still do it is an
+ * application's own thread calling
+ * {@link de.splatgames.aether.connex.api.connection.Connection#enterPhase} while packets are out,
+ * and a codec's {@code decode} doing the same from inside the read. Arrival {@code [0, 1, 2]} with
+ * the mode changed after {@code 0} was handed over is then handled {@code [2, 0, 1]}. Nothing here
+ * waits for the queue to drain at that boundary, on purpose: waiting is what an offloaded phase
+ * exists to avoid, and a phase change made from a thread with no position in the incoming stream
+ * already has no defined position in it - which is what
+ * {@link de.splatgames.aether.connex.api.connection.Connection#enterPhase} says of such a call.
+ *
+ * <p>A dispatcher built without an executor - the five-argument constructor - handles every phase
+ * inline, whatever that phase declared. That is a fallback rather than a failure and it is reported
+ * nowhere: {@link de.splatgames.aether.connex.ConnexChannel} supplies an executor for every
+ * connection whose protocol declares an offloaded phase, so the fallback is reachable only by
+ * constructing this class directly.
+ *
+ * <p>Only the delivery moves. The frame is read, the id resolved, the codec run and the frame
+ * released on the event loop for an offloaded phase exactly as for an inline one; what crosses the
+ * thread boundary is the decoded packet and nothing else. A codec that returns a packet holding an
+ * unretained slice of the frame therefore hands the offload thread bytes the event loop has already
+ * released - a packet is a value, and one that points back into the frame it was decoded from is not
+ * one.
+ *
+ * <p>A phase's {@link de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy} does not move
+ * with the delivery. A {@code Custom} callback, the flight recorder event and the rejection line all
+ * run on the event loop for an offloaded phase exactly as for an inline one, because a packet the
+ * phase registers nothing under was never decoded and there is nothing to hand over.
+ *
+ * <h2>The loop does not wait, and what that buys and costs</h2>
+ *
+ * <p>Nothing here holds a frame back while an offloaded packet is out. The next frame is decoded and
+ * delivered on the loop while the previous packet is still with the listener, which is what an
+ * offloaded phase is for: a connection whose listener waits is a connection that reads on rather
+ * than one that stops.
+ *
+ * <p>That is sound only because the phase cannot change underneath it. Which table decodes the next
+ * frame is settled while the previous packet is being handled, so a listener that moved the
+ * connection on would be asking for frames already decoded against the phase it is leaving to have
+ * been decoded against the phase it is entering. {@link de.splatgames.aether.connex.ConnexChannel}'s
+ * own connection refuses such a call with {@code AC4012} rather than obeying it, on the thread that
+ * made it, which is what leaves this class free to decode ahead.
+ *
+ * <p>What bounds the work a peer can pile up is this connection's own count of packets handed over
+ * and not yet handled, which has a maximum:
+ * {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}. A packet past it is refused
+ * with {@code AC4013} and ends this connection, in the same place and the same way a listener
+ * throwing does. So a peer writing faster than a listener handles costs that connection its life
+ * rather than costing the process memory nothing bounds.
+ *
+ * <p>The count is this connection's rather than the offload thread's, and that is the whole point of
+ * it. Connections share threads, so a maximum on a thread's queue would be reached by one
+ * connection's arrears and then refuse whichever connection happened to hand over next - a peer with
+ * a handful of connections and a few kilobytes of writes could end other people's connections. The
+ * refusal here falls on the connection that earned it, and a connection sharing its thread with one
+ * that has stopped draining is not affected at all.
+ *
+ * <h2>Whoever takes the frame owns it</h2>
+ *
+ * <p>The frame is released by this handler on every path it can leave by: delivered, dropped,
+ * refused, decoded into an exception, or handed to a listener that threw. That is why this extends
+ * {@link ChannelInboundHandlerAdapter} rather than {@code SimpleChannelInboundHandler}, whose
+ * automatic release would make the release invisible in the source and therefore unreviewable at
+ * the one place it can go wrong.
+ *
+ * <p>A packet the phase does not register costs the whole frame and nothing else. Nothing inside it
+ * is read, no reader index is advanced past anything, and the frame boundary the framing layer
+ * established is what keeps the stream in step - which is why a dropped packet cannot desynchronise
+ * a connection however many bytes it was carrying.
+ *
+ * <h2>What ends the connection, and why this class does it itself</h2>
+ *
+ * <p>Eight things end it: a frame with no packet id in it, a malformed id, an id the phase does not
+ * register while its policy is the closing one, a codec refusing the bytes, a listener throwing, a
+ * {@code Custom} policy callback throwing, this connection being further behind than
+ * {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION} allows, and an executor
+ * refusing to take an offloaded packet - which is what a pool that has been shut down answers a
+ * handover with. Each is reported through
+ * {@link ChannelHandlerContext#fireExceptionCaught(Throwable)} as itself, auto-read is turned off
+ * and the channel is closed here. The seventh is this framework's own {@code AC4013}, in the
+ * peer-misbehaved family, because a peer outrunning a listener is a normal operating condition and
+ * a caller has to be able to tell it apart by type from a mistake a developer made. The eighth is
+ * Netty's own exception in neither family, and it is reported as itself for the same reason the
+ * first six are: a connection whose packets cannot reach the thread that was to handle them is over,
+ * and wrapping the refusal would only hide which pool refused it.
+ *
+ * <p>One failure does not end it. {@code AC4012} - the refusal a listener of an offloaded phase gets
+ * when it asks its connection to change phase - is thrown at that listener, and if the listener does
+ * not catch it, it is announced into the pipeline here and the connection carries on in the phase it
+ * was in. That is what the catalog promises for that code, and a connection closed over a call
+ * this framework had already declined to make would make the promise false for every listener that
+ * does not wrap its own call in a {@code try}.
+ *
+ * <p>It happens once. The first of those seven ends the connection, and every later one on the same
+ * connection is discarded rather than reported: a peer is not told twice, a handler that answered
+ * one exception does not see it repeated for every frame that was already in hand, and an offloaded
+ * connection with several packets out cannot turn one bad phase into one exception per packet.
+ *
+ * <p>A dispatcher that has been taken out of the pipeline ends nothing. An offloaded packet handed
+ * over before {@link de.splatgames.aether.connex.ConnexChannel#uninstall} ran is still handled after
+ * it, and a listener throwing there must not turn a channel the application has taken back into one
+ * this framework closes and stops reading on. The failure is announced into that channel's own
+ * pipeline, from its head, so the application hears about its listener; nothing else is touched.
+ *
+ * <p>Closing is done here because nothing in Netty does it. An exception thrown out of
+ * {@code channelRead} is caught by the pipeline and, if no handler answers it, reaches
+ * {@code DefaultChannelPipeline.onUnhandledInboundException}, which logs a warning and leaves the
+ * connection open and reading - so a listener that threw would be followed by the next packet
+ * arriving as though nothing had happened. Closing is also not instantaneous: a handler nearer the
+ * head may defer it, so every frame arriving after a refusal is released and discarded rather than
+ * dispatched.
+ *
+ * <h2>Diagnostics</h2>
+ *
+ * <p>{@code AC4010} - a packet arrived under an id the current phase and direction registers
+ * nothing under, and that phase's policy is the closing one. A phase that would rather read on
+ * declares {@link de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy#drop()}, and one
+ * that wants to be told declares
+ * {@link de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy#custom}. {@code AC4013} - a
+ * peer has handed this connection more packets of an offloaded phase than its listener has handled,
+ * past {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}; the connection is ended
+ * rather than queueing another one, and a phase whose listener cannot keep up with what its peers
+ * send either does less in the listener or hands its own work to a pool it owns. {@code AC4011} - a
+ * codec decoded a packet without reading every byte its frame carried, so bytes after the packet's
+ * body were left uninterpreted; the frame is refused rather than accepted with trailing bytes
+ * nobody asked about, because otherwise every id would have as many valid encodings as there are
+ * ways to pad the frame behind it. Codes raised further down are passed through unchanged:
+ * {@code AC2004} for a frame too short to hold an id, {@code AC2000} and {@code AC2001} for an id
+ * that is not a well-formed variable-length integer, and whatever a codec reports for a body it
+ * will not accept.
+ *
+ * <p>The {@code AC4010} path also commits a
+ * {@link de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent} to the platform's
+ * flight recorder, and commits it for the dropping and the custom policy too, where no code is
+ * reported and no exception is raised - which is the only record a connection quietly discarding
+ * traffic leaves anywhere. An event is not a diagnostic and carries no code: a code is a thing a
+ * developer is told to act on, and this is a thing an operator queries afterwards.
+ *
+ * <p>The same path writes one line through {@link RejectionReporter}, which names the id, the phase,
+ * the direction, the policy and every phase the protocol does register that id in - the answer to
+ * "why did my packet not arrive" without a flight recording. It is off unless an operator enables
+ * that logger at {@code TRACE}, and it is bounded twice: one connection is worth
+ * {@link RejectionReporter#REPORTS_PER_CONNECTION} lines however many packets it refuses, and every
+ * connection together is worth {@link RejectionReporter#LINES_PER_SECOND} lines a second, because
+ * the first bound resets with every reconnect and the second is what a reconnecting peer cannot
+ * reset.
+ *
+ * <h2>Performance</h2>
+ *
+ * <p>The per-packet path consults no map, allocates nothing but the packet itself and the view the
+ * id is read through, and does one array read per lookup. The view is sixteen bytes when C2 cannot
+ * inline the read into this method and nothing when it can, which is not this class's to choose;
+ * {@code PacketDispatchCostTest} in this module measures what a packet actually costs and would
+ * fail if this class's dispatch stopped doing the work.
+ *
+ * <p>An offloaded packet costs the reading thread two objects more: the task the executor is handed,
+ * which by construction crosses a thread boundary and so cannot be scalar-replaced away, and the
+ * node the executor's queue puts it in. Nothing else is added - the backlog this connection counts
+ * on is one object for the connection's whole life, allocated in the constructor, and taking a place
+ * on it is an increment - and both are bounded by
+ * {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION};
+ * {@code PacketOffloadCostTest} in this module measures the pair, and is where that figure is
+ * recorded: an allocation this framework spends on purpose is held by the test that measures it
+ * rather than by a document that can drift from it.
+ *
+ * <h2>Thread safety</h2>
+ *
+ * <p>One instance per connection, and never shared. The phase, the resolved policy, the resolved
+ * dispatch mode, the resolved listener and the flag that says the connection has been refused are
+ * written only by this class's own code on that connection's event loop, so none of them is
+ * {@code volatile} and none of them may become so - the frozen table behind them is published once
+ * and read without coordination, and a fence here would say something is still being written to
+ * it.
+ *
+ * <p>Offloading leaves that untouched for everything a lookup reads. The work handed to the executor
+ * reads none of those fields: it carries the packet and the listener it was resolved against, and
+ * the one path that comes back - a listener throwing - comes back as a task on the event loop rather
+ * than as a write from the offload thread.
+ *
+ * <p>One piece of state is written by both threads, and it is named here rather than left to be
+ * found: the {@link OrderedOffloadDispatcher.Backlog} this connection counts its arrears on, raised
+ * on the loop before a handover and lowered on the offload thread when the listener returns. It is
+ * not read by a lookup, it holds nothing a packet is dispatched against, and it is a separate object
+ * precisely so that the coordination it needs is where it is needed rather than on the fields this
+ * class's per-packet path reads without any.
+ *
+ * {@snippet lang=java :
+ * // One table per protocol, shared by every connection; one dispatcher per connection.
+ * Protocol protocol = registry.build();
+ * ProtocolTable table = ProtocolTables.of(protocol);
+ *
+ * // One listener per declared phase, in the order the table indexes them.
+ * PacketListener[] listeners = new PacketListener[table.phaseCount()];
+ * listeners[table.phaseIndex(PhaseId.of("login"))] = new LoginHandler();
+ * listeners[table.phaseIndex(PhaseId.of("play"))] = new PlayHandler();
+ *
+ * // One thread out of the pool, kept by this connection for its whole life, so that the phases it
+ * // declared offloaded are handled in the order their packets arrived.
+ * EventExecutor forThisConnection = offload.forConnection();
+ *
+ * PacketDispatcher dispatcher = new PacketDispatcher(
+ *         table, protocol, PacketDirection.TO_ACCEPTOR, listeners, protocol.initialPhase(),
+ *         forThisConnection);
+ *
+ * // Later, on the connection's own event loop and from nowhere else.
+ * dispatcher.enterPhase(PhaseId.of("play"));
+ * }
+ *
+ * @author Erik Pförtner
+ * @see ProtocolTable
+ * @see de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy
+ * @since 0.1.0
+ */
+public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
+
+    /**
+     * The frozen table every lookup reads, shared by every connection speaking this protocol.
+     */
+    private final ProtocolTable table;
+
+    /**
+     * The definition the table was frozen from, held for one reason: it is where everything a phase
+     * was declared with lives, and {@link #enterPhase} is the only place that asks for it.
+     */
+    private final Protocol protocol;
+
+    /**
+     * The direction this connection reads, fixed for its life because a direction is a role of the
+     * connection rather than something a packet carries.
+     */
+    private final PacketDirection direction;
+
+    /**
+     * One listener per declared phase, indexed by the position
+     * {@link ProtocolTable#phaseIndex(PhaseId)} assigns. Cloned at construction so that a caller
+     * holding the array it passed in cannot swap a listener under a live connection.
+     */
+    private final PacketListener[] listeners;
+
+    /**
+     * The one thread this connection's offloaded packets are handled on, or {@code null} for a
+     * dispatcher that handles every phase inline.
+     *
+     * <p>Typed as Netty's {@link EventExecutor} rather than as the executor interface of the
+     * platform, and that is load-bearing rather than a preference: this class is on the lookup path
+     * the architecture tests hold to needing no coordination at all, and a field typed as the
+     * platform's interface would put this class's own bytecode into the package that rule bans, for
+     * a call the two interfaces spell identically.
+     *
+     * <p>Final and set once, so it needs no publication of its own beyond the one the constructor
+     * already gives every other field here.
+     */
+    private final @Nullable EventExecutor offload;
+
+    /**
+     * How many packets this connection has handed to {@link #offload} and not yet had handled, or
+     * {@code null} for a dispatcher that handles every phase inline and can therefore never have
+     * one outstanding.
+     *
+     * <p>One object, allocated once here and never again: the per-packet path raises the count
+     * before a handover and lowers it when the listener returns, and neither costs an allocation.
+     * It is what bounds this connection's arrears, and it is this connection's own, so a peer that
+     * outruns its listener ends its own connection and no other - which is why the count is here
+     * rather than on the thread the connection shares with others.
+     */
+    private final OrderedOffloadDispatcher.@Nullable Backlog backlog;
+
+    /**
+     * The phase this connection is in. Written only by {@link #enterPhase}, on this connection's own
+     * event loop, and read per packet only to name the phase in a refusal or a policy callback.
+     */
+    private PhaseId phase;
+
+    /**
+     * {@link #phase} as the table addresses it, resolved once on entry so that the per-packet path
+     * starts from an {@code int} rather than from a name that has to be scanned for.
+     */
+    private int phaseIndex;
+
+    /**
+     * What {@link #phase} does about a packet it does not register, resolved on entry because the
+     * only place a policy lives is a map on the protocol.
+     */
+    private UnexpectedPacketPolicy policy;
+
+    /**
+     * Where packets decoded in {@link #phase} are handled, resolved on entry out of what that phase
+     * was declared with.
+     *
+     * <p>Read on entry rather than per packet for the same reason {@link #policy} is: the only place
+     * a mode lives is a map on the protocol. Delivery branches on this field once a packet has been
+     * decoded, so on a dispatcher holding an executor it is both what the phase declared and where
+     * that phase's packets actually go.
+     */
+    private DispatchMode dispatchMode;
+
+    /**
+     * The listener packets decoded in {@link #phase} are handed to, picked out of {@link #listeners}
+     * on entry so that dispatch reads a field rather than an array.
+     */
+    private PacketListener listener;
+
+    /**
+     * Whether something terminal has already ended this connection.
+     *
+     * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
+     * because closing a channel is not instantaneous and a handler nearer the head may make it slow:
+     * every frame that arrives while the close is in flight must find a dispatcher that releases it
+     * and interprets nothing, rather than one still decoding packets for a connection that is over.
+     */
+    private boolean refused;
+
+    /**
+     * How many more unexpected packets this connection will write a log line about.
+     *
+     * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
+     * because the rejection path is the peer's to drive: a phase whose policy is the dropping one
+     * never closes the connection, so a line per refusal would let a peer that sends ids nothing
+     * registers write to an operator's disk as fast as it can write to the socket.
+     * {@link RejectionReporter#REPORTS_PER_CONNECTION} is the whole allowance one connection has,
+     * and only a line actually handed to the facade spends any of it. This field is one dispatcher's
+     * own count, and a dispatcher is built once per connection, so it does not by itself bound a peer
+     * that reconnects - {@link RejectionReporter#acquireProcessWideBudget()} is the second bound this
+     * class asks, held once for the whole JVM, for exactly that reason.
+     */
+    private int rejectionReportsLeft = RejectionReporter.REPORTS_PER_CONNECTION;
+
+    /**
+     * Creates a dispatcher that handles every phase on the connection's event loop, whatever that
+     * phase declared.
+     *
+     * <p>The same dispatcher {@link #PacketDispatcher(ProtocolTable, Protocol, PacketDirection,
+     * PacketListener[], PhaseId, EventExecutor)} builds with no executor to hand a phase's packets
+     * to. A phase declaring
+     * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD} is therefore
+     * handled inline here, which is a documented fallback rather than a refusal: the mode a phase
+     * declared is still what {@link #dispatchMode()} answers, and nothing about it is reported as a
+     * mistake. {@link de.splatgames.aether.connex.ConnexChannel#install} supplies an executor for
+     * every connection whose protocol declares an offloaded phase, so this constructor is the shape
+     * for a caller that has no pool to offload to and wants none.
+     *
+     * @param table        the frozen table for this protocol, shared by every connection
+     * @param protocol     the definition that table was frozen from, which is where everything the
+     *                     phases were declared with lives
+     * @param direction    the direction this connection reads, fixed for its life
+     * @param listeners    one listener per declared phase, in the order
+     *                     {@link ProtocolTable#phaseIndex(PhaseId)} assigns; copied, never held
+     * @param initialPhase the phase this connection starts in, which has to be the phase the
+     *                     protocol itself starts a connection in
+     * @throws NullPointerException     if any argument, or any element of the listener array, is
+     *                                  {@code null}
+     * @throws IllegalArgumentException under every condition the six-argument constructor names
+     */
+    public PacketDispatcher(final @NotNull ProtocolTable table,
+                            final @NotNull Protocol protocol,
+                            final @NotNull PacketDirection direction,
+                            final @NotNull PacketListener[] listeners,
+                            final @NotNull PhaseId initialPhase) {
+        this(table, protocol, direction, listeners, initialPhase, null);
+    }
+
+    /**
+     * Creates the dispatcher one connection reads through, and names the thread its offloaded phases
+     * are handled on.
+     *
+     * <p>Everything a packet's arrival needs is supplied here, because everything a packet's arrival
+     * needs has to be resolvable without a lookup. The table and the protocol are checked against
+     * each other: a table frozen from some other definition would index rows this protocol never
+     * declared, and the mistake would surface as a packet dispatched to the wrong listener rather
+     * than as anything a reader could trace back to this call. The initial phase is checked against
+     * the protocol too, and not only against the table: a phase the table holds but the protocol
+     * does not start a connection in is a dispatcher built to disagree with its own protocol about
+     * where a connection begins, which is the same kind of mistake as the other two and would
+     * otherwise surface only as whichever caller wired this dispatcher up choosing the wrong phase
+     * for it, silently.
+     *
+     * @param table        the frozen table for this protocol, shared by every connection
+     * @param protocol     the definition that table was frozen from, which is where everything the
+     *                     phases were declared with lives
+     * @param direction    the direction this connection reads, fixed for its life
+     * @param listeners    one listener per declared phase, in the order
+     *                     {@link ProtocolTable#phaseIndex(PhaseId)} assigns; copied, never held
+     * @param initialPhase the phase this connection starts in, which has to be the phase the
+     *                     protocol itself starts a connection in
+     * @param offload      the one thread this connection's offloaded packets are handled on, held
+     *                     for this dispatcher's life so that they are handled in the order they
+     *                     arrived, or {@code null} to handle every phase inline whatever it declared
+     * @throws NullPointerException     if any argument other than the executor, or any element of
+     *                                  the listener array, is {@code null}
+     * @throws IllegalArgumentException if the table and the protocol do not declare the same phases
+     *                                  in the same order, if the initial phase is not the one
+     *                                  {@link Protocol#initialPhase()} names, if there is not
+     *                                  exactly one listener per declared phase, if the initial
+     *                                  phase is not one the table holds, or if a phase's listener
+     *                                  does not implement the listener interface every id that
+     *                                  phase registers in this direction was declared against
+     */
+    public PacketDispatcher(final @NotNull ProtocolTable table,
+                            final @NotNull Protocol protocol,
+                            final @NotNull PacketDirection direction,
+                            final @NotNull PacketListener[] listeners,
+                            final @NotNull PhaseId initialPhase,
+                            final @Nullable EventExecutor offload) {
+        Objects.requireNonNull(table, "table");
+        Objects.requireNonNull(protocol, "protocol");
+        Objects.requireNonNull(direction, "direction");
+        Objects.requireNonNull(listeners, "listeners");
+        Objects.requireNonNull(initialPhase, "initialPhase");
+        requireTableOf(table, protocol);
+        if (!initialPhase.equals(protocol.initialPhase())) {
+            throw new IllegalArgumentException(
+                    "The protocol starts a connection in phase \"" + protocol.initialPhase().name()
+                            + "\" and this dispatcher was built to start in \"" + initialPhase.name()
+                            + "\", so it disagrees with the protocol it was handed about where a "
+                            + "connection begins.");
+        }
+        if (listeners.length != table.phaseCount()) {
+            throw new IllegalArgumentException(
+                    "A dispatcher is handed one listener per declared phase, so a table over "
+                            + table.phaseCount() + " phases takes " + table.phaseCount()
+                            + " listeners, not " + listeners.length + ".");
+        }
+        this.listeners = listeners.clone();
+        for (int index = 0; index < this.listeners.length; index++) {
+            Objects.requireNonNull(this.listeners[index],
+                    "listeners[" + index + "] for phase " + table.phase(index).name());
+        }
+        requireListenersMatchEveryRegistration(table, this.listeners, direction);
+        this.table = table;
+        this.protocol = protocol;
+        this.direction = direction;
+        this.offload = offload;
+        this.backlog = offload == null ? null : new OrderedOffloadDispatcher.Backlog();
+        enterPhase(initialPhase);
+    }
+
+    /**
+     * Refuses a listener array in which some phase's listener does not implement every listener
+     * interface an id registered in that phase and this direction was declared against.
+     *
+     * <p>{@link ProtocolTable#listener(int, PacketDirection, int)} answers which interface an id
+     * dispatches to, one id at a time; nothing before this method ever asked it. A phase legally
+     * registers two ids against two different listener interfaces, and the one listener instance a
+     * phase is handed has to implement all of them, or dispatch would reach an id whose registered
+     * interface the supplied instance does not have - a {@link ClassCastException} raised from the
+     * synthetic bridge method {@link #deliver} generates, on a peer's first packet under that id,
+     * rather than a mistake caught while the dispatcher is being built.
+     *
+     * @param table     the frozen table to walk, one phase and id at a time
+     * @param listeners the listener supplied for each phase, already null-checked and cloned
+     * @param direction the direction this dispatcher reads, which is the only one it ever asks about
+     * @throws IllegalArgumentException if some phase's listener does not implement an interface an
+     *                                  id in that phase and direction is registered against
+     */
+    private static void requireListenersMatchEveryRegistration(final @NotNull ProtocolTable table,
+                                                                final @NotNull PacketListener[] listeners,
+                                                                final @NotNull PacketDirection direction) {
+        for (int phaseIndex = 0; phaseIndex < table.phaseCount(); phaseIndex++) {
+            final int idCount = table.idsIndexed(phaseIndex, direction);
+            for (int packetId = 0; packetId < idCount; packetId++) {
+                final Class<? extends PacketListener> required = table.listener(phaseIndex, direction, packetId);
+                if (required == null) {
+                    continue;
+                }
+                final PacketListener supplied = listeners[phaseIndex];
+                if (!required.isInstance(supplied)) {
+                    throw new IllegalArgumentException(
+                            "Phase " + table.phase(phaseIndex).name() + " registers id " + packetId
+                                    + " in direction " + direction + " against listener interface "
+                                    + required.getName() + ", and the listener supplied for that "
+                                    + "phase is " + supplied.getClass().getName()
+                                    + ", which does not implement it. Every listener interface an "
+                                    + "id in a phase dispatches to has to be implemented by the one "
+                                    + "listener that phase is given.");
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the phase this connection is in.
+     *
+     * @return the phase every lookup is currently made in
+     */
+    public @NotNull PhaseId phase() {
+        return this.phase;
+    }
+
+    /**
+     * Returns where the packets of the phase this connection is in are handled.
+     *
+     * <p>Resolved once by {@link #enterPhase} out of what the phase was declared with, so this
+     * answers a field read and never a map lookup, and it changes only when the connection changes
+     * phase. A phase whose declaration named no mode answers {@link DispatchMode#EVENT_LOOP}.
+     *
+     * <p>What it is a statement about, and what it is not. Delivery takes this answer: a phase
+     * answering {@link DispatchMode#ORDERED_OFFLOAD} has its packets handed to this dispatcher's
+     * executor, and one answering {@link DispatchMode#EVENT_LOOP} is handled on the loop that read
+     * the frame. What it does not say is that a packet of this phase was in fact handled off the
+     * loop, because a dispatcher built without an executor handles every phase inline - so this is
+     * the declaration and where it is honored, never a reading of the thread a particular packet
+     * ran on.
+     *
+     * @return the dispatch mode the current phase was declared with
+     */
+    public @NotNull DispatchMode dispatchMode() {
+        return this.dispatchMode;
+    }
+
+    /**
+     * Returns whether this connection has already been ended by something its inbound side could not
+     * carry on from.
+     *
+     * <p>{@code true} from the moment {@link #end} has run, after which every frame that still arrives
+     * is released and discarded rather than dispatched, and after which this connection's next frame -
+     * if there is ever another one - will never be decoded at all. A caller deciding whether a phase
+     * change made against this dispatcher still means anything reads this first: the mechanism that
+     * moves a connection's phase is this class's own {@link #enterPhase}, which resolves and writes
+     * regardless of this flag, because refusing on it here would make one more thing for a caller
+     * already on this connection's event loop to get wrong instead of one thing this method answers.
+     *
+     * @return {@code true} once this connection has been ended by this handler
+     */
+    public boolean refused() {
+        return this.refused;
+    }
+
+    /**
+     * Moves this connection into another phase, resolving everything the per-packet path will read.
+     *
+     * <p>The index, the phase's declared attributes and the listener are all worked out here, which
+     * is the whole reason dispatch can be array reads and field reads alone. It is called on the
+     * connection's own event loop and from nowhere else: nothing here is coordinated, so a call from
+     * another thread would publish a phase some event loop may never see.
+     *
+     * <p>The attributes are read as one value rather than one lookup per attribute, so a phase
+     * change costs the protocol one map lookup whatever a declaration carries.
+     *
+     * <p>Nothing is written until all three have been resolved, so a phase this table does not hold
+     * leaves the connection in the phase it was already in rather than half-way into a new one.
+     *
+     * @param phase the phase to enter
+     * @throws NullPointerException     if the phase is {@code null}
+     * @throws IllegalArgumentException if this connection's table holds no such phase, which is a
+     *                                  mistake in the code asking for the change rather than
+     *                                  anything a peer can provoke
+     */
+    public void enterPhase(final @NotNull PhaseId phase) {
+        Objects.requireNonNull(phase, "phase");
+        final int index = this.table.phaseIndex(phase);
+        final PhaseAttributes declared = this.protocol.attributes(phase);
+        final PacketListener target = this.listeners[index];
+        this.phase = phase;
+        this.phaseIndex = index;
+        this.policy = declared.policy();
+        this.dispatchMode = declared.dispatchMode();
+        this.listener = target;
+    }
+
+    /**
+     * Reads one frame as one packet and hands it to this phase's listener, or takes the policy path
+     * because the phase registers nothing under the id it carried.
+     *
+     * <p>The frame is released before this method returns, whichever of those two happened and
+     * whether or not anything threw. A message that is not a {@link ByteBuf} is not this handler's -
+     * it is passed on untouched and this method does not release it, because whoever produced it
+     * decides who owns it. That message does not necessarily stay unreleased: this class is the
+     * engine's last inbound handler, but it is not necessarily the last handler in the pipeline a
+     * connection installs, and a message that reaches the tail unclaimed is released there by
+     * {@code DefaultChannelPipeline.onUnhandledInboundMessage} if it happens to be reference-counted.
+     *
+     * @param ctx     the context of this dispatcher's own connection, never handed outside the
+     *                framework
+     * @param message the frame the framing layer cut, or something another handler produced
+     */
+    @Override
+    public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message) {
+        if (!(message instanceof final ByteBuf frame)) {
+            ctx.fireChannelRead(message);
+            return;
+        }
+        try {
+            if (!this.refused) {
+                dispatch(ctx, frame);
+            }
+        } finally {
+            frame.release();
+        }
+    }
+
+    /**
+     * Reads the id, resolves it and either delivers the packet or refuses it.
+     *
+     * <p>One {@code try} around the whole of it, and one place that ends the connection, because
+     * every way this can fail means the same thing: this connection has stopped being one whose next
+     * frame is worth reading. A listener throwing is caught here rather than left to the pipeline,
+     * which would log it and read on. The handover to an offload executor is inside that same
+     * {@code try} for the same reason and for one more: an executor that refuses the task says so by
+     * throwing out of the handover, and the connection that could not reach its own thread ends
+     * exactly as one whose listener threw - without this method naming the refusal's type, which
+     * would put a class the lookup path may not depend on into this class's constant pool.
+     *
+     * @param ctx   the context of the connection this frame arrived on
+     * @param frame the frame's payload, released by the caller
+     */
+    private void dispatch(final @NotNull ChannelHandlerContext ctx, final @NotNull ByteBuf frame) {
+        // Read once, before anything below runs, and used for the whole of this dispatch: a frame is
+        // one position in the stream and has to be resolved, decoded and delivered against the one
+        // phase in force at that position - never against whatever this connection has since moved
+        // into. A codec's decode() is application code and this framework hands it nothing that stops
+        // it from reaching a live Connection and calling enterPhase from inside its own call, the way
+        // a listener already legitimately can; if that happened, reading this.phase/this.phaseIndex/
+        // this.listener/this.dispatchMode again afterwards would resolve the rest of this same frame
+        // against the phase being entered rather than the one it arrived in - and for the mode that
+        // would mean a packet decoded in an offloaded phase being handled on the loop, or the other
+        // way round, because a codec moved the connection on mid-frame.
+        final int dispatchPhaseIndex = this.phaseIndex;
+        final PhaseId dispatchPhase = this.phase;
+        final UnexpectedPacketPolicy dispatchPolicy = this.policy;
+        final PacketListener dispatchListener = this.listener;
+        final DispatchMode dispatchModeOfThisFrame = this.dispatchMode;
+        try {
+            final PacketBuffer buffer = PacketBuffer.wrapping(frame);
+            final int packetId = buffer.readVarInt();
+            final Codec<? extends Packet<?>> codec =
+                    this.table.codec(dispatchPhaseIndex, this.direction, packetId);
+            if (codec == null) {
+                unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
+                return;
+            }
+            final Packet<?> packet = codec.decode(buffer);
+            if (packet == null) {
+                throw new NullPointerException(
+                        "The codec " + codec + " registered for packet id " + packetId
+                                + " in phase " + dispatchPhase.name() + " decoded null, which violates "
+                                + "its contract of returning a non-null packet.");
+            }
+            requireFrameFullyConsumed(codec, packetId, buffer, dispatchPhase);
+            final EventExecutor offloadTo = this.offload;
+            // Read as a pair because they are written as one: a dispatcher built with an executor
+            // has a backlog and one built without has neither, and reading both here is what lets
+            // the handover below take a place on it without asking again whether there is one.
+            final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+            if (dispatchModeOfThisFrame == DispatchMode.ORDERED_OFFLOAD && offloadTo != null
+                    && connectionBacklog != null) {
+                handOver(ctx, packet, dispatchListener, offloadTo, connectionBacklog, dispatchPhase,
+                        packetId);
+            } else {
+                deliver(packet, dispatchListener);
+            }
+        } catch (final Throwable failure) {
+            end(ctx, failure);
+        }
+    }
+
+    /**
+     * Hands one decoded packet to this connection's offload thread, or refuses it because this
+     * connection is already as far behind as it is allowed to get.
+     *
+     * <p>The place on the backlog is taken before the executor is asked to take anything, which is
+     * what makes the refusal this connection's own rather than whichever connection happened to hand
+     * over next: the count is per connection, so a peer that outruns its own listener is told
+     * {@code AC4013} and every other connection sharing that thread carries on. A bound checked
+     * after the handover, or held by the thread's own queue, would refuse the wrong connection.
+     *
+     * <p>A place taken for a packet the executor then refuses is given back here rather than by the
+     * task, because there is no task: the handover threw instead of queueing one, and nothing will
+     * run a {@code finally} for a packet that never left this thread. The refusal is rethrown to the
+     * one place that ends this connection, which is what a pool that has stopped means for the
+     * connection whose packets were going to it.
+     *
+     * @param ctx               the context of the connection this packet arrived on
+     * @param packet            the packet the codec produced
+     * @param dispatchListener  the listener the phase this packet arrived in dispatches to
+     * @param offloadTo         the one thread this connection's offloaded packets are handled on
+     * @param connectionBacklog this connection's own count of packets handed over and not yet
+     *                          handled, which is what the place is taken on
+     * @param dispatchPhase     the phase this frame's dispatch was resolved against
+     * @param packetId          the id the frame carried, named in the refusal
+     * @throws ProtocolViolationException {@code AC4013} if this connection already holds
+     *                                    {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}
+     *                                    packets that have been handed over and not yet handled
+     */
+    private void handOver(final @NotNull ChannelHandlerContext ctx,
+                          final @NotNull Packet<?> packet,
+                          final @NotNull PacketListener dispatchListener,
+                          final @NotNull EventExecutor offloadTo,
+                          final OrderedOffloadDispatcher.@NotNull Backlog connectionBacklog,
+                          final @NotNull PhaseId dispatchPhase,
+                          final int packetId) {
+        if (!connectionBacklog.reserve()) {
+            throw new ProtocolViolationException(
+                    Diagnostics.OFFLOAD_BACKLOG_TOO_LONG,
+                    "This connection has handed "
+                            + OrderedOffloadDispatcher.MAX_PENDING_PACKETS_PER_CONNECTION
+                            + " packets of phase " + dispatchPhase.name()
+                            + " to the thread that handles them and none of them has been handled "
+                            + "yet, so packet id " + packetId + " is refused rather than queued "
+                            + "behind them.",
+                    dispatchPhase, this.direction, packetId);
+        }
+        try {
+            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener));
+        } catch (final Throwable theExecutorWouldNotTakeIt) {
+            connectionBacklog.release();
+            throw theExecutorWouldNotTakeIt;
+        }
+    }
+
+    /**
+     * Hands a packet to the listener on this connection's offload thread, and brings a failure back
+     * to the event loop.
+     *
+     * <p>The one piece of this class that runs anywhere but the event loop, and it reads no field of
+     * this class at all: the packet and the listener it is handed were resolved on the loop against
+     * the phase the frame arrived in, and nothing else is needed to hand one to the other.
+     *
+     * <p>A listener that throws is answered where every other failure is answered, which means
+     * getting back onto the event loop first. {@link #end} turns auto-read off, writes the flag that
+     * makes every later frame a discarded one and edits the pipeline, and doing any of that from an
+     * offload thread would be the first write to this connection's state from somewhere other than
+     * its own loop. The consequence a reader has to know: between the throw and that task running,
+     * frames already in flight are still decoded and delivered, because nothing has refused the
+     * connection yet.
+     *
+     * <p>One throw is answered differently, and it is the one this framework raised itself. A
+     * listener of an offloaded phase that asks its connection to change phase is refused with
+     * {@code AC4012}, thrown out of its own call, and the catalog's promise for that code is that
+     * nothing moves and the connection keeps reading. A refusal that the listener did not catch is
+     * therefore announced into the pipeline and does not end the connection: a developer who made
+     * that mistake gets the diagnostic and a connection that carries on, rather than a connection
+     * this framework closed over a call it had already declined to make. Every other failure, this
+     * framework's or the listener's own, ends the connection as before.
+     *
+     * <p>A loop that has stopped running tasks takes neither the failure nor anything else. The
+     * close is attempted anyway - the connection is over whatever this class does, because nothing
+     * is going to read from it again - and the failure is then rethrown, so that the executor
+     * running this task reports it. Rethrowing rather than swallowing is the whole of what keeps a
+     * listener's exception from disappearing on this path, and it costs nothing: the task is the
+     * last thing this connection had on that thread. The refusal's own type is deliberately not
+     * named in that {@code catch} - this class is on the lookup path, whose rule bans a dependency
+     * on {@code java.util.concurrent}, and that is the package Netty's refusal lives in.
+     *
+     * <p>The place this packet took on this connection's backlog is given back in a
+     * {@code finally}, so a listener that threw gives it back exactly as one that returned does.
+     *
+     * @param ctx      the context of the connection the packet arrived on, used only to get back
+     *                 onto its event loop and never handed outside the framework
+     * @param packet   the packet the codec produced, decoded on the event loop before the handover
+     * @param listener the listener the phase this packet arrived in dispatches to
+     */
+    private void deliverOffLoop(final @NotNull ChannelHandlerContext ctx,
+                                final @NotNull Packet<?> packet,
+                                final @NotNull PacketListener listener) {
+        try {
+            deliver(packet, listener);
+        } catch (final Throwable failure) {
+            reportOffLoopFailure(ctx, failure);
+        } finally {
+            final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+            if (connectionBacklog != null) {
+                connectionBacklog.release();
+            }
+        }
+    }
+
+    /**
+     * Brings a failure raised on the offload thread back to the event loop that owns the connection.
+     *
+     * @param ctx     the context of the connection the packet arrived on
+     * @param failure what the listener threw, or what this framework refused it with
+     */
+    private void reportOffLoopFailure(final @NotNull ChannelHandlerContext ctx,
+                                      final @NotNull Throwable failure) {
+        try {
+            if (isAPhaseChangeThisFrameworkDeclined(failure)) {
+                ctx.executor().execute(() -> ctx.channel().pipeline().fireExceptionCaught(failure));
+                return;
+            }
+            ctx.executor().execute(() -> end(ctx, failure));
+        } catch (final Throwable theLoopIsGone) {
+            try {
+                ctx.channel().close();
+            } catch (final Throwable theChannelIsGoneToo) {
+                failure.addSuppressed(theChannelIsGoneToo);
+            }
+            if (failure instanceof final RuntimeException unchecked) {
+                throw unchecked;
+            }
+            if (failure instanceof final Error fatal) {
+                throw fatal;
+            }
+            throw new IllegalStateException(
+                    "A listener of an offloaded phase failed and this connection's event loop had "
+                            + "already stopped, so nothing could be told about it there.", failure);
+        }
+    }
+
+    /**
+     * Answers whether a failure is this framework's own refusal of a phase change asked for from an
+     * offloaded listener, which is the one failure that must not end the connection.
+     *
+     * <p>{@code AC4012} is raised at the call the listener made, and what the catalog promises for
+     * it is that the connection stays in the phase it was in and keeps reading. A refusal that
+     * reaches this class uncaught is a developer who did not catch it, not a connection that has
+     * stopped working, and closing over it would make the promise false for every listener that does
+     * not wrap its own call.
+     *
+     * @param failure what the listener threw
+     * @return {@code true} if this is the {@code AC4012} refusal and the connection is to carry on
+     */
+    private static boolean isAPhaseChangeThisFrameworkDeclined(final @NotNull Throwable failure) {
+        return failure instanceof final PhaseBoundaryRefusedException refused
+                && Diagnostics.PHASE_CHANGE_FROM_AN_OFFLOADED_LISTENER.equals(refused.code());
+    }
+
+    /**
+     * Refuses a frame whose codec decoded a packet without reading every byte the frame carried.
+     *
+     * <p>A frame is one packet's whole encoding, and a codec that stops short leaves bytes this
+     * dispatcher never interprets - so accepting the packet anyway would give every registered id as
+     * many valid wire encodings as there are ways to pad the bytes after it, up to the framing
+     * layer's own limit. That is the canonicity a codec's own decode is required to have, lifted to
+     * the frame boundary where no single codec's own round-trip test can see it. {@code AC4011} is
+     * the code for it.
+     *
+     * @param codec         the codec that decoded the packet, named in the report so the mismatch can
+     *                      be traced back to it
+     * @param packetId      the id the frame carried
+     * @param buffer        the view the codec read the packet through
+     * @param dispatchPhase the phase this frame's dispatch was resolved against, read once before
+     *                      {@code codec.decode} ran rather than off this dispatcher's current field -
+     *                      a decode that itself moved this connection on must not make this refusal
+     *                      name the phase being entered instead of the one this frame arrived in
+     * @throws ProtocolViolationException if the buffer still holds bytes after the codec returned
+     */
+    private void requireFrameFullyConsumed(final @NotNull Codec<? extends Packet<?>> codec,
+                                           final int packetId,
+                                           final @NotNull PacketBuffer buffer,
+                                           final @NotNull PhaseId dispatchPhase) {
+        final int trailing = buffer.readableBytes();
+        if (trailing > 0) {
+            throw new ProtocolViolationException(
+                    Diagnostics.PACKET_TRAILING_BYTES_AFTER_BODY,
+                    "The codec " + codec + " for packet id " + packetId + " in phase "
+                            + dispatchPhase.name() + " left " + trailing
+                            + " byte(s) unread at the end of the frame.",
+                    dispatchPhase, this.direction, packetId);
+        }
+    }
+
+    /**
+     * Answers a packet the current phase and direction registers nothing under, and never delivers
+     * it.
+     *
+     * <p>The one place {@code AC4010} is reported. The set of answers is closed by the compiler
+     * rather than by a default clause: there
+     * is deliberately no fourth case that hands the packet on, and adding one would have to be
+     * written into the sealed hierarchy one module away before it could be written here.
+     *
+     * <p>The frame is not read from and not advanced. The id has already been taken off it and
+     * whatever follows is left where it lies, because the frame boundary rather than a byte count is
+     * what keeps the stream in step.
+     *
+     * <p>The rejection is announced to the platform's flight recorder before the policy runs, as a
+     * {@link de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent}, so all three
+     * answers are recorded alike: a packet the phase does not register was refused whether the
+     * connection then closed, the frame was dropped, or a callback was told about it. Nothing is
+     * recorded, and nothing is read to record, unless a recording is running with that event
+     * enabled.
+     *
+     * <p>The line {@link RejectionReporter} writes is produced at the same point and under the same
+     * rule: before the policy runs, so that all three answers read alike, and only if something is
+     * listening. What it costs when nothing is is nothing at all - see {@link #reportTheRejection}.
+     *
+     * @param ctx            the context of the connection the packet arrived on
+     * @param packetId       the id the peer sent, which is whatever it chose to send
+     * @param dispatchPhase  the phase this frame's dispatch was resolved against, read once before
+     *                       this method ran rather than off this dispatcher's current field, for the
+     *                       same reason {@link #requireFrameFullyConsumed} takes it as a parameter
+     * @param dispatchPolicy that phase's policy, resolved at the same time and for the same reason
+     */
+    private void unexpected(final @NotNull ChannelHandlerContext ctx, final int packetId,
+                            final @NotNull PhaseId dispatchPhase,
+                            final @NotNull UnexpectedPacketPolicy dispatchPolicy) {
+        recordTheRejection(ctx, packetId, dispatchPhase);
+        reportTheRejection(packetId, dispatchPhase, dispatchPolicy);
+        switch (dispatchPolicy) {
+            case UnexpectedPacketPolicy.Close ignored -> end(ctx, new ProtocolViolationException(
+                    Diagnostics.PACKET_NOT_REGISTERED_IN_PHASE,
+                    "Packet id " + packetId + " is registered in neither this phase nor this "
+                            + "direction, and this phase closes on a packet it does not expect.",
+                    dispatchPhase, this.direction, packetId));
+            case UnexpectedPacketPolicy.Drop ignored -> {
+                // The whole frame is discarded by the caller's release. Nothing else is owed: the
+                // policy carries no obligation to advance a reader past anything.
+            }
+            case UnexpectedPacketPolicy.Custom custom ->
+                    custom.handle(new PacketContext(dispatchPhase, this.direction, packetId));
+        }
+    }
+
+    /**
+     * Records the rejection to the platform's flight recorder, or does nothing at all.
+     *
+     * <p>The check comes before anything is read for the event, because a phase whose policy is the
+     * dropping one answers an unexpected packet without ending the connection - so this is a path a
+     * peer can drive as fast as it can write frames, and a peer must not be able to make this
+     * handler do work nobody asked to record.
+     *
+     * <p>The identity written on the event is the channel's rather than the peer's address, because
+     * it is the one value {@code PhaseSwitch} can put on
+     * {@link de.splatgames.aether.connex.core.internal.jfr.PhaseChangedEvent} as well, and two
+     * events that name a connection differently cannot be read together.
+     *
+     * @param ctx           the context of the connection the packet arrived on, read for the
+     *                      channel's identity and nothing else
+     * @param packetId      the id the peer sent
+     * @param dispatchPhase the phase this frame's dispatch was resolved against
+     */
+    private void recordTheRejection(final @NotNull ChannelHandlerContext ctx, final int packetId,
+                                    final @NotNull PhaseId dispatchPhase) {
+        if (!PacketRejectedEvent.isRecording()) {
+            return;
+        }
+        final PacketRejectedEvent event = new PacketRejectedEvent();
+        event.connection = ctx.channel().id().asLongText();
+        event.phase = dispatchPhase.name();
+        event.direction = this.direction.name();
+        event.packetId = packetId;
+        event.commit();
+    }
+
+    /**
+     * Writes the one line that says why this packet did not arrive, or does nothing at all.
+     *
+     * <p>Three questions, in this order and for three different reasons. The per-connection budget
+     * is asked first because it is an {@code int} against a field and because a connection that has
+     * spent its allowance is not to consult a logger per frame for the rest of its life. The level is
+     * asked second, through {@link RejectionReporter#isReporting()}, because the facade's own
+     * placeholder form would have evaluated and gathered the arguments before looking at the level -
+     * so asking here is the whole of what makes a disabled level cost nothing. The process-wide
+     * budget is asked last, through {@link RejectionReporter#acquireProcessWideBudget()}, because it
+     * is the one question that coordinates across every connection's thread and is worth paying only
+     * once the cheaper two have already agreed a line is wanted; it exists because this field is one
+     * dispatcher's own count and a peer that closes and reconnects gets a fresh dispatcher and a
+     * fresh count, so nothing about this field alone bounds how many lines a reconnecting peer costs
+     * an operator's disk.
+     *
+     * <p>A refusal that is not handed to {@link RejectionReporter#report} spends nothing, which is
+     * why the per-connection budget is decremented only once every question above has answered yes,
+     * rather than above them: a deployment that turns the level up in the middle of a long-lived
+     * connection gets the whole allowance rather than the remainder of one that was being spent while
+     * nobody was listening, and a connection throttled by the process-wide budget keeps the rest of
+     * its own allowance for later rather than losing it to a line nobody had room to write.
+     *
+     * @param packetId       the id the peer sent
+     * @param dispatchPhase  the phase this frame's dispatch was resolved against
+     * @param dispatchPolicy that phase's policy, resolved at the same time
+     */
+    private void reportTheRejection(final int packetId, final @NotNull PhaseId dispatchPhase,
+                                    final @NotNull UnexpectedPacketPolicy dispatchPolicy) {
+        if (this.rejectionReportsLeft == 0 || !RejectionReporter.isReporting()) {
+            return;
+        }
+        if (!RejectionReporter.acquireProcessWideBudget()) {
+            return;
+        }
+        this.rejectionReportsLeft--;
+        RejectionReporter.report(this.protocol, packetId, dispatchPhase, this.direction, dispatchPolicy,
+                this.rejectionReportsLeft == 0);
+    }
+
+    /**
+     * Hands a decoded packet to the listener by letting the packet call its own method on it.
+     *
+     * <p>The framework's one unchecked cast, concentrated here on purpose so that it sits in one
+     * place instead of in every implementation of
+     * {@link de.splatgames.aether.connex.api.packet.Packet#handle}. A packet registered against a
+     * listener interface it does not dispatch to would make this a {@link ClassCastException} raised
+     * from a synthetic bridge method, which is why
+     * {@link de.splatgames.aether.connex.api.registry.PacketRegistry#build()} refuses that pairing
+     * when the protocol is built and this method may assume it has not.
+     *
+     * @param packet   the packet the codec produced
+     * @param listener the listener the phase this connection is in dispatches to
+     */
+    @SuppressWarnings("unchecked")
+    private static void deliver(final @NotNull Packet<?> packet, final @NotNull PacketListener listener) {
+        ((Packet<PacketListener>) packet).handle(listener);
+    }
+
+    /**
+     * Ends the connection on something it cannot carry on from.
+     *
+     * <p>Three things happen, in this order and for this reason: the dispatcher records that it has
+     * given up, so that every frame arriving while the close is in flight is discarded rather than
+     * decoded; reading stops, so the connection asks for no more; and only then is the failure
+     * announced, because announcing it is what may rearrange the pipeline.
+     *
+     * <p>Only the first failure gets that far. A connection already ended returns here doing
+     * nothing, so one bad packet is one exception in the pipeline: the guard in {@code channelRead}
+     * keeps a later frame from being decoded at all, and this one keeps a second failure arriving
+     * from an offload thread behind the first from being reported again against a connection that is
+     * already closing.
+     *
+     * <p>A dispatcher that has already been taken out of the pipeline closes nothing and stops no
+     * reads. That channel belongs to the application again, which is what
+     * {@link de.splatgames.aether.connex.ConnexChannel#uninstall} promises it, and the only packet
+     * that can reach this method afterwards is one that was already on the offload thread when the
+     * uninstall ran. Its failure is announced from the head of the channel's own pipeline instead, so
+     * the application hears that its listener threw without this framework taking the channel back
+     * to close it.
+     *
+     * <p>The failure is reported as itself rather than wrapped, so a handler catching this
+     * framework's peer-misbehaved family by type catches a violation raised below this class exactly
+     * as it catches {@code AC4010}, and a defect in a listener arrives as the defect it is.
+     *
+     * @param ctx   the context of the connection to close
+     * @param cause what went wrong, whether the peer's doing or a listener's
+     */
+    private void end(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+        if (this.refused) {
+            return;
+        }
+        this.refused = true;
+        if (ctx.isRemoved()) {
+            ctx.channel().pipeline().fireExceptionCaught(cause);
+            return;
+        }
+        ctx.channel().config().setAutoRead(false);
+        ctx.fireExceptionCaught(cause);
+        ctx.close();
+    }
+
+    /**
+     * Refuses a table that was not frozen from this protocol.
+     *
+     * <p>A table assigns its phase indexes from the protocol's own phase order, so the two agree
+     * position by position or they are not a pair. Checked once, here, because every lookup
+     * afterwards trusts that an index means the same phase in both.
+     *
+     * @param table    the table to check
+     * @param protocol the definition it is supposed to have been frozen from
+     * @throws IllegalArgumentException if the two do not declare the same phases in the same order
+     */
+    private static void requireTableOf(final @NotNull ProtocolTable table, final @NotNull Protocol protocol) {
+        final List<PhaseId> declared = protocol.phases();
+        if (declared.size() != table.phaseCount()) {
+            throw new IllegalArgumentException(
+                    "This table holds " + table.phaseCount() + " phases and the protocol declares "
+                            + declared.size() + ", so it was frozen from some other definition.");
+        }
+        for (int index = 0; index < declared.size(); index++) {
+            if (!table.phase(index).equals(declared.get(index))) {
+                throw new IllegalArgumentException(
+                        "This table addresses phase " + index + " as \"" + table.phase(index).name()
+                                + "\" and the protocol declares \"" + declared.get(index).name()
+                                + "\" there, so it was frozen from some other definition.");
+            }
+        }
+    }
+}

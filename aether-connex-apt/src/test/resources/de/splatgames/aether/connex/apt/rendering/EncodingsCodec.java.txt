@@ -1,0 +1,43 @@
+// Generated from probe.Encodings by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+
+public final class EncodingsCodec {
+
+    private EncodingsCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("login");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<probe.Encodings> codec() {
+        return Codec.decoding(probe.Encodings.class, EncodingsCodec::decode);
+    }
+
+    private static probe.Encodings decode(final PacketBuffer $buffer) {
+        final boolean flag = $buffer.readBoolean();
+        final byte octet = $buffer.readByte();
+        final short small = $buffer.readShort();
+        final int fixedInt = $buffer.readInt();
+        final long fixedLong = $buffer.readLong();
+        final float single = $buffer.readFloat();
+        final double precise = $buffer.readDouble();
+        final int compactInt = $buffer.readVarInt();
+        final int signedInt = $buffer.readVarIntZigZag();
+        final long compactLong = $buffer.readVarLong();
+        final long signedLong = $buffer.readVarLongZigZag();
+        final java.time.DayOfWeek day = $buffer.readEnum(java.time.DayOfWeek.class);
+        return new probe.Encodings(flag, octet, small, fixedInt, fixedLong, single, precise, compactInt, signedInt, compactLong, signedLong, day);
+    }
+}

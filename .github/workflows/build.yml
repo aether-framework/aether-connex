@@ -1,0 +1,104 @@
+name: build
+
+# Pull requests and pushes to the long-lived branches. Nothing else: this workflow is a gate, not a
+# cron job.
+on:
+  push:
+    branches: [main, develop, 'release/**', 'hotfix/**']
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch makes the previous run irrelevant. Cancelling it frees a runner
+# instead of spending one on an answer nobody will read.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / JDK ${{ matrix.java }}
+    runs-on: ${{ matrix.os }}
+    # Only a build that hangs reaches this. A healthy one takes many times as long here as on a
+    # developer's machine, and a test run that hangs is ended by Maven after an hour (the profile
+    # "ci" in pom.xml), which must come first because it names the module that hung. A hang is not
+    # hypothetical: a committed corpus entry that reproduces an infinite loop gets no timeout from
+    # Jazzer, because the flag it would derive only ever reaches the native fuzzing driver and a
+    # regression replay never starts one.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux is where the platform transports live, so it is the primary target. Windows and
+        # macOS run because a path separator or a line ending breaks a build exactly once, and
+        # always on the machine nobody tested on.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 25 is the baseline and the floor the enforcer requires. 26 runs because a framework that
+        # only compiles on one JDK is a framework with a deadline.
+        java: ['25', '26']
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      # This is also where the fuzz corpus is replayed, with no profile and no extra flag: Jazzer
+      # runs a @FuzzTest as an ordinary parameterized test over the committed corpus unless
+      # JAZZER_FUZZ is set, and it is set nowhere in this workflow. Setting it here would turn a
+      # pull request into a fuzzing session; that belongs in fuzz.yml, on a schedule.
+      #
+      # The profile "ci" in pom.xml, which the runner's CI=true activates, bounds each forked test
+      # JVM: a hang fails with "There was a timeout in the fork" and names the module.
+      - name: Build and verify
+        shell: bash
+        run: mvn -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # The log of a run is shown to signed-in users only; this note is public.
+      - name: Name the errors
+        if: failure()
+        shell: bash
+        run: |
+          ERRORS="$(grep -aE '^\[ERROR\]|<<< (FAILURE|ERROR)' "$RUNNER_TEMP/build.log" | head -n 40 | cut -c 1-400 || true)"
+          ERRORS="${ERRORS//'%'/%25}"
+          ERRORS="${ERRORS//$'\r'/}"
+          echo "::error title=Build errors::${ERRORS//$'\n'/%0A}"
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.os }}-${{ matrix.java }}
+          path: '**/target/surefire-reports/**'
+          retention-days: 7
+
+  reproducible:
+    name: reproducible build
+    runs-on: ubuntu-latest
+    # Two packages with the tests skipped, so it is the cheapest job here; bounded alongside the
+    # others rather than left as the one job with no ceiling.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # project.build.outputTimestamp is only a claim until something checks it. Two builds of the
+      # same commit must produce identical archives; if they do not, the timestamp is decoration.
+      - name: Build twice and compare
+        run: |
+          mvn -B -ntp -DskipTests package
+          find . -name '*.jar' -exec sha256sum {} + | sort -k2 > /tmp/first.txt
+          mvn -B -ntp -DskipTests clean package
+          find . -name '*.jar' -exec sha256sum {} + | sort -k2 > /tmp/second.txt
+          diff /tmp/first.txt /tmp/second.txt

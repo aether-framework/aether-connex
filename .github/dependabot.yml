@@ -1,0 +1,56 @@
+# Dependabot keeps two things current: what the build compiles against, and what CI runs on.
+#
+# Weekly rather than daily. This reactor pins Netty through a BOM and a version floor the enforcer
+# checks, so a Netty bump is a decision to read rather than a patch to wave through - and a daily
+# cadence turns that decision into noise nobody reads.
+#
+# Every entry targets `develop`, because `main` takes nothing but a release or a hotfix branch, and
+# waits until a version is two weeks old: a release that turns out to be broken or compromised is
+# usually pulled within days.
+version: 2
+
+updates:
+  - package-ecosystem: maven
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    commit-message:
+      prefix: build
+    groups:
+      # One pull request for the test stack. A JUnit and an AssertJ bump land together or not at
+      # all, and reviewing them as five pull requests costs five reviews for one decision.
+      test-stack:
+        patterns:
+          - 'org.junit*:*'
+          - 'org.assertj:*'
+          - 'org.mockito:*'
+      # Maven's own plugins, likewise: they move together and a build that half-updates them is a
+      # build with two versions of the same behavior in it.
+      maven-plugins:
+        patterns:
+          - 'org.apache.maven.plugins:*'
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 14
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: ci

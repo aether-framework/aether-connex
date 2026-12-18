@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-core</artifactId>
+    <name>Aether Connex :: Core</name>
+    <description>The engine: framing, the frozen registry, dispatch, the connection lifecycle and the facade.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-codec</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-base</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-handler</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <!--
+                      Migration is a library a user calls where they need it, not a mechanism the
+                      dispatcher runs per packet. A per-packet mechanism on the dispatch path
+                      carries costs nobody sees in advance: offloaded delivery established that
+                      the expensive way, taking four attempts and finding a denial of service on
+                      the way, because handing work off per connection turned out to need a bound,
+                      an ordering promise and a way back out that none of its first three shapes
+                      had. Migration on that path would be the same discovery again.
+
+                      So the edge is refused rather than left undecided. It was undecided until
+                      2026-09-08, and that indecision is what left the hot-path proof with nothing
+                      to measure: there was no wiring to measure, and no rule saying there never
+                      would be.
+
+                      searchTransitive is what makes this worth writing. A direct dependency on
+                      migration would already fail the reactor as a cycle; the arrival this
+                      catches is the quiet one, through a third artifact that brought migration
+                      along with it.
+                    -->
+                    <execution>
+                        <id>enforce-core-migration-ban</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>de.splatgames.aether.connex:aether-connex-migration</exclude>
+                                        <exclude>de.splatgames.aether.connex:aether-connex-migration-datafixers</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>
+                                        aether-connex-core may not depend on aether-connex-migration
+                                        or on a dialect of it, at any depth. Migration reads and
+                                        rewrites what this engine carries, and it runs where a user
+                                        calls it rather than on the path every packet takes. An
+                                        engine that migrated per packet would pay for it on every
+                                        connection whether or not anything needed migrating.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                            <fail>true</fail>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

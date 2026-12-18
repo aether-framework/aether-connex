@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-codec</artifactId>
+    <name>Aether Connex :: Codec</name>
+    <description>The codecs that turn the values a packet carries into bytes and back, and the combinators that compose them. The abstraction they implement lives in aether-connex-api.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+
+        <!--
+          Jazzer drives the fuzz targets over the buffer reads and the composed codecs. The version
+          is managed in the root pom.
+
+          It runs in two modes and the build only ever sees one of them: with JAZZER_FUZZ unset,
+          which is what mvn verify does, every @FuzzTest is an ordinary parameterized test over the
+          empty input plus whatever is committed under
+          src/test/resources/.../BufferFuzzTestInputs/<method>/, so it costs a fraction of a second
+          and never mutates anything. Fuzzing is opt-in for a developer hunting a crash, one target
+          at a time: JAZZER_FUZZ=1 mvn test -Dtest=BufferFuzzTest#<method>.
+
+          Jazzer attaches its instrumentation agent to the running JVM itself rather than through a
+          -javaagent flag, which is why nothing here configures Surefire. Java 25 prints a warning
+          for that and a later JDK is expected to refuse it outright, which would break every
+          @FuzzTest in the reactor at once rather than only this module's.
+        -->
+        <dependency>
+            <groupId>com.code-intelligence</groupId>
+            <artifactId>jazzer-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <profile>
+            <id>property-harness</id>
+            <activation>
+                <property>
+                    <name>!maven.test.skip</name>
+                </property>
+            </activation>
+            <dependencies>
+                <!--
+                  The property harness - a generator, a shrinker and a seeded runner - lives in
+                  aether-connex-api's test sources, and the four properties every codec is held to are
+                  written against it. It is reached through that module's test-jar rather than copied,
+                  because two copies of a harness drift and the second one stops being the one that is
+                  fixed. It cannot be reached through aether-connex-testkit either: the testkit sits
+                  downstream of core, which sits downstream of this module, so a test here depending on it
+                  would be a cycle in the reactor.
+
+                  The version is spelled out because dependencyManagement keys on type as well as
+                  coordinates, so the managed entry for the plain jar does not cover this one.
+
+                  In a profile of its own because the release builds with -Dmaven.test.skip=true, which is what
+                  keeps that test-jar from being built and published; the root pom's release profile says why.
+                -->
+                <dependency>
+                    <groupId>de.splatgames.aether.connex</groupId>
+                    <artifactId>aether-connex-api</artifactId>
+                    <version>${project.version}</version>
+                    <type>test-jar</type>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+</project>

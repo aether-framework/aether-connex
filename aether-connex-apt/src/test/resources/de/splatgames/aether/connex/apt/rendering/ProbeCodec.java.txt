@@ -1,0 +1,56 @@
+// Generated from probe.Probe by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+import java.util.ArrayList;
+
+public final class ProbeCodec {
+
+    private ProbeCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("login");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<probe.Probe> codec() {
+        return Codec.decoding(probe.Probe.class, ProbeCodec::decode);
+    }
+
+    private static probe.Probe decode(final PacketBuffer $buffer) {
+        final java.lang.String username = $buffer.readString(16);
+        final int protocolVersion = $buffer.readVarInt();
+        final byte[] token = $buffer.readByteArray(8);
+        final boolean compressed = $buffer.readBoolean();
+        final int tags$count = $buffer.readVarInt();
+        if (tags$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component tags of probe.Probe accepts at most 4 elements, but " + tags$count + " were announced.");
+        }
+        final java.util.List<java.lang.String> tags = new ArrayList<>(Math.min(tags$count, $buffer.readableBytes()));
+        for (int tags$index = 0; tags$index < tags$count; tags$index++) {
+            tags.add($buffer.readString(8));
+        }
+        final int ids$count = $buffer.readVarInt();
+        if (ids$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component ids of probe.Probe accepts at most 4 elements, but " + ids$count + " were announced.");
+        }
+        final java.util.List<java.lang.Integer> ids = new ArrayList<>(Math.min(ids$count, $buffer.readableBytes()));
+        for (int ids$index = 0; ids$index < ids$count; ids$index++) {
+            ids.add($buffer.readVarInt());
+        }
+        return new probe.Probe(username, protocolVersion, token, compressed, tags, ids);
+    }
+}

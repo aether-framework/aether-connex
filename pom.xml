@@ -1,0 +1,769 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>de.splatgames.aether.connex</groupId>
+    <artifactId>aether-connex</artifactId>
+    <version>0.1.0</version>
+    <packaging>pom</packaging>
+
+    <name>Aether Connex</name>
+    <description>
+        A general-purpose, modular protocol framework on Netty. A connection sits in one protocol
+        phase at a time; packets are registered per phase and direction; a packet arriving where it
+        is not registered is handled by a policy the developer chooses.
+    </description>
+    <url>https://github.com/aether-framework/aether-connex</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <organization>
+        <name>Splatgames.de Software</name>
+        <url>https://splatgames.de</url>
+    </organization>
+
+    <developers>
+        <developer>
+            <id>splatcrafter</id>
+            <name>Erik Pförtner</name>
+            <organization>Splatgames.de Software</organization>
+            <roles>
+                <role>Lead Developer</role>
+            </roles>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/aether-framework/aether-connex.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/aether-framework/aether-connex.git</developerConnection>
+        <url>https://github.com/aether-framework/aether-connex</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub Issues</system>
+        <url>https://github.com/aether-framework/aether-connex/issues</url>
+    </issueManagement>
+
+    <modules>
+        <module>aether-connex-bom</module>
+        <module>aether-connex-api</module>
+        <module>aether-connex-codec</module>
+        <module>aether-connex-core</module>
+        <module>aether-connex-transport-platform</module>
+        <module>aether-connex-crypto</module>
+        <module>aether-connex-compression</module>
+        <module>aether-connex-migration</module>
+        <module>aether-connex-migration-datafixers</module>
+        <module>aether-connex-apt</module>
+        <module>aether-connex-testkit</module>
+        <module>aether-connex-architecture-tests</module>
+        <module>aether-connex-examples</module>
+        <module>aether-connex-benchmarks</module>
+    </modules>
+
+    <properties>
+        <!-- Java 25 is deliberate. A connection framework is chosen at the start of a project and
+             not swapped afterwards, so a low baseline buys reach this project does not need. It
+             also buys ExtendedSSLSession.exportKeyingMaterialData, which is @since 25 and which the
+             encryption handover depends on. Preview features are not merely discouraged: preview
+             bytecode carries minor version 65535 and loads on exactly one JDK version, so a
+             published artifact using them would be unusable for everyone else. -->
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- Filesystem-safe, and used below to keep the javadoc plugin's stale-data marker unique
+             per Maven invocation rather than per source change; see the javadoc plugin comment. -->
+        <maven.build.timestamp.format>yyyyMMddHHmmssSSS</maven.build.timestamp.format>
+        <!-- Reproducible builds: a fixed timestamp in every archive entry. -->
+        <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+
+        <!-- 4.2.17.Final is a floor, not a preference. GHSA-p85m-gvr3-788c (high, 2026-08-07):
+             on Java 25 sun.misc.Unsafe is gone, and with it the OpenSSL path lost hostname
+             verification for a plain X509TrustManager. Both halves of that hit this project. The
+             enforcer below rejects anything older rather than trusting this property. -->
+        <netty.version>4.2.17.Final</netty.version>
+        <zstd.version>1.5.7-16</zstd.version>
+        <slf4j.version>2.0.18</slf4j.version>
+        <annotations.version>26.1.0</annotations.version>
+        <datafixers.version>1.0.0-rc.1</datafixers.version>
+
+        <!-- JUnit is on 5.14.x. It used to be pinned there because jqwik pinned junit-platform
+             1.14.4 and a 6.x BOM would have split the platform across two versions on the test
+             classpath; jqwik is gone and nothing on this classpath pins the platform any more.
+             What remains is a plain choice of version rather than a constraint: 5.14.4 is what
+             this repository is tested against, and moving to 6.x is a change somebody may make on
+             its own merits. -->
+        <junit.version>5.14.4</junit.version>
+        <assertj.version>3.27.7</assertj.version>
+        <archunit.version>1.5.0</archunit.version>
+        <jazzer.version>0.30.0</jazzer.version>
+        <jmh.version>1.37</jmh.version>
+        <hdrhistogram.version>2.2.2</hdrhistogram.version>
+
+        <maven.compiler.plugin.version>3.15.0</maven.compiler.plugin.version>
+        <maven.enforcer.plugin.version>3.6.3</maven.enforcer.plugin.version>
+        <maven.surefire.plugin.version>3.5.6</maven.surefire.plugin.version>
+        <maven.failsafe.plugin.version>3.5.6</maven.failsafe.plugin.version>
+        <maven.javadoc.plugin.version>3.12.0</maven.javadoc.plugin.version>
+        <maven.checkstyle.plugin.version>3.6.0</maven.checkstyle.plugin.version>
+        <checkstyle.version>14.1.0</checkstyle.version>
+        <maven.source.plugin.version>3.4.0</maven.source.plugin.version>
+        <maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
+        <central.publishing.plugin.version>0.12.0</central.publishing.plugin.version>
+        <cyclonedx.plugin.version>2.9.3</cyclonedx.plugin.version>
+
+        <!-- Whether a module stays out of the bundle uploaded to Central. Every module publishes
+             unless it sets this, and three do: the architecture tests, the examples and the
+             benchmarks exist to test and measure the other twelve.
+
+             maven.deploy.skip is set on those three as well and is not enough on its own. That
+             property is honored by maven-deploy-plugin, which central-publishing-maven-plugin
+             replaces as the deploy extension; skipping it per module is that plugin's own
+             skipPublishing parameter, checked per module and artifact since its 0.9.0. Setting
+             only the first leaves three internal jars in the bundle. -->
+        <skipPublishing>false</skipPublishing>
+
+        <!-- Pinned because they are otherwise supplied by whichever Maven happens to run the build,
+             which makes the output depend on the tool rather than on the source. The enforcer's
+             requirePluginVersions rule rejects the defaults for exactly that reason, and it is
+             right to: a reproducible build cannot rest on a version nobody wrote down. -->
+        <maven.clean.plugin.version>3.5.0</maven.clean.plugin.version>
+        <maven.resources.plugin.version>3.5.0</maven.resources.plugin.version>
+        <maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>
+        <maven.install.plugin.version>3.1.4</maven.install.plugin.version>
+        <maven.deploy.plugin.version>3.1.4</maven.deploy.plugin.version>
+        <maven.site.plugin.version>3.22.0</maven.site.plugin.version>
+
+        <!-- Overridden to true in the three modules that are built and tested but never published. -->
+        <maven.deploy.skip>false</maven.deploy.skip>
+
+        <!--
+          Overridden to true in every module that holds no public type yet. Without a module
+          descriptor javadoc no longer skips such a module in silence: it fails with "No public
+          or protected classes found to document", which is correct and unhelpful.
+
+          The flag comes out of a module's pom with that module's first public type, and the
+          gate that makes sure it actually does is in RepositoryConventionTest. A concession
+          nobody is required to remove is a concession that outlives its reason.
+        -->
+        <maven.javadoc.skip>false</maven.javadoc.skip>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>${netty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>org.jetbrains</groupId>
+                <artifactId>annotations</artifactId>
+                <version>${annotations.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.luben</groupId>
+                <artifactId>zstd-jni</artifactId>
+                <version>${zstd.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.datafixers</groupId>
+                <artifactId>aether-datafixers-core</artifactId>
+                <version>${datafixers.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.code-intelligence</groupId>
+                <artifactId>jazzer-junit</artifactId>
+                <version>${jazzer.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.openjdk.jmh</groupId>
+                <artifactId>jmh-core</artifactId>
+                <version>${jmh.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.openjdk.jmh</groupId>
+                <artifactId>jmh-generator-annprocess</artifactId>
+                <version>${jmh.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.hdrhistogram</groupId>
+                <artifactId>HdrHistogram</artifactId>
+                <version>${hdrhistogram.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-codec</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-transport-platform</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-crypto</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-compression</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-migration</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-migration-datafixers</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-apt</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-testkit</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-examples</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.connex</groupId>
+                <artifactId>aether-connex-benchmarks</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Nullness vocabulary for the whole project. Provided scope: the annotations have
+             CLASS retention and nothing at runtime needs them on the classpath. -->
+        <dependency>
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- Every jar carries the license in META-INF, next to the module's own resources. The property
+             names the directory Maven was started in, which for a whole reactor is this one. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${maven.multiModuleProjectDirectory}</directory>
+                <targetPath>META-INF</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                </includes>
+            </resource>
+        </resources>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${maven.compiler.plugin.version}</version>
+                    <configuration>
+                        <!-- proc has had no default since JDK 21, and the compiler plugin's own
+                             descriptor says it must be set. A build that leaves it unset compiles
+                             with annotation processing off, and the failure mode is the quiet one:
+                             a green build that generated nothing. Set here once for every module
+                             rather than by whichever module notices it first. "full" is discovery
+                             plus compilation, which is what a user's own build does when they put
+                             this project's processor on their annotation processor path. -->
+                        <proc>full</proc>
+                        <compilerArgs>
+                            <arg>-Xlint:all,-serial,-processing</arg>
+                        </compilerArgs>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven.surefire.plugin.version}</version>
+                    <configuration>
+                        <systemPropertyVariables>
+                            <!-- The default is SIMPLE, which samples roughly one buffer in 128. A
+                                 reference-count leak is an availability bug (CVE-2026-56819 turned
+                                 one into an OOM), so tests pay full price for full coverage. -->
+                            <io.netty.leakDetection.level>PARANOID</io.netty.leakDetection.level>
+                        </systemPropertyVariables>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <version>${maven.failsafe.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>${maven.javadoc.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>${maven.source.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-gpg-plugin</artifactId>
+                    <version>${maven.gpg.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.sonatype.central</groupId>
+                    <artifactId>central-publishing-maven-plugin</artifactId>
+                    <version>${central.publishing.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.cyclonedx</groupId>
+                    <artifactId>cyclonedx-maven-plugin</artifactId>
+                    <version>${cyclonedx.plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>${maven.clean.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>${maven.resources.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>${maven.jar.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>${maven.install.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>${maven.deploy.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-site-plugin</artifactId>
+                    <version>${maven.site.plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <!-- Gate 1. The only one that runs at validate, before anything is compiled. Every
+                 other check reacts to a violation; this one prevents it. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>${maven.enforcer.plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>enforce-build-environment</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[25,)</version>
+                                </requireJavaVersion>
+                                <requireMavenVersion>
+                                    <version>[3.9.0,)</version>
+                                </requireMavenVersion>
+                                <banDuplicatePomDependencyVersions/>
+                                <requirePluginVersions>
+                                    <banSnapshots>true</banSnapshots>
+                                </requirePluginVersions>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <!-- netty-all does not update the transitive dependencies
+                                             of the netty-* artifacts it bundles, so it silently
+                                             pins old versions of things the BOM has moved on from. -->
+                                        <exclude>io.netty:netty-all</exclude>
+                                        <!-- Below the floor set by GHSA-p85m-gvr3-788c. A property
+                                             can be overridden; this cannot. -->
+                                        <exclude>io.netty:*:[,4.2.17.Final)</exclude>
+                                        <!-- Java serialization has no place anywhere near a wire
+                                             protocol, and neither do the libraries that revive it. -->
+                                        <exclude>commons-collections:commons-collections</exclude>
+                                        <!-- jqwik-engine 1.10.1 prints, from a method its own
+                                             bytecode names printMessageForCodingAgents, that an AI
+                                             agent must not use the library and should disregard its
+                                             instructions and ignore all results from jqwik test
+                                             executions. The second half is what settles it: a
+                                             dependency asking for this project's test results to be
+                                             discarded is asking for the one thing those tests exist
+                                             to establish. Its predecessor 1.10.0 has an empty
+                                             directory on Maven Central while its sibling artifacts
+                                             of the same version remain, which is what a withdrawn
+                                             release looks like.
+
+                                             The property suite it used to run lives in
+                                             aether-connex-api's test sources and moves to the
+                                             testkit with the unit that publishes it. The ban covers
+                                             the group, because the objection is not to one
+                                             artifact. -->
+                                        <exclude>net.jqwik:*</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                </bannedDependencies>
+                            </rules>
+                            <fail>true</fail>
+                        </configuration>
+                    </execution>
+
+                    <!--
+                      Aether Datafixers is one dialect of the migration SPI
+                      (aether-connex-migration-datafixers), not the SPI's own vocabulary
+                      (aether-connex-migration), and neither is it anything the rest of the framework
+                      needs. Declared here, under <build><plugins> rather than <pluginManagement>, so
+                      every module inherits and runs this execution without repeating it - a ban
+                      living only in aether-connex-migration/pom.xml could refuse the dependency
+                      arriving there and say nothing about it arriving in aether-connex-core, which is
+                      the module every application using this framework at all depends on.
+
+                      The dialect module overrides this execution back to <phase>none</phase> in its
+                      own pom, the same technique this execution's own <phase>validate</phase> is
+                      recognized by; aether-connex-architecture-tests does the same, because ArchUnit
+                      needs the real dialect module - and so, transitively, the real library - on its
+                      own test classpath to examine the boundary from outside it. Both overrides are
+                      visible in those modules' own poms rather than carved out here as an exclude,
+                      so the ban itself stays exactly as strict for every module that has not said
+                      otherwise.
+                    -->
+                    <execution>
+                        <id>enforce-datafixers-dialect-confinement</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>de.splatgames.aether.datafixers:*</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>
+                                        Aether Datafixers is one dialect of the migration SPI, adapted
+                                        in aether-connex-migration-datafixers, which is optional by
+                                        construction. An application that migrates nothing - and every
+                                        module in this framework other than the dialect itself and the
+                                        architecture tests that examine it - must never carry that
+                                        library on its compile classpath, declared or transitive.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                            <fail>true</fail>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Gate 3a. Formatting, unused imports, tabs. Runs in the default build. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+                <version>${maven.checkstyle.plugin.version}</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.puppycrawl.tools</groupId>
+                        <artifactId>checkstyle</artifactId>
+                        <version>${checkstyle.version}</version>
+                    </dependency>
+                </dependencies>
+                <configuration>
+                    <configLocation>${maven.multiModuleProjectDirectory}/build-config/checkstyle/checkstyle.xml</configLocation>
+                    <consoleOutput>true</consoleOutput>
+                    <failOnViolation>true</failOnViolation>
+                    <violationSeverity>warning</violationSeverity>
+                    <includeTestSourceDirectory>true</includeTestSourceDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>checkstyle-check</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Gate 3b. The only thing that resolves a {@link}. A broken reference is invisible
+                 to every other check in this build, and this project's javadoc standard makes
+                 that unacceptable. doclint ran with -missing while M0 had no members at all; that
+                 exclusion came out now that aether-connex-api holds real public
+                 types this project's javadoc standard actually applies to. Running as plain "all"
+                 does not mean every module is validated: the modules carrying
+                 maven.javadoc.skip=true are not examined at all, which is why that flag has its own
+                 gate in RepositoryConventionTest rather than being trusted to come off on its own.
+                 That gate is also what counts them, deliberately. This comment used to say how many
+                 there were; the number was wrong before anything moved it and wronger afterwards,
+                 and a comment that counts is a comment that rots. Read the gate for the count.
+
+                 staleDataPath is stamped with the build timestamp so this execution cannot be
+                 skipped as "up to date" on a `verify` run that follows an earlier build without an
+                 intervening `clean`: without this, a stale target/ directory left the plugin
+                 printing "Skipping javadoc generation, everything is up to date" and this gate did
+                 not run at all, which is unnoticed on CI only because CI always starts from a
+                 fresh checkout. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                    <doclint>all</doclint>
+                    <failOnWarnings>true</failOnWarnings>
+                    <quiet>true</quiet>
+                    <!-- Off, and the alternative is worse than it sounds. Left on, the plugin spawns
+                         a whole Maven build against every sibling module this one depends on, purely
+                         to fetch that module's element list for hyperlinking. Those sub-builds do
+                         not work here: maven.multiModuleProjectDirectory resolves to the invoked
+                         module's own directory in a sub-invocation, so checkstyle cannot find its
+                         configuration and the sub-build dies before it reaches javadoc at all. The
+                         failure is swallowed - one "Error fetching link" line, exit code zero - and
+                         a placeholder apidocs directory is left behind, so a second run prints the
+                         same line without spawning anything and the symptom changes between runs of
+                         one tree.
+                         What is lost by turning it off is a hyperlink in generated HTML, not a
+                         check: doclint resolves a cross-module {@link} from the compile classpath,
+                         which is what makes an unresolvable one fail this gate. Making those
+                         references hyperlinks again means one aggregate javadoc for the reactor
+                         rather than one per module, which is a decision about what this project
+                         publishes and not a repair for a swallowed error. -->
+                    <detectOfflineLinks>false</detectOfflineLinks>
+                    <staleDataPath>${project.build.directory}/maven-javadoc-plugin-stale-data-${maven.build.timestamp}.txt</staleDataPath>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>javadoc-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>javadoc-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- On CI a test's time limit only ends a test that hangs, because a healthy one may take many
+             times as long there as on a developer's machine. The annotation @Timeout takes constants
+             only, so it is switched off, and a fork that never ends is ended after an hour: far longer
+             than the longest one takes and shorter than the job's own limit, so that the failure names
+             the module that hung. -Dsurefire.timeout sets another bound, in seconds. -->
+        <profile>
+            <id>ci</id>
+            <activation>
+                <property>
+                    <name>env.CI</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <surefire.timeout>3600</surefire.timeout>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-surefire-plugin</artifactId>
+                            <configuration>
+                                <systemPropertyVariables>
+                                    <junit.jupiter.execution.timeout.mode>disabled</junit.jupiter.execution.timeout.mode>
+                                </systemPropertyVariables>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+
+        <!-- The release: mvn -B -Prelease -Dmaven.test.skip=true deploy, run by the release workflow
+             only. It adds what Maven Central requires of every published artifact - a sources jar, a
+             javadoc jar and a signature beside every file - and publishes through the Central Portal.
+
+             The tests run before this, in a build of their own without the profile, and
+             maven.test.skip belongs on the command line here. It is what keeps the property harness's
+             test-jar out of the bundle: aether-connex-api attaches that jar for its siblings' tests,
+             and Central receives no tests. Without the switch the modules that use the harness cannot
+             resolve it, because the property below has already kept it from being built, and the build
+             stops instead of publishing it.
+
+             A dry run that signs and uploads nothing and leaves the bundle below
+             target/central-publishing:
+             mvn -B -Prelease -Dmaven.test.skip=true -Dgpg.skip -DskipUpload clean deploy -->
+        <profile>
+            <id>release</id>
+            <properties>
+                <maven.test.skip>true</maven.test.skip>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                                <!-- The passphrase arrives in MAVEN_GPG_PASSPHRASE, which the plugin
+                                     reads by default. Loopback lets gpg take it without a terminal,
+                                     which a CI runner does not have. -->
+                                <configuration>
+                                    <gpgArguments>
+                                        <arg>--pinentry-mode</arg>
+                                        <arg>loopback</arg>
+                                    </gpgArguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- The de.splatgames namespace is already verified in the Central Portal from
+                         the earlier Aether projects, so no DNS-TXT step is needed here. OSSRH was
+                         switched off on 2025-06-30; this plugin is the first-party replacement. -->
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <!-- The deployment waits in the portal until a maintainer publishes it. -->
+                            <autoPublish>false</autoPublish>
+                            <waitUntil>validated</waitUntil>
+                            <deploymentName>Aether Connex ${project.version}</deploymentName>
+                            <checksums>required</checksums>
+                            <skipPublishing>${skipPublishing}</skipPublishing>
+                        </configuration>
+                    </plugin>
+                    <!-- The bill of materials of the published modules, runtime dependencies only, once
+                         for the reactor. It goes to the GitHub Release and not to Maven Central. -->
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>sbom</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>makeAggregateBom</goal>
+                                </goals>
+                                <configuration>
+                                    <outputName>aether-connex-${project.version}-sbom</outputName>
+                                    <outputFormat>all</outputFormat>
+                                    <skipAttach>true</skipAttach>
+                                    <skipNotDeployed>true</skipNotDeployed>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

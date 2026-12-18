@@ -1,0 +1,707 @@
+package de.splatgames.aether.connex.core.internal;
+
+import io.netty.channel.Channel;
+import io.netty.util.Attribute;
+import io.netty.util.AttributeKey;
+import io.netty.util.concurrent.DefaultEventExecutorGroup;
+import io.netty.util.concurrent.DefaultThreadFactory;
+import io.netty.util.concurrent.EventExecutor;
+import io.netty.util.concurrent.EventExecutorGroup;
+import io.netty.util.concurrent.Future;
+import io.netty.util.concurrent.ImmediateEventExecutor;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * The pool a phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD} runs on, and the one
+ * thread out of it a connection keeps for its whole life.
+ *
+ * <p>Call {@link #forConnection()} once when a connection appears, hold what it returns for as long
+ * as that connection lives, and hand every piece of that connection's offloaded work to it. One
+ * connection then has one thread, so the work handed to that thread runs one task at a time and in
+ * the order it was handed over, while other connections are handled at the same time on the other
+ * threads of the pool. That is the whole of the ordering guarantee, and it is a guarantee about a
+ * connection rather than about the pool: nothing here says anything about the order two different
+ * connections are served in.
+ *
+ * <p>Read that guarantee as being about this executor and not about a connection's packets in
+ * general, because the two are the same thing only while every packet takes this route. A packet of
+ * a phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#EVENT_LOOP} never comes here at all:
+ * it is handled on the loop that read it, ahead of whatever is still queued here. So a connection
+ * whose dispatch mode changes while packets are queued can have a later packet handled before an
+ * earlier one - ordering is per connection within one dispatch mode, and
+ * {@link PacketDispatcher}'s own documentation says what that costs and when it can happen.
+ *
+ * <h2>Netty provides the ordering; this class provides the pinning</h2>
+ *
+ * <p>Stated plainly because the class name promises more than it does. Each thread of the pool is a
+ * {@code DefaultEventExecutor}, which Netty documents as executing every submitted task in a serial
+ * fashion - a single thread taking one task at a time off a FIFO queue. So the ordering is Netty's,
+ * this class implements none of it, and there is no queue, no sequence number and no reordering
+ * buffer anywhere below.
+ *
+ * <p>What is left is the part Netty does not settle: which of the pool's children a given
+ * connection's work goes to, and that it goes to the same one every time. That choice is made once
+ * per connection by whoever asks for a thread, and it is that caller's to remember - which is what
+ * the next section is about.
+ *
+ * <p>Nothing here is handed to a {@code ChannelPipeline}. An executor given to
+ * {@code ChannelPipeline.addLast} moves the handler itself off the event loop, and
+ * {@link PacketDispatcher} is a handler whose own state is written on one loop and nowhere else. The
+ * executor is handed to that dispatcher as a constructor argument instead, so what crosses onto this
+ * thread is one decoded packet and never the handler that decoded it.
+ *
+ * <h2>Who remembers the choice</h2>
+ *
+ * <p>A connection that enters an offload phase, leaves it, and later enters another one has to keep
+ * the thread its earlier work was queued on. Work already queued on a first thread and new work
+ * queued on a second could run in either order, and two packets that arrived in order could then be
+ * handled out of it. Neither overload below can prevent that on its own, so the memoisation belongs
+ * to the caller: {@link de.splatgames.aether.connex.ConnexChannel} records the executor it chose on
+ * the channel, beside the instance whose pool it came from, and reads it back on every later install
+ * into that channel.
+ *
+ * <p>{@link #forConnection()} is what that caller uses, and it hands out the next thread in turn
+ * every time it is asked. {@link #forConnection(Channel)} does the remembering itself instead, on
+ * the channel and beside the instance that made the choice, so what one pool recorded is read back
+ * by that pool alone: a channel already carrying another pool's thread is given a thread of this
+ * pool's own rather than one this pool neither drains nor stops.
+ *
+ * <p>What a channel carries is a chain of records, one per pool that has ever asked for that
+ * channel, each linked to the record of whichever pool asked before it. Two pools sharing a channel
+ * therefore each keep their own pinning rather than the later asker displacing the earlier one:
+ * every caller is answered out of its own pool, on every call, for as long as the channel lives. A
+ * caller that holds two pools and needs both pinnings gets them from this overload directly;
+ * {@code ConnexChannel} still keys its own memoisation on {@link #forConnection()} instead, because
+ * that is the overload production actually calls.
+ *
+ * <h2>What is reachable from what comes back, and what is not</h2>
+ *
+ * <p>The threads are created here rather than accepted from a caller, and that is a safety property
+ * rather than a convenience. An {@code EventExecutorGroup} is an interface, and Netty ships an
+ * implementation of it - {@code UnorderedThreadPoolEventExecutor} - whose own documentation says it
+ * makes no guarantee about the order submitted tasks run in. A constructor taking a group would
+ * accept that one, and a phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD} would then be
+ * offloaded without being ordered, which is precisely the mode this framework refuses to publish.
+ * The unordered case is unreachable here because there is no argument through which it could arrive.
+ *
+ * <p>That closes the door on supplying an unordered pool; it does not close the door on retrieving
+ * this one. {@code EventExecutor} extends {@code EventExecutorGroup} in the Netty version this
+ * project pins, so a caller holding what {@link #forConnection()} returned can reach
+ * {@code parent()}, {@code iterator()} and {@code shutdownNow()} - the whole pool every other
+ * connection shares, reachable from the one thread a single connection was handed. Narrowing the
+ * return type to {@code java.util.concurrent.Executor} would close that retrieval path and open a
+ * worse one: that interface is the one type {@link PacketDispatcher} may not name, because it is on
+ * the lookup path whose architecture rule bans a dependency on {@code java.util.concurrent}
+ * outright, and the dispatcher is where this executor is actually handed to. The two interfaces
+ * spell the one call this class is used for identically, so the only thing a narrower type would
+ * change is which package appears in a class file that may not name it. The type therefore stays
+ * {@code EventExecutor}. Nothing reachable through it is unordered - every child of the pool is the
+ * same kind of single-threaded serial executor - so the ordering guarantee this class makes is not
+ * weakened by what is reachable; a caller that calls {@code shutdownNow()} on it is misusing what it
+ * was handed, the same way a caller can misuse any object it is given a reference to, and that is
+ * not a hole this type can close without also closing the use it exists for.
+ *
+ * <h2>What it costs</h2>
+ *
+ * <p>A handover is not free and this is where the decision to declare a phase offloaded is paid for.
+ * {@code OffloadCostDriver} in {@code aether-connex-benchmarks} measures it and is the only place the
+ * actual figures live, because a number copied into a second file is a number nobody re-runs. What
+ * holds regardless of the machine it is run on: there are two regimes, orders of magnitude apart. A
+ * connection whose thread goes idle between packets pays a handover measured in microseconds, because
+ * an idle thread has parked and an operating system decides when it wakes. A connection whose backlog
+ * is growing faster than one thread can drain it - not a busy connection that is merely keeping up,
+ * which still parks between packets and pays the first regime - pays a per-task cost two orders of
+ * magnitude smaller, and the driver's own {@code submitOnlyNanosPerTask} figure shows that cost is
+ * dominated by the submitting thread's own {@code execute()} against a queue that is never empty,
+ * not by anything the offload thread does. Re-run the driver for the current numbers rather than
+ * reading them here.
+ *
+ * <p>The handover's own maximum is worth reading as an observed outlier from one run rather than as a
+ * rate: a parked thread is woken by the operating system's scheduler, nothing here has a claim on
+ * when that happens, and one run's maximum is not "one handover in N" without a great many more runs
+ * to back that ratio.
+ *
+ * <h2>What bounds a backlog, and what it costs when it is reached</h2>
+ *
+ * <p>One connection may have {@link #MAX_PENDING_PACKETS_PER_CONNECTION} packets handed over and not
+ * yet handled, counted by a {@link Backlog} of its own that {@code PacketDispatcher} holds for the
+ * connection's life. The count is raised before the handover and lowered when the listener returns,
+ * so what it bounds is that connection's arrears and nothing else. Past it the dispatcher refuses
+ * the packet and ends that connection with a diagnostic of its own, before the executor is asked to
+ * take anything.
+ *
+ * <p>The alternative was the queue Netty gives by default, which is bounded by nothing. A handler
+ * slower than the packets arriving for it would then grow that queue by the difference, every entry
+ * holding a decoded packet reachable, for as long as a peer cared to keep writing - a peer-driven
+ * {@link OutOfMemoryError} with no limit, no diagnostic and no close. A bound that refuses is worse
+ * for the connection that reaches it and better for the process, and the process is what this class
+ * has to keep.
+ *
+ * <p>The bound is per connection rather than per thread, and that is the whole of why the thread's
+ * own queue is left unbounded. A maximum on the queue is a maximum on a thread every pinned
+ * connection shares, and {@code execute()} refuses whoever hands over next rather than whoever
+ * filled it - so one connection that stops draining would end its co-tenants' connections instead of
+ * its own, on their next packet, which is a denial of service a peer reaches over the network with a
+ * few connections and a few kilobytes. Counting per connection puts the refusal on the connection
+ * that earned it and leaves every other connection on that thread untouched.
+ *
+ * <p>What that admits, stated rather than left to be worked out: the pool holds up to this maximum
+ * times the number of offloaded connections the application has accepted, and what a pending packet
+ * weighs is whatever the application's own packets weigh. This is a per-connection limit and it
+ * bounds the process only the way every other per-connection limit does - through the number of
+ * connections. An application that accepts more connections than that product leaves room for bounds
+ * the product by accepting fewer, or lowers what a packet can weigh through the frame limit it
+ * passes to {@link de.splatgames.aether.connex.ConnexChannel#forProtocol}.
+ *
+ * <p>What the bound is not is backpressure. Nothing here turns a connection's reads off, because
+ * backpressure is a property of the connection - what stops it is auto-read - and it belongs where
+ * reads are rather than on a thread pool that cannot see them.
+ *
+ * <h2>Thread safety</h2>
+ *
+ * <p>Safe to share: one instance serves every connection, and both methods may be called from any
+ * thread. The threads it creates are not daemon threads, on purpose - work handed to a connection is
+ * real work, and a JVM that has stopped everything else still owes it - so a dispatcher whose threads
+ * have started keeps the JVM alive until {@link #shutdownGracefully()} completes. Those threads start
+ * lazily, on the first task actually handed to that thread, the same as any {@code SingleThreadEventExecutor}:
+ * constructing this class and calling {@link #forConnection(Channel)} without ever submitting work
+ * starts no thread and holds the JVM open for nothing, so {@link #shutdownGracefully()} only matters
+ * once work has actually been handed over.
+ *
+ * <p>{@link #shutdownGracefully()} does not reject work handed to it afterward. A task submitted
+ * during the quiet period is accepted, run, and restarts that period, the same as any Netty executor
+ * mid-shutdown - so a caller that keeps handing work to a connection's executor after asking the pool
+ * to stop gets silent acceptance rather than a rejection, and an indefinitely extended teardown rather
+ * than a bounded one. Stop handing work to a connection before shutting the pool down if a bounded
+ * teardown matters.
+ *
+ * <h2>Asking for a thread while the pool is being stopped</h2>
+ *
+ * <p>What it hands out and what stops it are one decision rather than two, because a pool that has
+ * never been asked for a thread answers {@link #shutdownGracefully()} without touching its group at
+ * all. Two calls settling that separately can both be right and still leave a thread nothing stops:
+ * the shutdown sees a pool nobody has used and answers already-done, and the asker one instruction
+ * behind is handed a thread of a group that call decided never to touch. The JVM then does not exit,
+ * because these threads are not daemon threads. So both calls turn on one atomic state, and what that
+ * state buys is the pair rather than a winner: a shutdown answered without touching the group is one
+ * no thread of that group has been handed out for or ever will be, and a thread handed out at that
+ * same instant is one whose pool that same shutdown puts through a real, waiting teardown.
+ *
+ * <p>{@link #forConnection()} and {@link #forConnection(Channel)} therefore answer {@code null} once
+ * a shutdown of this pool has taken effect. That is not an error and is not reported as one: a caller
+ * that asked at that moment is a connection arriving while the application is shutting down, and what
+ * it does about it is the caller's own decision -
+ * {@link de.splatgames.aether.connex.ConnexChannel#install} handles such a connection's offloaded
+ * phases on its event loop instead, which its own documentation says. What "taken effect" leaves
+ * open, and what this class does not close: a caller asking at the instant a pool that was already
+ * serving is asked to stop may still be handed a thread, and {@link #shutdownGracefully()} does put
+ * that thread's pool through a real, waiting teardown rather than abandoning it - but "waiting"
+ * there means waiting for the pool's own {@link EventExecutorGroup#shutdownGracefully()} to consider
+ * every child stopped, and a child that was handed out and never started, because nothing had yet
+ * submitted it a task, is one such a teardown can terminate without ever starting - the same
+ * optimization {@link #shutdownGracefully()}'s own fast path above relies on for a whole pool nobody
+ * has used, applied by Netty per child rather than per pool. A caller that remembers a thread handed
+ * out this way and hands it real work only later - {@link de.splatgames.aether.connex.ConnexChannel}
+ * is such a caller, holding the choice on the channel for a connection's whole life rather than using
+ * it the instant it is chosen - can therefore still see a
+ * {@link java.util.concurrent.RejectedExecutionException} out of that later submission, even though
+ * this pool never leaked a thread and even though {@link #shutdownGracefully()}'s own future waited
+ * for and saw that exact child terminate. Closing this fully would mean either starting every child
+ * the instant it is chosen, which spends the cost the lazy-start paragraph above says this class
+ * exists to avoid for a connection that never sends a packet of its offloaded phase, or blocking
+ * {@link #shutdownGracefully()} until every thread ever handed out has actually run something, which
+ * this class has no way to learn on its own. Neither is done here. A channel this pool already chose
+ * a thread for before being asked to stop is answered with that same thread on every later call
+ * regardless, for the reason given above: that choice was made while the pool was serving, so if a
+ * task ever did reach it in time to start it, the same shutdown this races is one that waits for it,
+ * and if none did, answering the memo instead of {@code null} costs nothing a caller that never uses
+ * it will ever observe.
+ *
+ * <p>Nothing reachable from what {@link #forConnection()} returns is a
+ * {@code ChannelHandlerContext} or leads to one. An executor is a place to run work and knows nothing
+ * about a pipeline.
+ *
+ * {@snippet lang=java :
+ * // One pool for the engine, sized once.
+ * OrderedOffloadDispatcher offload = new OrderedOffloadDispatcher(4);
+ *
+ * // One thread per connection, chosen once when the connection appears and remembered by the
+ * // caller for as long as it lives. Handing it to the dispatcher rather than to the pipeline is
+ * // what keeps the handler itself on the connection's event loop. Null once this pool has been
+ * // asked to stop, and the dispatcher takes that as "handle every phase inline".
+ * EventExecutor forThisConnection = offload.forConnection();
+ * PacketDispatcher dispatcher = new PacketDispatcher(
+ *         table, protocol, PacketDirection.TO_ACCEPTOR, listeners, protocol.initialPhase(),
+ *         forThisConnection);
+ * channel.pipeline().addLast(PipelineSlots.PACKET_DISPATCHER, dispatcher);
+ *
+ * // Every piece of that connection's work goes to the same executor, so it runs in the order it
+ * // was handed over - including work handed over after the connection re-enters a later offloaded
+ * // phase, because the caller keeps the same executor rather than asking for a second one.
+ *
+ * // When the engine stops.
+ * offload.shutdownGracefully();
+ * }
+ *
+ * @author Erik Pförtner
+ * @see PacketDispatcher
+ * @since 0.1.0
+ */
+public final class OrderedOffloadDispatcher {
+
+    /**
+     * How many packets one connection may have handed over and not yet handled: eight thousand one
+     * hundred and ninety-two.
+     *
+     * <p>A count rather than a size, because what a pending packet holds reachable is one decoded
+     * packet - so what this bounds in bytes is this number times whatever the application's own
+     * packets weigh, and an application whose packets are large lowers its frame limit rather than
+     * this.
+     *
+     * <p>A connection this many packets behind is not going to catch up. A phase declares offloading
+     * because its listener waits for something, and something worth waiting for takes long enough
+     * that eight thousand of them is arrears measured in seconds rather than a burst - so this is
+     * far above what a connection that is keeping up ever holds. A connection past it is ended
+     * rather than allowed to queue more, and no other connection is affected by its arrears.
+     */
+    static final int MAX_PENDING_PACKETS_PER_CONNECTION = 8192;
+
+    /**
+     * Keys the chain of {@link PinnedThread} records {@link #forConnection(Channel)} builds for a
+     * channel: one node per pool that has ever asked, each holding that pool's own thread and a link
+     * to the node recorded before it, so every pool that has asked keeps its own pinning rather than
+     * the last asker displacing an earlier one.
+     *
+     * <p>One key for the whole class, with the pool that chose each node carried in the node itself
+     * rather than in the key's name. A key made per instance would name the pool exactly, and it
+     * would also outlive it: Netty's constant pool holds every name it is asked for in a map with no
+     * removal path, so a key per dispatcher costs one entry of that map for the life of the JVM per
+     * dispatcher ever constructed, while a chain on a channel is collected with the channel that
+     * carries it.
+     */
+    private static final AttributeKey<PinnedThread> CONNECTION_EXECUTOR =
+            AttributeKey.valueOf(OrderedOffloadDispatcher.class, "connection-executor");
+
+    /**
+     * The pool every connection's thread is taken out of.
+     *
+     * <p>A {@link DefaultEventExecutorGroup} by construction rather than by parameter: its children
+     * are single-threaded serial executors, which is the whole ordering guarantee, and a group
+     * arriving from outside could be an unordered one.
+     */
+    private final EventExecutorGroup group;
+
+    /**
+     * Whether this pool has handed an executor out of {@link #group} and whether it has been asked
+     * to stop, held as one value because the two questions have one answer.
+     *
+     * <p>Every transition is a compare-and-exchange on this one reference, so the order the two
+     * questions are answered in is the order the JVM gives accesses to this field and not a
+     * coincidence of which thread was scheduled. Handing out and stopping each read what the other
+     * wrote or lose to it outright: there is no interleaving in which a shutdown answers
+     * already-done and an executor of this group is handed out anyway.
+     */
+    private final AtomicReference<PoolState> state = new AtomicReference<>(PoolState.UNUSED);
+
+    /**
+     * Creates a pool of the given size.
+     *
+     * <p>The size is how many connections can be handled at the same time, not how many connections
+     * there may be: connections share threads, and one thread serves as many of them as are pinned
+     * to it. A handler that blocks therefore blocks every other connection sharing its thread, which
+     * is the same rule the event loop has, with a smaller blast radius.
+     *
+     * <p>The threads are named {@code connex-offload-<pool>-<n>} so that a stack dump says which
+     * connections a wedged handler is holding up.
+     *
+     * <p>The queue in front of each thread is Netty's default and is bounded by nothing, which is
+     * deliberate and is not the absence of a limit: what a connection may pile up is bounded by
+     * {@link #MAX_PENDING_PACKETS_PER_CONNECTION}, counted per connection by the {@link Backlog} its
+     * dispatcher holds. A maximum on the thread's own queue would be a maximum on something every
+     * connection pinned to that thread shares, and it would refuse whoever handed over next rather
+     * than whoever filled it - see this class's own documentation, under "What bounds a backlog, and
+     * what it costs when it is reached".
+     *
+     * @param threads how many threads the pool runs, at least one
+     * @throws IllegalArgumentException if the thread count is below one
+     */
+    public OrderedOffloadDispatcher(final int threads) {
+        if (threads < 1) {
+            throw new IllegalArgumentException("An offload pool runs at least one thread, but "
+                    + threads + " were asked for.");
+        }
+        this.group = new DefaultEventExecutorGroup(threads, new DefaultThreadFactory("connex-offload"));
+    }
+
+    /**
+     * Returns the one thread of the pool a connection is to use for its whole life, choosing it the
+     * first time this channel asks and returning the same one on every later call for the same
+     * channel.
+     *
+     * <p>The channel is where the choice is remembered: the first call this pool makes for a given
+     * {@code channel} hands out the next thread of the pool and records it against that channel, and
+     * every later call this pool makes for the same channel - whether from a first offloaded phase, a
+     * return to one after leaving it, or a second offloaded phase entered later in the connection's
+     * life - reads that same recorded executor back rather than choosing again. That is what keeps one
+     * connection on one thread for its whole life even though phases, not connections, are what
+     * declare offloading.
+     *
+     * <p>What is recorded against the channel is a chain of records, one per pool that has ever asked
+     * for that channel: each node holds the thread that pool chose, together with a link to the node
+     * recorded before it, and a pool reads back only the node whose owner is itself. A channel that
+     * already carries another pool's record is therefore answered with a thread of this pool's own as
+     * well, appended ahead of what was already there rather than displacing it - so a channel handed
+     * to two pools keeps one pinning for each, and neither pool ever has to choose again for a channel
+     * it has already been given a thread for.
+     *
+     * <p>A call answered from the channel's own record takes nothing out of the pool's rotation, so
+     * repeat calls for one connection do not decide which thread the next connection is given. Two
+     * threads asking this pool for one channel at the same time still get one thread between them:
+     * the choice that did not reach the channel is discarded, and the connection keeps whichever one
+     * did.
+     *
+     * <p>A pool whose shutdown has taken effect answers {@code null} instead of choosing a thread for
+     * a channel it has never chosen one for, and records nothing against that channel. A channel it
+     * had already chosen for is still answered with that same thread: the choice was made while this
+     * pool was serving, so the shutdown now under way is one that waits for it. See this class's own
+     * documentation, under "Asking for a thread while the pool is being stopped", for what that
+     * leaves out and why it is safe.
+     *
+     * @param channel the connection this executor is for, never {@code null}
+     * @return the executor this connection's offloaded work is to be handed to, or {@code null} if
+     *         this pool has stopped choosing threads and never chose one for this channel
+     */
+    public @Nullable EventExecutor forConnection(final @NotNull Channel channel) {
+        final Attribute<PinnedThread> attribute = channel.attr(CONNECTION_EXECUTOR);
+        while (true) {
+            final PinnedThread current = attribute.get();
+            final PinnedThread mine = findOwn(current);
+            if (mine != null) {
+                return mine.executor();
+            }
+            if (!mayStillHandOneOut()) {
+                return null;
+            }
+            final EventExecutor candidate = this.group.next();
+            final PinnedThread appended = new PinnedThread(this, candidate, current);
+            if (attribute.compareAndSet(current, appended)) {
+                return candidate;
+            }
+            // Another thread of this same pool published its own node for this channel between the
+            // read above and this compare-and-set; the candidate just chosen is discarded and the
+            // loop reads the chain again, where that other thread's node is now found by this pool's
+            // own owner check.
+        }
+    }
+
+    /**
+     * Walks a chain of {@link PinnedThread} records looking for the one this instance owns.
+     *
+     * @param head the most recently recorded node, or {@code null} if the channel carries none yet
+     * @return this instance's own node in the chain, or {@code null} if no pool has ever recorded one
+     *         for it on this channel
+     */
+    private @Nullable PinnedThread findOwn(final @Nullable PinnedThread head) {
+        for (PinnedThread node = head; node != null; node = node.next()) {
+            if (node.owner() == this) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the one thread of the pool a connection is to use for its whole life, for a caller with
+     * no {@code Channel} to key that choice on.
+     *
+     * <p>Called once per connection, when it appears. What comes back is a single-threaded executor,
+     * so work handed to it runs in the order it was handed over, and holding it for the connection's
+     * life is what makes that ordering the connection's rather than a coincidence. Threads are
+     * handed out in turn, so connections spread across the pool.
+     *
+     * <p>Calling this a second time for the same connection is the one way to break what this class
+     * exists for: the connection would then have two threads, its work would be split between them,
+     * and two packets that arrived in order could be handled in either. Nothing here can detect
+     * that - this overload has no identity to key a memoised choice on - so it is a contract with
+     * the caller rather than a check, and the caller keeps its end of it by remembering what it was
+     * handed. {@link de.splatgames.aether.connex.ConnexChannel} is that caller in this framework: it
+     * records the executor on the channel beside the instance whose pool it came from, and reads it
+     * back on every later install into the same channel.
+     *
+     * <p>A pool whose shutdown has taken effect answers {@code null} rather than a thread of a group
+     * it is giving up. See this class's own documentation, under "Asking for a thread while the pool
+     * is being stopped", for why that answer and the shutdown's own cannot disagree.
+     *
+     * @return the executor this connection's offloaded work is to be handed to, or {@code null} if
+     *         this pool has stopped choosing threads
+     */
+    public @Nullable EventExecutor forConnection() {
+        if (!mayStillHandOneOut()) {
+            return null;
+        }
+        return this.group.next();
+    }
+
+    /**
+     * Moves this pool into the state in which it serves connections, unless it has already been
+     * asked to stop.
+     *
+     * <p>The one write that makes a pool's shutdown a real one. It is a compare-and-exchange rather
+     * than a read followed by a write, because a read that finds this pool unused and a write that
+     * marks it serving are, between them, the window in which
+     * {@link #shutdownGracefully()} can answer already-done for a pool that is being handed a thread.
+     *
+     * @return {@code true} if the caller may be handed a thread of {@link #group}, and {@code false}
+     *         if a shutdown of this pool has taken effect and it hands nothing more out
+     */
+    private boolean mayStillHandOneOut() {
+        final PoolState witness = this.state.compareAndExchange(PoolState.UNUSED, PoolState.SERVING);
+        return witness == PoolState.UNUSED || witness == PoolState.SERVING;
+    }
+
+    /**
+     * Stops the pool once the work already handed to it has run, and returns the future that
+     * completes when its last thread has ended.
+     *
+     * <p>Graceful rather than immediate: a connection's packets that have been handed over and not
+     * yet handled are handled, rather than dropped part-way through a conversation. Work handed over
+     * after this call is accepted rather than rejected, and each such task restarts the quiet period -
+     * see the class-level thread-safety note for what that means for a bounded teardown.
+     *
+     * <p>Not optional, once {@link #forConnection()} or {@link #forConnection(Channel)} has handed an
+     * executor of this pool out at least once: its threads are not daemon threads, so a JVM whose
+     * application has finished does not exit until this has been called and completed. A pool that
+     * has never handed an executor out is answered here with an already-succeeded future and this
+     * pool's group is never touched - {@link EventExecutorGroup#shutdownGracefully()} starts every
+     * one of its children just to run their termination loop, even one that never ran a task, so
+     * calling it on a pool nobody ever asked for an executor would start every thread it was sized
+     * for only to stop them again, which is worse than doing nothing.
+     *
+     * <p>That answer cannot be overtaken by a caller asking for a thread at the same moment: the
+     * pool it was given for is one this call has already closed to further askers, and both hands
+     * out and stops through one atomic state. A pool answered already-done here has handed nothing
+     * out, will hand nothing out, and can start no thread; a pool that hands a thread out at that
+     * instant is answered here with a shutdown that waits for it. See this class's own
+     * documentation, under "Asking for a thread while the pool is being stopped".
+     *
+     * @return the future that completes when every thread of the pool has ended, or an
+     *         already-succeeded one if this pool never handed an executor out
+     */
+    public @NotNull Future<?> shutdownGracefully() {
+        final PoolState witness = this.state.compareAndExchange(PoolState.UNUSED, PoolState.STOPPED_UNUSED);
+        if (witness == PoolState.UNUSED || witness == PoolState.STOPPED_UNUSED) {
+            return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
+        }
+        // Reached only from SERVING or STOPPING, and nothing ever writes SERVING again once this
+        // read has seen something else, so a plain write is enough to close the pool to later
+        // askers. A second call finds STOPPING and asks the group again, which is what makes this
+        // idempotent for a pool that did hand a thread out.
+        this.state.set(PoolState.STOPPING);
+        return this.group.shutdownGracefully();
+    }
+
+    /**
+     * Whether {@link #shutdownGracefully()} has been called at least once, for a caller deciding
+     * whether a thread it remembers from an earlier call to {@link #forConnection()} or
+     * {@link #forConnection(Channel)} is still one this pool would hand out today.
+     *
+     * <p>{@link de.splatgames.aether.connex.ConnexChannel} is that caller: it remembers the executor
+     * an install chose on the channel that install was for, beside the instance whose pool it came
+     * from, and reads that memo back on a later install into the same channel rather than asking this
+     * pool again. A memo written while this pool was serving is safe to keep reading back for as long
+     * as this pool keeps serving, but a memo read back once this pool has since been asked to stop -
+     * whether that shutdown has completed or is only under way - is a reference into a pool whose
+     * threads {@link #shutdownGracefully()} is stopping or has already stopped, and handing it out
+     * again risks a {@link java.util.concurrent.RejectedExecutionException} on the first task given
+     * to it rather than the documented "handled inline" fallback such a caller means to fall back to.
+     * This exists so that caller can tell the two cases apart before trusting its own memo, rather
+     * than finding out from the exception.
+     *
+     * <p>A single volatile read of the same state {@link #forConnection()},
+     * {@link #forConnection(Channel)} and {@link #shutdownGracefully()} all coordinate through, and
+     * once it answers {@code true} it never answers {@code false} again for the life of this pool -
+     * the state this reads only ever moves toward a stopped state, never away from one. It is a
+     * snapshot rather than a coordinated decision: nothing here is compared-and-exchanged against a
+     * concurrent {@link #shutdownGracefully()}, so a caller racing this against that call may read
+     * {@code false} for an instant in which a shutdown has already been asked for and not yet
+     * published. That is not a hole in what this method is for: the one decision it feeds is whether
+     * to keep trusting an old memo rather than whether a fresh thread may be taken, and
+     * {@link #forConnection()}/{@link #forConnection(Channel)} are what decide that, safely, on
+     * every call regardless of what this answered a moment earlier.
+     *
+     * @return {@code true} if {@link #shutdownGracefully()} has been called at least once
+     */
+    public boolean hasBeenAskedToStop() {
+        final PoolState current = this.state.get();
+        return current == PoolState.STOPPED_UNUSED || current == PoolState.STOPPING;
+    }
+
+    /**
+     * What a pool has done with its threads so far, which is the one thing handing a thread out and
+     * stopping the pool both decide on.
+     *
+     * <p>A pool moves through this in one direction only, and never leaves the state it stops in.
+     * The two stopped states are told apart because they answer a second
+     * {@link #shutdownGracefully()} differently: one has a group that was never touched and must
+     * stay untouched, and the other has a group already stopping that a repeat call may ask again.
+     *
+     * @author Erik Pförtner
+     * @since 0.1.0
+     */
+    private enum PoolState {
+
+        /**
+         * No thread has been handed out and no shutdown has been asked for, which is where every
+         * pool starts.
+         */
+        UNUSED,
+
+        /**
+         * A thread has been handed out, so this pool's group has to go through a real shutdown.
+         */
+        SERVING,
+
+        /**
+         * A shutdown was asked for before any thread was handed out: the group was never touched,
+         * no thread of it can ever start, and this pool hands nothing out any more.
+         */
+        STOPPED_UNUSED,
+
+        /**
+         * A shutdown was asked for after a thread had been handed out, so the group's own shutdown
+         * is under way and is what the threads already handed out are stopped by.
+         */
+        STOPPING
+    }
+
+    /**
+     * One pool's own thread for a channel, linked to the record of whichever pool asked before it.
+     *
+     * <p>The attribute the chain is stored under is static, so every pool reads the same slot, and
+     * the owner is what a pool checks, node by node, before treating one as its own choice - a
+     * channel handed to more than one pool grows one node per pool that has asked rather than
+     * replacing what is already there, so each pool keeps its own pinning for the channel's whole
+     * life.
+     *
+     * @param owner    the pool that chose the thread, compared by identity and never called
+     * @param executor the thread that pool chose for this channel
+     * @param next     the record for whichever pool asked before this one, or {@code null} if none had
+     * @author Erik Pförtner
+     * @since 0.1.0
+     */
+    private record PinnedThread(@NotNull OrderedOffloadDispatcher owner, @NotNull EventExecutor executor,
+                                 @Nullable PinnedThread next) {
+    }
+
+    /**
+     * How many packets one connection has handed to its offload thread and not yet had handled.
+     *
+     * <p>One of these belongs to one connection, for that connection's whole life, and it is the
+     * whole of what bounds a connection's arrears: {@link PacketDispatcher} reserves a place before
+     * it hands a packet over and gives it back once the listener has returned, and a connection that
+     * cannot reserve one is ended rather than allowed to queue another packet. Because the count is
+     * the connection's own, a connection that has stopped draining costs itself and no other
+     * connection sharing its thread.
+     *
+     * <h2>Thread safety</h2>
+     *
+     * <p>Safe to use from the two threads one connection has, which is the only reason this is a
+     * type rather than a field: {@link #reserve()} is called on the connection's event loop and
+     * {@link #release()} on its offload thread, so the count is written from both and neither may
+     * read a stale one. Exactly one thread ever reserves, which is what makes an increment that
+     * overshoots and is taken back again safe - no second reserver can see the overshoot and refuse
+     * on it.
+     *
+     * {@snippet lang=java :
+     * Backlog backlog = new Backlog();
+     *
+     * // On the connection's event loop, before the handover.
+     * if (!backlog.reserve()) {
+     *     // This connection is too far behind; end it rather than queueing another packet.
+     *     return;
+     * }
+     * executor.execute(() -> {
+     *     try {
+     *         packet.handle(listener);
+     *     } finally {
+     *         backlog.release();   // on the offload thread, once the listener has returned
+     *     }
+     * });
+     * }
+     *
+     * @author Erik Pförtner
+     * @see PacketDispatcher
+     * @since 0.1.0
+     */
+    public static final class Backlog {
+
+        /**
+         * How many packets this connection has handed over and not yet had handled.
+         *
+         * <p>An atomic rather than a plain field because the two threads one connection has both
+         * write it. It holds no state anything looks up - the frozen table, the phase and the
+         * listener are all read without coordination, on the event loop, and none of them is here -
+         * so what this coordinates is the delivery of a packet that has already been looked up and
+         * decoded, on a path that crosses a thread boundary by construction.
+         */
+        private final AtomicInteger pending = new AtomicInteger();
+
+        /**
+         * Creates an empty backlog for one connection.
+         */
+        public Backlog() {
+        }
+
+        /**
+         * Takes a place for one packet about to be handed over, or refuses because this connection
+         * already holds {@link #MAX_PENDING_PACKETS_PER_CONNECTION} of them.
+         *
+         * <p>Called on the connection's event loop and from nowhere else, which is what lets an
+         * increment past the maximum be taken back again: no other thread reserves, so nothing can
+         * observe the count while it is briefly one too high and refuse a packet on the strength of
+         * it.
+         *
+         * @return {@code true} if the packet may be handed over, and {@code false} if this
+         * connection is already at its maximum
+         */
+        public boolean reserve() {
+            if (this.pending.incrementAndGet() > MAX_PENDING_PACKETS_PER_CONNECTION) {
+                this.pending.decrementAndGet();
+                return false;
+            }
+            return true;
+        }
+
+        /**
+         * Gives back the place a packet took, once its listener has returned.
+         *
+         * <p>Called on the connection's offload thread, in a {@code finally}, so that a listener
+         * that threw gives its place back exactly as one that returned normally does. A place never
+         * given back would leave a connection permanently closer to its maximum for no reason a
+         * reader of its traffic could see.
+         */
+        public void release() {
+            this.pending.decrementAndGet();
+        }
+
+        /**
+         * Returns how many packets this connection has handed over and not yet had handled.
+         *
+         * <p>Exact on neither thread while the other is running, and it is not asked for a decision
+         * anywhere: {@link #reserve()} is what decides, in one operation, and this exists so that a
+         * test can say what it observed.
+         *
+         * @return the number of packets handed over and not yet handled
+         */
+        public int pending() {
+            return this.pending.get();
+        }
+    }
+}

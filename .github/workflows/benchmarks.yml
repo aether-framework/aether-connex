@@ -1,0 +1,117 @@
+name: benchmarks
+
+# Nightly, plus a button. The gates in aether-connex-benchmarks are assertions on allocation per
+# operation, and until this workflow existed nothing ran them: mvn verify paid the module's compile
+# and javadoc cost on every run and bought none of the assertion, so a regression in
+# PacketBuffer.readString or on the dispatch path went unnoticed until somebody typed a command.
+#
+# Not on a pull request, and that is the trade. Each of these entry points forks a JVM and runs
+# warmup and measurement iterations; that is minutes, which a pull request does not have. What a
+# pull request does get is BenchmarkGateTest, which reads what these benchmarks assert on rather
+# than running them, and costs a file read.
+on:
+  schedule:
+    # 04:23 UTC. Off the hour on purpose, the same reason fuzz.yml is: the top of the hour is when
+    # every scheduled workflow on the platform queues at once.
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+# No concurrency group. Two overlapping nightly runs waste a runner and nothing else; cancelling one
+# in progress would throw away a measurement that was most of the way through.
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: ${{ matrix.gate }}
+    runs-on: ubuntu-latest
+    # Each entry point is one fork with warmup and measurement iterations, plus building the reactor
+    # up to this module. The ceiling is what stops a wedged runner holding the schedule open rather
+    # than a budget any of these is expected to approach.
+    timeout-minutes: 120
+    strategy:
+      # One gate failing must not cancel the others: they measure different paths, and knowing that
+      # two of four regressed is worth more than knowing that one did.
+      fail-fast: false
+      matrix:
+        # Named rather than discovered, unlike fuzz.yml's matrix, and the reason is what a mistake
+        # costs. A fuzz method missing from that matrix is fuzzed by nothing and nothing says so,
+        # which is why it reads the source. A gate missing from this one is caught by
+        # RepositoryConventionTest, which requires every main class in this module carrying a
+        # public static void main to be named here - so the list cannot go stale in silence, and
+        # discovering it from the source would only move that check into a shell script.
+        gate:
+          - CodecBenchmark
+          - DispatchBenchmark
+          - NettyBaselineBenchmark
+          - LatencyHarness
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # -am builds the reactor this module depends on. Without it the run resolves the installed
+      # artifact rather than the tree being measured, which has produced a failure that was not real
+      # five times in this repository's history.
+      - name: Build the reactor this gate measures
+        run: mvn -B -ntp -pl aether-connex-benchmarks -am install -DskipTests
+
+      # The same two commands this module's own javadoc documents for running a gate by hand, so a
+      # person following that documentation and this workflow do the same thing. exec:java would be
+      # shorter and is not used: the plugin is declared nowhere in this reactor, and adding a
+      # dependency to a build in order to press a button is a cost the documented path already
+      # avoids.
+      #
+      # Each entry point runs its own measurement and asserts its own budget, exiting non-zero when
+      # one is missed. That exit code is the gate; these steps add nothing to it.
+      - name: Write the classpath this gate runs on
+        run: |
+          mvn -B -ntp -q -pl aether-connex-benchmarks dependency:build-classpath \
+            -Dmdep.outputFile=cp.txt
+
+      # The three allocation gates read bytes. Their one way to differ between two runs of the same code
+      # is the JIT, which on a busy machine now and then leaves an object in place that it removes
+      # otherwise, for the whole life of that JVM. An object the code really added is there in every
+      # JVM, so a figure above its ceiling is measured again in a new one and fails if it stays there.
+      #
+      # LatencyHarness reads a clock: it refuses a run whose own schedule was not held, and a shared runner that takes
+      # the processor away for two milliseconds is enough for that. Such a refusal is about the runner,
+      # so a slower rate is tried instead, and a runner that holds none of them earns a warning. Any
+      # other failure, the harness's checks of itself among them, ends the job at once.
+      - name: Run ${{ matrix.gate }}
+        run: |
+          set -o pipefail
+          # dependency:build-classpath writes a relative name into the module, not where it was run.
+          # Read on its own line, so that a missing file ends the step here.
+          classpath=$(cat aether-connex-benchmarks/cp.txt)
+          gate() {
+            java -cp "aether-connex-benchmarks/target/classes:$classpath" \
+              de.splatgames.aether.connex.benchmarks.${{ matrix.gate }} "$@" 2>&1 | tee gate.log
+          }
+          if [ '${{ matrix.gate }}' != LatencyHarness ]; then
+            for attempt in 1 2 3 4 5; do
+              if gate; then
+                exit 0
+              fi
+              if ! grep -q 'above its ceiling of' gate.log; then
+                exit 1
+              fi
+              echo "::notice::attempt $attempt read an allocation above its ceiling"
+            done
+            exit 1
+          fi
+          for rate in 20000 10000 5000 2000 1000; do
+            if gate "$rate" "$rate"; then
+              exit 0
+            fi
+            if ! grep -qE 'The load generator scheduled|requests are in flight at' gate.log; then
+              exit 1
+            fi
+          done
+          echo "::warning::this runner held none of the rates, so there is no latency reading tonight"

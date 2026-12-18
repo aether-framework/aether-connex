@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-testkit</artifactId>
+    <name>Aether Connex :: Test Kit</name>
+    <description>Test helpers for people building protocols on Aether Connex.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-core</artifactId>
+        </dependency>
+        <!--
+          Declared although netty-transport already drags it in: CodecProperties compiles against
+          ByteBuf, CompositeByteBuf and Unpooled by name, and a compile-time use reached through a
+          transitive path breaks the day the module in between drops it.
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+        </dependency>
+    </dependencies>
+</project>

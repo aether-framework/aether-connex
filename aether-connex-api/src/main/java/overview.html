@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Aether Connex API</title>
+</head>
+<body>
+<p>The public vocabulary of Aether Connex: the types a user calls or implements, split across
+    eight packages by concern rather than gathered into one flat package by module.</p>
+
+<p>Everything in this module is something a user calls or implements; nothing here opens a socket
+    or drives an event loop. That statement used to live in a single {@code package-info.java} that
+    described the whole module rather than any one package inside it. It has no single package to
+    sit beside now that the module holds eight, which is what this overview page is for: a statement
+    about the module belongs at the module's own level rather than duplicated into each package's
+    documentation, where it would describe a narrower concern than it actually claims.</p>
+
+<p>{@code de.splatgames.aether.connex.api.protocol} names the phase and direction a packet
+    registration is filed under, those two together with the packet id as the context of one
+    packet, what happens to a packet that arrives where no registration applies, what a phase
+    requires of the channel underneath it, where a phase's packets are handled, and the one value
+    that carries all three of those a phase declares in any combination.
+    {@code de.splatgames.aether.connex.api.diagnostic} carries the three error families, the
+    diagnostic catalog, and the layout a type writes itself out in, in full, for a reader rather
+    than a log line.
+    {@code de.splatgames.aether.connex.api.buffer} is the bounded, protocol-shaped view of a byte
+    buffer that spends this module's one dependency on Netty. {@code de.splatgames.aether.connex.api.packet}
+    is the message a protocol is written in terms of, and
+    {@code de.splatgames.aether.connex.api.codec} is the rule for turning one value into bytes and
+    back; those two sit side by side on the buffer and neither names the other, because what pairs a
+    packet with its codec is the registration rather than either of them.
+    {@code de.splatgames.aether.connex.api.registry} is that registration: it is where a protocol is
+    written down and frozen, and it sits above all four of the others because it is the one place
+    they meet. {@code de.splatgames.aether.connex.api.connection} is the handle a user is given for
+    one live conversation with a peer, and the state hanging off it; it sits beside the registry at
+    the top, names only a packet and a phase, and carries no channel, pipeline, event loop or handler
+    context - which is what makes the most common mistake against Netty, using a channel handler
+    context from the wrong thread, unmakeable through the type a user actually holds.
+    {@code de.splatgames.aether.connex.api.annotation} is the declarative half of the same
+    vocabulary: a packet declared where it is written, with the phase and direction it is filed
+    under and the maximum every variable-length field is read with. It names only
+    {@code de.splatgames.aether.connex.api.protocol} and is named by nothing, because everything in
+    it is retained in source alone and a compiled packet carries no trace of it. Each package's
+    own documentation says what it holds and why its place in that order is the one that keeps the
+    eight acyclic.</p>
+</body>
+</html>

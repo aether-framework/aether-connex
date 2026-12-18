@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-crypto</artifactId>
+    <name>Aether Connex :: Crypto</name>
+    <description>TLS integration and the crypto stage SPI. Placement is configurable; the cryptography is not ours.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-core</artifactId>
+        </dependency>
+        <!-- PhaseId, which CryptoHandover carries, is aether-connex-api's. It arrives through
+             aether-connex-core anyway; naming it is the same reasoning as netty-transport below -
+             a type in a published signature resting only on somebody else's transitive dependency. -->
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+        <!-- ChannelHandler, which CryptoStage returns, is netty-transport's. It arrives through
+             netty-handler anyway; naming it is what keeps a type in a published signature from
+             resting on somebody else's transitive dependency. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-handler</artifactId>
+        </dependency>
+    </dependencies>
+</project>

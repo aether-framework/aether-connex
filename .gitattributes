@@ -1,0 +1,39 @@
+# Line endings belong to the repository, not to whoever checked it out.
+#
+# Without this file, a checkout with core.autocrlf=true - the Windows default - writes every text
+# file into the working tree as CRLF. The generated-code goldens below are compared against
+# renderer output with string equality, so they then differ on every line for a reason that has
+# nothing to do with the generator, on the one platform whose contributors are least able to tell
+# that from a real regression. What decides is this file (and any other .gitattributes committed
+# below it - Git reads one in every directory on a path and the deepest wins); a contributor's own
+# git configuration is not consulted where an attribute applies here, though $GIT_DIR/info/attributes
+# and core.attributesFile still take precedence over every .gitattributes when either is set.
+#
+# RepositoryConventionTest in aether-connex-architecture-tests asks 'git check-attr' how a checkout
+# resolves this file rather than reading it itself: it fails when a golden or a fuzzing corpus entry
+# is left uncovered by the rules below, and it fails when a tracked file ends up exempted from
+# conversion (text unset) without being one of the golden or corpus paths the check derived, which is
+# what a pattern reaching further than intended - or a typo still matching something unrelated -
+# looks like from the outside.
+
+# Everything Git recognizes as text is stored and checked out with LF, whatever core.autocrlf and
+# core.eol happen to say locally. text=auto rather than text so that a file Git reads as binary is
+# still left alone.
+* text=auto eol=lf
+
+# Generated-code goldens, compared byte for byte against what the annotation processor renders.
+# -text rather than binary: a golden legitimately changes when the generator changes, and the text
+# diff a reviewer reads then is the whole reason the rendering is committed as text. The suffix here
+# has to match GOLDEN_TEXT_SUFFIX in RepositoryConventionTest exactly - that constant is what the
+# check derives the golden list from, and it is hand-maintained rather than derived because
+# GeneratedIdentityTest builds its reference names through record constructors rather than as string
+# literals; a golden committed under any other suffix is invisible to both.
+*.java.txt -text
+
+# Fuzzing corpora. A crash reproducer is arbitrary bytes by construction and has to reach the
+# replay byte for byte or it stops reproducing. text=auto is not enough here: measured directly, its
+# heuristic leaves a lone 0x0D and a file carrying a NUL byte both unconverted, but rewrites a CRLF
+# pair carrying neither - a reproducer that happens to need exactly a CRLF pair to still reproduce
+# would survive no better than under no rule at all. binary rather than -text, because there is
+# nothing in these bytes for a diff or a merge to usefully say.
+**/*Inputs/** binary

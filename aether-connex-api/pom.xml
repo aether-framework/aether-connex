@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-api</artifactId>
+    <name>Aether Connex :: API</name>
+    <description>The types a user calls or implements. This module carries the framework's public vocabulary and nothing that moves bytes.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+
+        <!--
+          Round trip and canonicity are properties over every value a codec can carry, not over the
+          three examples somebody thought of, and PacketBuffer's variable-length integers are the
+          first thing in this project that has such properties. They are checked without a
+          property-testing dependency: the harness lives in this module's test sources, under
+          de.splatgames.aether.connex.api.properties, and is a generator, a shrinker and a loop.
+          Its package documentation says why no library is used and which unit lifts it into
+          aether-connex-testkit.
+        -->
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+              The property harness in de.splatgames.aether.connex.api.properties is written once and
+              used by more than one module: this one has PacketBuffer's properties and
+              aether-connex-codec has every codec's. A test-jar carries it across the reactor, which
+              is the alternative to a second copy that drifts from the first.
+
+              Only the harness is packaged, and "the harness" means the classes another module's
+              production or test code can call, not everything that happens to sit in this package.
+              The package glob alone is not enough: GeneratorsTest and PropertyRunnerTest live right
+              beside the harness they exercise, and a package-only include would ship both of them,
+              signed, to whoever resolves this test-jar under the release profile. JUnit and AssertJ
+              are not transitive dependencies of a consumer that only wants generators, so those two
+              classes would fail to load the moment anyone tried. The excludes below drop every class
+              whose simple name ends in "Test" (and the anonymous classes a JUnit @Nested or lambda
+              inside one of them compiles to) by name, not by guessing which package they live in.
+              What leaves the module is a copy of the harness's class files rather than a supported
+              type, exactly as the harness's own package documentation asks for - it stays in test
+              sources until a caller outside this repository can be named.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-property-harness-test-jar</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>de/splatgames/aether/connex/api/properties/**</include>
+                            </includes>
+                            <excludes>
+                                <exclude>**/*Test.class</exclude>
+                                <exclude>**/*Test$*.class</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+              The Netty allowlist for this module, and the reason it is an allowlist rather than a
+              ban. A ban was the original intent and it was unenforceable: the buffer wrapper holds
+              a Netty buffer and appears in signatures every user implements, so this module was
+              always going to depend on Netty. A rule that cannot be met gets broken quietly.
+
+              What the line actually protects is that defining packet types must not drag in the
+              engine, the transports or TLS. Buffers are needed for that and nothing else is.
+
+              Extending the list is allowed and sometimes correct. It is an edit here, which means
+              it appears in a diff instead of happening in someone's head.
+            -->
+            <!--
+              The module-level statement that used to live in the one flat package-info.java
+              before this module gained four packages: "everything in this module is something a
+              user calls or implements; nothing here opens a socket or drives an event loop." A
+              statement about the whole module has no single package to sit beside now that this
+              module holds four, each documenting its own narrower concern, and the architecture
+              tests reject a package-info.java restored to a directory that holds no type of its
+              own - so the module's own <overview> page is where the module-level statement goes.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                    <overview>${basedir}/src/main/java/overview.html</overview>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-api-netty-allowlist</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.netty:*</exclude>
+                                    </excludes>
+                                    <includes>
+                                        <include>io.netty:netty-buffer</include>
+                                        <!-- Not chosen: netty-buffer's own dependency. -->
+                                        <include>io.netty:netty-common</include>
+                                    </includes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>
+                                        aether-connex-api is limited to netty-buffer. The engine,
+                                        the transports and TLS belong in aether-connex-core and its
+                                        siblings. If this module genuinely needs another Netty
+                                        artifact, add it to the allowlist in this pom and say why in
+                                        the commit.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                            <fail>true</fail>
+                        </configuration>
+                    </execution>
+
+                    <!--
+                      Migration is downstream of this module and must stay there. The types a user
+                      calls or implements have to be usable by an application that never migrates
+                      anything between protocol versions, so the vocabulary of migration is not
+                      allowed to arrive here - not directly, and not through something else that
+                      brought it along.
+
+                      The edge does not exist today; this rule is what keeps it from being added
+                      without anyone noticing. searchTransitive is what makes it worth writing at
+                      all: a direct dependency on migration would already fail the reactor as a
+                      cycle, and the arrival this catches is the quiet one, through a third
+                      artifact that depends on migration itself.
+                    -->
+                    <execution>
+                        <id>enforce-api-migration-ban</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>de.splatgames.aether.connex:aether-connex-migration</exclude>
+                                        <exclude>de.splatgames.aether.connex:aether-connex-migration-datafixers</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>
+                                        aether-connex-api may not depend on aether-connex-migration
+                                        or on a dialect of it, at any depth. Migration reads and
+                                        rewrites what this module defines, so the dependency runs
+                                        that way and never back. A type that both of them need
+                                        belongs here, defined without naming migration at all.
+                                    </message>
+                                </bannedDependencies>
+                            </rules>
+                            <fail>true</fail>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

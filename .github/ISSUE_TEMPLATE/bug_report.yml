@@ -1,0 +1,96 @@
+name: 🐛 Bug report
+description: Something behaves differently from what it documents.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. The most useful thing you can give us is a reproducer — a
+        protocol definition and the bytes that break it beats a paragraph describing them.
+
+        **Do not report a security vulnerability here.** Use a
+        [private advisory](https://github.com/aether-framework/aether-connex/security/advisories/new)
+        or `security@splatgames.de`.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: How to reproduce
+      description: |
+        A minimal protocol and the exchange that breaks it. `aether-connex-testkit` runs both ends
+        in one thread, which usually makes a reproducer shorter than the description of one.
+      render: java
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Aether Connex version
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - nio (aether-connex-core, the portable one)
+        - aether-connex-transport-platform (io_uring)
+        - aether-connex-transport-platform (epoll)
+        - aether-connex-transport-platform (kqueue)
+        - EmbeddedChannel / testkit
+        - Not applicable
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: modules
+    attributes:
+      label: Which optional modules were in play
+      options:
+        - label: aether-connex-crypto
+        - label: aether-connex-compression
+        - label: aether-connex-migration
+        - label: aether-connex-apt (annotations or a schema file)
+        - label: aether-connex-codec
+
+  - type: input
+    id: diagnostic
+    attributes:
+      label: Diagnostic code
+      description: If a refusal carried an AC#### number, put it here. It is the fastest route to the right file.
+      placeholder: AC2011
+
+  - type: input
+    id: java
+    attributes:
+      label: JDK
+      placeholder: Temurin 25.0.3
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Stack trace or log output
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues
+          required: true
+        - label: I am on a supported version, or I checked that the latest one still has this
+          required: true

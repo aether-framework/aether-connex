@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-examples</artifactId>
+    <name>Aether Connex :: Examples</name>
+    <description>Runnable examples. Every JavaDoc example here is compiled from its own text by this
+        module's own tests, so an example naming an API that no longer exists fails the build; an example
+        that compiles and demonstrates the wrong thing still passes.</description>
+
+    <properties>
+        <!-- Built and tested on every run, published never. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- And out of the bundle central-publishing-maven-plugin uploads, which maven.deploy.skip
+             alone does not cover; the root pom says why. -->
+        <skipPublishing>true</skipPublishing>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-crypto</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-compression</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-testkit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- The schema example runs the generator rather than describing it, and the one call
+                 site is TheRosterCodecIsGeneratedFromItsSchemaTest. Test scope because that is
+                 where the call is: a generator is a build-time tool, no code this module ships
+                 calls it, and a project copying the schema and the packet out of this example does
+                 not thereby put a compiler-time artifact on its own runtime classpath. No cycle is
+                 possible either way - nothing under aether-connex-apt points back at this module, and
+                 the one being depended on here declares the api at provided scope and nothing else. -->
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-apt</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- Runs the tier subclasses through the platform itself, in
+                 TheSameExampleAtBothTiersTest, rather than only checking their declared shape. -->
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

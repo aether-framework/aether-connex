@@ -1,0 +1,71 @@
+name: ✨ Feature request
+description: Something this framework should do and does not.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The most useful requests describe the problem before the solution. What are you trying to
+        build, and where does this framework get in the way?
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like instead
+      description: A sketch of the API or behavior, if you have one in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Workarounds you found, and why they are not enough.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the framework
+      options:
+        - Protocol definition and the registry
+        - Framing, buffers and codecs
+        - Phases, transitions and dispatch
+        - Encryption
+        - Compression
+        - Migration
+        - The annotation processor or the schema language
+        - The testkit
+        - Transports
+        - Documentation
+        - Something else
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints you have read
+      description: |
+        A few things this project will not do, listed in the README. Confirming you have read them
+        saves a round trip if your request touches one.
+      options:
+        - label: I understand this framework implements no cryptography of its own
+          required: true
+        - label: I understand every length-bearing read takes a maximum as a required parameter
+          required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues and discussions
+          required: true

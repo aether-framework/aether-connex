@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-benchmarks</artifactId>
+    <name>Aether Connex :: Benchmarks</name>
+    <description>JMH harnesses. Allocation per operation is the figure this project gates on; wall clock is reported, not gated.</description>
+
+    <properties>
+        <!-- Compiled on every run, published never, and measured on demand. Nothing here runs
+             during `mvn verify`: the two JMH harnesses are entered through main, the way the three
+             drivers beside them are, and each class documents the command that runs it. The module
+             stays in the reactor and stays compiled because a benchmark that stops compiling
+             against the code it measures is a benchmark nobody notices has rotted, and because
+             aether-connex-architecture-tests imports this module's classes and would see nothing
+             without them. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- And out of the bundle central-publishing-maven-plugin uploads, which maven.deploy.skip
+             alone does not cover; the root pom says why. -->
+        <skipPublishing>true</skipPublishing>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!--
+                      Kept beside the root pom's own setting rather than removed, because this
+                      module is the one that would notice its absence: JMH's generator runs as an
+                      annotation processor, and a build that ran it with processing off would
+                      produce no benchmark list and fail only when somebody tried to run one. The
+                      root pom sets the same value for every module; this states it where the
+                      consequence is worst.
+                    -->
+                    <proc>full</proc>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                    <!--
+                      What JMH's processor writes is a source root like any other, so doclint
+                      documents it: eighty-eight warnings about undocumented mutex fields in code
+                      nobody wrote and nobody reads. Excluded by package rather than by turning
+                      doclint down, so that everything in this module a person did write is held to
+                      the same standard as the rest of the repository.
+
+                      JMH derives the generated package from the benchmark class's own package, not
+                      from a fixed name: a benchmark under ...benchmarks.dispatch generates
+                      ...benchmarks.dispatch.jmh_generated, and one under ...benchmarks.varint
+                      generates ...benchmarks.varint.jmh_generated - both of which already exist in
+                      this module. The wildcard below matches the generated package wherever a
+                      benchmark's own package puts it; a single fixed name would exclude only the
+                      classes generated for a benchmark declared directly under
+                      de.splatgames.aether.connex.benchmarks and leave the others to fail doclint.
+                    -->
+                    <excludePackageNames>*.jmh_generated</excludePackageNames>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-codec</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-generator-annprocess</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.hdrhistogram</groupId>
+            <artifactId>HdrHistogram</artifactId>
+        </dependency>
+
+        <!--
+          Compiled against directly rather than left to arrive transitively through
+          aether-connex-core: OffloadCostDriver imports io.netty.util.concurrent directly,
+          CodecBenchmark imports io.netty.buffer, DispatchBenchmark imports
+          io.netty.channel.embedded and NettyBaselineBenchmark imports
+          io.netty.handler.codec.ByteToMessageDecoder, so the dependencies these files actually use
+          belong in their own pom rather than being borrowed from a neighbor's.
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
+        <!--
+          The base class this framework's own frame decoder extends. The bare-Netty half of
+          NettyBaselineBenchmark has to extend the same one or the comparison is between two
+          different cumulation strategies as well as between two protocols, which is the quieter of
+          the two ways that comparison can stop being fair.
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-base</artifactId>
+        </dependency>
+    </dependencies>
+</project>

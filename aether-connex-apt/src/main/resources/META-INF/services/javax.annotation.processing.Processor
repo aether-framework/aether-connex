@@ -1,0 +1,3 @@
+# Without this line nothing on a consumer's processor path ever finds the processor, and the
+# annotations compile into a packet nobody generated a codec for.
+de.splatgames.aether.connex.apt.PacketProcessor

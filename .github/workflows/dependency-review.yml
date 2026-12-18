@@ -1,0 +1,34 @@
+name: dependency review
+
+# A pull request that adds a dependency is the moment to look at it, because after the merge nobody
+# does. This reads the diff of the dependency graph rather than the whole graph: an advisory against
+# something that was already there is Dependabot's job, on a schedule, and repeating it here would
+# fail pull requests for a reason their author cannot fix.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: review dependency changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          # Moderate rather than high: this framework parses input a peer controls, and a moderate
+          # advisory in something on that path is worth a conversation before the merge rather than
+          # after the release.
+          fail-on-severity: moderate
+          # The project is Apache-2.0. A copyleft dependency would change what a consumer may do
+          # with their own application, which is not a decision to make by merging a pull request.
+          deny-licenses: GPL-2.0, GPL-3.0, AGPL-3.0, LGPL-2.1, LGPL-3.0, SSPL-1.0
+          comment-summary-in-pr: on-failure

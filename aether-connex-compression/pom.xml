@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-compression</artifactId>
+    <name>Aether Connex :: Compression</name>
+    <description>Zstandard compression as a transform, kept out of core along with its native code.</description>
+
+    <dependencies>
+        <!--
+          This stage is a transform over a whole frame's bytes, built against the public surface of
+          aether-connex-api alone: PacketBuffer for the length prefix and the two diagnostic
+          exceptions. It is not installed into a live pipeline (that is a later unit's business, see
+          this module's package-info.java), so it has no call for anything aether-connex-core
+          publishes, and depending on it would drag six Netty artifacts and slf4j onto every consumer
+          of this module for nothing this class reads.
+        -->
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+
+        <!--
+          Compiled against directly rather than left to arrive transitively through aether-connex-api:
+          this class allocates and slices ByteBuf instances of its own, so the dependency it actually
+          uses belongs in its own pom rather than being borrowed from a neighbor's.
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.github.luben</groupId>
+            <artifactId>zstd-jni</artifactId>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <profile>
+            <id>property-harness</id>
+            <activation>
+                <property>
+                    <name>!maven.test.skip</name>
+                </property>
+            </activation>
+            <dependencies>
+                <!--
+                  The property harness - a generator, a shrinker and a seeded runner - lives in
+                  aether-connex-api's test sources and is reached through that module's test-jar rather than
+                  copied, for the same reason aether-connex-codec reaches it the same way: two copies of a
+                  harness drift and the second one stops being the one that is fixed.
+
+                  The version is spelled out because dependencyManagement keys on type as well as
+                  coordinates, so the managed entry for the plain jar does not cover this one.
+
+                  In a profile of its own because the release builds with -Dmaven.test.skip=true, which is what
+                  keeps that test-jar from being built and published; the root pom's release profile says why.
+                -->
+                <dependency>
+                    <groupId>de.splatgames.aether.connex</groupId>
+                    <artifactId>aether-connex-api</artifactId>
+                    <version>${project.version}</version>
+                    <type>test-jar</type>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+</project>

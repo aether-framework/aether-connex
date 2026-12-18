@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-migration</artifactId>
+    <name>Aether Connex :: Migration</name>
+    <description>The neutral schema migration SPI. No dialect, no dependency on one.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+        </dependency>
+    </dependencies>
+
+    <!--
+      This module used to carry its own enforce-migration-dialect-ban execution, banning
+      de.splatgames.aether.datafixers:* for itself alone. That ban is now enforce-datafixers-
+      dialect-confinement in the root pom, inherited by every module including this one, with the
+      same coordinate and the same searchTransitive setting - a strict superset of what this
+      module's own copy checked, since this module claimed no dialect exemption and needed none.
+      Removed rather than kept alongside it: two executions enforcing the same rule is the shape
+      this project avoids for framing limits, and it applies here just as well - one enforces it
+      and a second one drifts.
+
+      The source half of this boundary is theDatafixersLibraryStaysInsideItsOwnDialectModule in
+      aether-connex-architecture-tests, which reports any class outside the dialect's own module
+      that uses the library, wherever its package name places it.
+    -->
+
+    <profiles>
+        <profile>
+            <id>property-harness</id>
+            <activation>
+                <property>
+                    <name>!maven.test.skip</name>
+                </property>
+            </activation>
+            <dependencies>
+                <!--
+                  The property harness - a generator, a shrinker and a seeded runner - lives in
+                  aether-connex-api's test sources, and the byte-seeded round trip the tree form is held to
+                  is written against it. It is reached through that module's test-jar rather than copied,
+                  for the reason aether-connex-codec gives for reaching it the same way: two copies of a
+                  harness drift, and the second one stops being the one that is fixed. The testkit is not an
+                  option here either, because it sits downstream of core and this module does not.
+
+                  The version is spelled out because dependencyManagement keys on type as well as
+                  coordinates, so the managed entry for the plain jar does not cover this one.
+
+                  In a profile of its own because the release builds with -Dmaven.test.skip=true, which is what
+                  keeps that test-jar from being built and published; the root pom's release profile says why.
+                -->
+                <dependency>
+                    <groupId>de.splatgames.aether.connex</groupId>
+                    <artifactId>aether-connex-api</artifactId>
+                    <version>${project.version}</version>
+                    <type>test-jar</type>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+</project>

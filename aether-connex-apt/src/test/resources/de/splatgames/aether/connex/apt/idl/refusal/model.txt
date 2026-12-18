@@ -1,0 +1,48 @@
+# Every sentence this module refuses with, pinned whole.
+#
+# Assertions elsewhere check that a refusal contains the facts a developer needs. That is
+# not enough on its own: a substring assertion survives anything prepended or appended, so
+# a sentence can be corrupted at either end and every one of them stays green. This file
+# is the whole sentence, and a change to any of them is a diff here.
+#
+# A character outside printable ASCII is written as an escape, so that a file quoting a
+# control character back is still a file somebody can review.
+
+a maximum that is not greater than zero
+Component message states maxBytes = 0, which is outside the range a read can use: a maximum is greater than zero and no higher than 2097151.
+
+a name that is empty
+A component name must not be empty.
+
+a name that is a Java keyword
+A component name is written as a Java identifier, but "class" is a Java keyword or literal and cannot be used as one.
+
+a name carrying a character no identifier may hold
+A component name is written as a Java identifier, but "na me" has a character that cannot appear in one at index 2.
+
+a component named the local the generated decode keeps for itself
+Component name "$buffer" is the name the generated decode method reserves for its own buffer parameter.
+
+a packet named a word Java reserves at a type declaration
+A packet name cannot be "record": Java reserves that word at a type declaration even though it is a usable identifier everywhere else.
+
+a dotted name that is empty
+A packet package must not be empty.
+
+an enum ordinal naming no enum type
+Component day states encoding ENUM_ORDINAL but names no enum type: the generated read is readEnum(<type>.class), and a scalar of this encoding cannot be built without that type's name.
+
+an enum type stated beside an encoding that reads none
+Component count states encoding VAR_INT but also names an enum type (com.example.Day); only a scalar naming ENUM_ORDINAL carries one.
+
+an enum type whose first segment is not a Java identifier
+An enum type of component day is written as a Java identifier, but "1Day" has a character that cannot appear in one at index 0.
+
+two components of one packet named alike
+Two components of one packet are both named name, which the generated decode cannot declare as two locals of one name.
+
+a component named a local a repeated sibling derives
+Component tag$count collides with the count or index local the generator derives for a repeated sibling component's own name.
+
+two packets of one package named alike
+Two packets are both named Hello in package com.example, which would generate two files claiming one path.

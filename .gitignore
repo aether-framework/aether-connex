@@ -1,0 +1,76 @@
+# Gradle
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# IntelliJ IDEA
+.idea/
+.idea/libraries/
+.idea/modules.xml
+.idea/jarRepositories.xml
+.idea/compiler.xml
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+# Eclipse
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+# NetBeans
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Maven
+/target/
+**/target/
+
+# Claude Code
+# What the tool writes here belongs to one machine.
+/.claude/
+
+# Jazzer
+# There are two corpus directories and only one of them belongs in the repository.
+# .cifuzz-corpus is the machine-local cache Jazzer fills while fuzzing: thousands of
+# inputs that only mean something next to the coverage of the machine that produced
+# them, rewritten on every run. The committed one is
+# src/test/resources/**/<TestClass>Inputs/<method>/, which holds the inputs that
+# actually crashed something - regression mode replays exactly those on every build,
+# so a fixed defect stays fixed.
+.cifuzz-corpus/
+
+# Logs
+logs/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# The classpath file the benchmark javadoc tells a reader to write. Both documented commands
+# name cp.txt, dependency:build-classpath writes it into the directory of the module it is run for,
+# and it is a build artifact rather than anything to keep. Named here because following the
+# documentation as written otherwise leaves an untracked file behind, which gets committed by
+# accident exactly once.
+cp.txt

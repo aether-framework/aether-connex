@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.splatgames.aether.connex</groupId>
+        <artifactId>aether-connex</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>aether-connex-apt</artifactId>
+    <name>Aether Connex :: Annotation Processor</name>
+    <description>Emits a readable codec's read half from an annotated packet. Registration stays the developer's line.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!--
+                      The root pom sets proc to full for every module, because proc has had no
+                      default since JDK 21 and a build that leaves it unset compiles with annotation
+                      processing off. This module is the one that must not inherit it.
+
+                      It declares the processor in its own META-INF/services, so its own compilation
+                      discovers it on its own output directory - a class that does not exist yet at
+                      that moment. javac then refuses the whole compilation with "Provider ... not
+                      found", from clean, every time. Nothing caught this until a clean build was
+                      made, because an incremental one finds the class from the previous run.
+
+                      A processor module does not run itself; that is what this says.
+                    -->
+                    <proc>none</proc>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

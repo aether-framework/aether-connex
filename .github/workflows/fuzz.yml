@@ -1,0 +1,148 @@
+name: fuzz
+
+# Nightly, plus a button. build.yml replays the corpus that already exists on every pull request;
+# this workflow is the only thing that grows it, because coverage-guided fuzzing needs minutes per
+# target and a pull request has seconds.
+on:
+  schedule:
+    # 03:17 UTC. Off the hour on purpose: the top of the hour is when every scheduled workflow on
+    # the platform queues at once and a run can start well late.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+# Deliberately no concurrency group. Two overlapping nightly runs are harmless, and cancelling one
+# in progress would throw away the corpus it had built up to that point.
+
+permissions:
+  contents: read
+
+jobs:
+  # Jazzer runs at most one @FuzzTest method per JVM and reports every other one as *disabled*
+  # rather than failed, so a single invocation covering the class fuzzes whichever method the
+  # discovery order happened to visit first and stays green while saying nothing about the rest.
+  # The matrix below is one job per method, so each gets its own JVM. Listing the two method names
+  # by hand would go stale the moment a third arrives - silently, in exactly the way this job
+  # exists to prevent - so they are read out of the source instead.
+  #
+  # This hard-codes de.splatgames.aether.connex.codec.BufferFuzzTest: it discovers every method of
+  # that one class annotated @FuzzTest, so a renamed or added method here is never missed, but it
+  # does not discover a second @FuzzTest class anywhere else in the reactor. A class like that would
+  # be fuzzed by neither this workflow nor caught by it - what does catch it is
+  # RepositoryConventionTest's check that every @FuzzTest method has a committed input directory,
+  # which fails on the method having no directory even though this discovery step never saw it.
+  methods:
+    name: discover fuzz methods
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      names: ${{ steps.discover.outputs.names }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: List every method annotated with FuzzTest
+        id: discover
+        run: |
+          source_file=aether-connex-codec/src/test/java/de/splatgames/aether/connex/codec/BufferFuzzTest.java
+          # Comments are stripped first so that a commented-out method, or an @FuzzTest mentioned in
+          # prose, is never mistaken for a live one. The extraction then looks past the annotation
+          # itself - which may carry arguments such as maxDuration across more than one line - and
+          # past any further annotations between it and the method, rather than trusting a fixed
+          # number of following lines to contain the signature.
+          names=$(perl -0777 -ne '
+            s{/\*.*?\*/}{}gs;
+            s{//[^\n]*}{}g;
+            print "$1\n" while /\@FuzzTest\b(?:\([^)]*\))?(?:\s*\@\w+(?:\([^)]*\))?)*(?:\s+(\w+))+\s*\(/gs;
+          ' "$source_file" | sort -u)
+          if [ -z "$names" ]; then
+            echo "No method annotated with @FuzzTest was found in $source_file." >&2
+            echo "An empty matrix is a green run that fuzzed nothing, so this fails instead." >&2
+            exit 1
+          fi
+          echo "$names"
+          echo "names=$(printf '%s\n' "$names" | jq -R -s -c 'split("\n") | map(select(length > 0))')" \
+            >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: fuzz ${{ matrix.method }}
+    needs: methods
+    runs-on: ubuntu-latest
+    # 30 minutes of fuzzing per method, plus the checkout, the JDK and building the reactor up to
+    # aether-connex-codec. The step's own budget is the one that decides how long fuzzing runs; this
+    # is the ceiling that stops a wedged runner from holding the schedule open.
+    timeout-minutes: 120
+    strategy:
+      # One method finding a crash must not cancel the other's run: the corpus that run had already
+      # written is worth keeping, and the two methods cover different code.
+      fail-fast: false
+      matrix:
+        method: ${{ fromJSON(needs.methods.outputs.names) }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # JAZZER_FUZZ is what switches Jazzer from replaying the committed corpus to generating new
+      # input; -Dtest selects the single method this job owns. A crash is written into
+      # src/test/resources/.../BufferFuzzTestInputs/<method>/, which is committed for exactly this
+      # reason - Jazzer falls back to the module's working directory when that tree is missing, and
+      # then the artifact below would be looking in the wrong place.
+      #
+      # -Dsurefire.failIfNoSpecifiedTests=false exists for the -am reactor modules that have no test
+      # named "BufferFuzzTest", not for aether-connex-codec's own run of it: a name discovered above
+      # but not actually matched here - because of a typo this step introduced, or because the
+      # method really was renamed and the corpus check downstream would only complain about the
+      # directory - would otherwise report "Tests run: 0" and exit zero. The log is kept so this
+      # step can assert on it after the fact, and doubles as the heartbeat the published artifact
+      # needs: libFuzzer prints "Done N runs in M second(s)" once a session actually ran, and nothing
+      # else in this workflow proves execution counts rather than a checkout having happened.
+      - name: Fuzz ${{ matrix.method }}
+        env:
+          JAZZER_FUZZ: '1'
+        run: |
+          set -o pipefail
+          mkdir -p aether-connex-codec/target/fuzz-log
+          log=aether-connex-codec/target/fuzz-log/${{ matrix.method }}.log
+          mvn -B -ntp -pl aether-connex-codec -am \
+            -Dsurefire.failIfNoSpecifiedTests=false \
+            -Djazzer.max_duration=30m \
+            -Dtest='BufferFuzzTest#${{ matrix.method }}' \
+            test 2>&1 | tee "$log"
+          if grep -q 'Tests run: 0,' "$log"; then
+            echo "Surefire ran zero tests for '${{ matrix.method }}' - the name this job was given" >&2
+            echo "does not match a real @FuzzTest method, so nothing was fuzzed." >&2
+            exit 1
+          fi
+          if ! grep -qE 'Done [0-9]+ runs? in [0-9]+ second\(s\)' "$log"; then
+            echo "libFuzzer never reported a run count for '${{ matrix.method }}'," >&2
+            echo "so this job cannot show that fuzzing actually executed." >&2
+            exit 1
+          fi
+
+      # Runs whether or not a crash was found, because both halves are wanted: the generated corpus
+      # is what a human seeds the next run with, and a crash file is what they commit next to it so
+      # the pull request build replays it forever after. .cifuzz-corpus is machine-local and
+      # git-ignored, so an artifact is the only way it leaves the runner.
+      #
+      # include-hidden-files is required, not cosmetic: every match under .cifuzz-corpus/** sits
+      # beneath the dot-prefixed .cifuzz-corpus segment itself, which actions/upload-artifact
+      # excludes by default from v4.4.0 onward. Without it, a night that finds nothing uploads zero
+      # files and if-no-files-found: error fails the job - every night a crash is not found, which is
+      # every night that matters. The fuzz log is uploaded alongside the corpus so the artifact means
+      # "libFuzzer ran N executions" and not merely "the checkout happened".
+      - name: Publish the corpus and any crash
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.method }}
+          include-hidden-files: true
+          path: |
+            aether-connex-codec/.cifuzz-corpus/**
+            aether-connex-codec/src/test/resources/de/splatgames/aether/connex/codec/BufferFuzzTestInputs/**
+            aether-connex-codec/target/fuzz-log/**
+          if-no-files-found: error
+          retention-days: 30

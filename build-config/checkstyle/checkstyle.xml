@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE module PUBLIC
+        "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+        "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<!--
+  Aether Connex checkstyle configuration.
+
+  Deliberately small. Every rule here either prevents a defect or settles a question that would
+  otherwise be re-argued in review. Rules that only encode taste are left out: a style gate people
+  disable is worse than one that does not exist.
+-->
+<module name="Checker">
+    <property name="severity" value="error"/>
+    <property name="fileExtensions" value="java, xml, properties"/>
+
+    <module name="NewlineAtEndOfFile">
+        <property name="lineSeparator" value="lf_cr_crlf"/>
+    </module>
+
+    <module name="FileTabCharacter">
+        <property name="eachLine" value="true"/>
+    </module>
+
+    <module name="LineLength">
+        <property name="max" value="120"/>
+        <!-- URLs, import statements and package declarations cannot be wrapped meaningfully. -->
+        <property name="ignorePattern" value="^package .*|^import .*|https?://|@see\s"/>
+    </module>
+
+    <!--
+      The repository is English-only. Non-ASCII letters are the cheapest reliable signal of
+      German text having slipped into source, and this catches it before it reaches a published
+      artifact.
+
+      An @author tag is exempt, and the exemption is the point rather than a concession. The
+      author's name contains a letter this range covers, so without it every file would have to
+      spell a real person's name with a unicode escape - which compiles to the right thing and
+      reads as wrong in the one place a human name appears. The rule is aimed at German prose,
+      and a name is not prose.
+
+      If some other genuine non-ASCII literal is ever needed, use a unicode escape and say why in
+      a comment.
+    -->
+    <module name="RegexpSingleline">
+        <property name="format" value="^(?!\s*\*\s*@author\s).*[À-ɏ]"/>
+        <property name="fileExtensions" value="java"/>
+        <property name="message"
+                  value="Non-ASCII letter found. The repository is English-only; an @author tag is the only exemption."/>
+    </module>
+
+    <module name="RegexpSingleline">
+        <property name="format" value="\s+$"/>
+        <property name="message" value="Trailing whitespace."/>
+        <property name="fileExtensions" value="java"/>
+    </module>
+
+    <module name="SuppressWarningsFilter"/>
+
+    <module name="TreeWalker">
+        <module name="SuppressWarningsHolder"/>
+
+        <!-- Imports. A star import hides which module a type came from, and this project cares
+             about module boundaries more than most. -->
+        <module name="AvoidStarImport"/>
+        <module name="UnusedImports">
+            <property name="processJavadoc" value="true"/>
+        </module>
+        <module name="RedundantImport"/>
+        <module name="IllegalImport">
+            <!-- sun.* is gone on Java 25 anyway; jdk.internal is not ours to touch. -->
+            <property name="illegalPkgs" value="sun, com.sun, jdk.internal"/>
+        </module>
+
+        <!-- Structure. -->
+        <module name="PackageDeclaration"/>
+        <module name="OneTopLevelClass"/>
+        <module name="OuterTypeFilename"/>
+        <module name="ArrayTypeStyle"/>
+        <module name="UpperEll"/>
+        <module name="ModifierOrder"/>
+        <module name="DefaultComesLast"/>
+        <module name="FallThrough"/>
+        <module name="MissingOverride"/>
+        <module name="EqualsHashCode"/>
+        <module name="EmptyStatement"/>
+        <module name="SimplifyBooleanExpression"/>
+        <module name="SimplifyBooleanReturn"/>
+        <module name="StringLiteralEquality"/>
+
+        <!-- Braces. An if without braces is how a second statement gets added to the wrong scope. -->
+        <module name="NeedBraces"/>
+        <module name="LeftCurly"/>
+        <module name="RightCurly"/>
+
+        <!-- Naming. -->
+        <module name="PackageName">
+            <property name="format" value="^[a-z]+(\.[a-z][a-z0-9]*)*$"/>
+        </module>
+        <module name="TypeName"/>
+        <module name="MethodName"/>
+        <module name="ConstantName"/>
+        <module name="LocalVariableName"/>
+        <module name="ParameterName"/>
+        <module name="MemberName"/>
+
+        <!-- Javadoc. Presence and correctness are not checked here: the javadoc build with doclint
+             does that, and it is the only thing that can resolve a {@link}. Checkstyle 14 removed
+             JavadocStyle, and its replacements overlap with doclint rather than adding to it, so
+             what remains here is only the one rule doclint has no opinion about: a block tag with
+             no description reads as documentation while saying nothing. -->
+        <module name="NonEmptyAtclauseDescription"/>
+    </module>
+</module>

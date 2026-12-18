@@ -1,0 +1,275 @@
+package de.splatgames.aether.connex.core.internal;
+
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelPipeline;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.Objects;
+
+/**
+ * Decides what happens to the bytes a framing layer was still holding when encryption was switched
+ * on: refused as plaintext the peer piggy-backed on the handover, or handed to the handler that is
+ * now protecting the channel.
+ *
+ * <p>A late handover binds its switch point to a packet, so both ends know which byte is the last
+ * plaintext one without agreeing on a moment in time. A peer that sends that packet and keeps
+ * sending puts the rest on the wire before anything is protecting the channel, and both arrive in
+ * one read: the frame decoder cumulates them all, hands the switch packet on, and whatever followed
+ * is still waiting in its cumulation buffer when the handler that takes the channel over is
+ * installed.
+ *
+ * <h2>What is refused</h2>
+ *
+ * <p>Where nothing is encrypting, those bytes were read in the clear and stay refused. Delivering
+ * them afterwards would let the peer choose which packets of the encrypted side of a connection
+ * travel unprotected, which is the whole of what binding a handover to a packet exists to prevent,
+ * and it is the family of attacks in which a third party appends its own commands ahead of the
+ * switch and has them treated as though they had arrived inside the protected channel. The
+ * connection is refused with {@code AC3006}, the waiting bytes are discarded, and the frame decoder
+ * itself is latched into its refused state so nothing made out of them is decoded afterwards.
+ *
+ * <h2>What is handed on</h2>
+ *
+ * <p>Where the handler this handover installed under the handover slot is itself a
+ * {@link io.netty.handler.ssl.SslHandler} positioned ahead of the framing layer, the same bytes are
+ * handed to it instead. A TLS initiator cannot wait: its {@code ClientHello} is written the moment
+ * its handler is added, it is the first byte of the encrypted channel rather than data sent on the
+ * plaintext one, and on the acceptor that record merges with the switch frame into one read whenever
+ * the link merges the two writes. Refusing it would end a connection whose peer did exactly what the
+ * protocol asks of it, intermittently and under load. So the waiting bytes leave this check as a
+ * buffer of their own and are fired, as a complete read event of their own, from the head of the
+ * pipeline, which is where the handler protecting the channel sits; nothing is decoded out of them
+ * here and nothing above the protecting handler ever sees them as plaintext.
+ *
+ * <p>They are fired as a complete read event - {@link ChannelPipeline#fireChannelRead(Object)}
+ * followed by {@link ChannelPipeline#fireChannelReadComplete()} - rather than only the first half of
+ * one, because {@link io.netty.handler.ssl.SslHandler} defers flushing whatever it built out of an
+ * inbound record to the read-complete half. A hand-on made from inside the framing layer's own
+ * {@code channelRead} borrows the socket read's own eventual read-complete and would be flushed
+ * either way, but this method is also documented to run from off that read entirely - from a
+ * listener reached through {@code channel.eventLoop().execute(...)}, which every
+ * {@code ORDERED_OFFLOAD} phase requires - and there the socket read that carried the switch has
+ * already completed. Firing only the first half there would build a handshake flight that is never
+ * flushed, and both ends would wait for a reply neither is going to send.
+ *
+ * <p>They are fired from the pipeline rather than passed towards the tail on purpose. An inbound
+ * event travels head towards tail, and the handler that took the channel over was installed ahead of
+ * the framing layer, so a hand-on aimed at the tail would carry the bytes away from it and into the
+ * decoders that must never read a byte the peer sent for the protected channel.
+ *
+ * <p>What that handler makes of them is its own. Refusing them is the ordinary outcome - a first read
+ * that is not a record is exactly what a peer piggy-backing plaintext produces - and it refuses them
+ * in its own vocabulary, which this framework leaves alone rather than rewriting into a violation of
+ * its own. The reason is written out on
+ * {@link de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException}, and it is not that
+ * the failure cannot be reached: it travels the pipeline like any other. What is a violation here is
+ * what this check identified for itself, which is the whole packets behind the handover, and that is
+ * the {@code AC3006} above.
+ *
+ * <h2>The decision is about this end, never about the bytes</h2>
+ *
+ * <p>What separates the two outcomes is what this handover installed, read out of the pipeline, and
+ * it is never what the waiting bytes say. A check that recognized a hand-on by finding a TLS record
+ * header at the front of the cumulation would be letting the peer decide whether the check applies
+ * at all: anyone wanting ordinary piggy-backed plaintext waved through would only have to write those
+ * three bytes in front of it. The bytes are not read, not parsed and not looked at.
+ *
+ * <p>A handler merely occupying the handover slot is not enough either. Every handover installs
+ * something there before this check is reached, so "something was installed" exempts every
+ * connection, the piggy-backed one included. Nor is any {@link io.netty.handler.ssl.SslHandler}
+ * anywhere ahead of the frame decoder enough: a connection that was handed over to TLS once and,
+ * later, handed over again to a handler that protects nothing still carries the first
+ * {@link io.netty.handler.ssl.SslHandler} somewhere ahead of the frame decoder, and asking only
+ * "is one there" would exempt the second handover's leftover bytes on the strength of a handler that
+ * has nothing to do with them. What is asked is whether the handler occupying the handover slot
+ * <em>this call is about</em> is itself an {@link io.netty.handler.ssl.SslHandler} positioned ahead
+ * of the frame decoder - a narrower question than the one {@link EncryptionGate} asks of a phase that
+ * requires a protected channel, which is right to ask about any protecting handler because a phase
+ * boundary only cares whether the channel is protected now, not which handover protected it.
+ *
+ * <h2>What bounds the hand-on</h2>
+ *
+ * <p>Nothing new is allocated on the peer's word and no length is read here. What is handed on is
+ * what the framing layer had already cumulated at the instant of the switch, and the frame decoder's
+ * own maximum frame length bounds none of it: a frame is undecoded at that instant - that is the
+ * whole mechanic this check exists for - so the length prefix the maximum is checked against has not
+ * been read yet. What actually bounds it is the same two contributors {@link FrameDecoder}'s
+ * cumulation buffer ever holds between two decodes: the one socket read that produced these bytes,
+ * plus at most one earlier frame's worth still pending from a read before it, whatever the maximum
+ * frame length is set to.
+ *
+ * <h2>What it asks, and when</h2>
+ *
+ * <p>It asks the frame decoder how many bytes it is holding, and it is worth nothing asked at any
+ * other instant than the handover itself. {@link io.netty.handler.codec.ByteToMessageDecoder} hands
+ * each frame through the pipeline before it decodes the next one out of the same read, so bytes for
+ * a legitimate next frame are routinely sitting in the cumulation buffer at every phase boundary a
+ * connection takes. What makes a non-empty cumulation a violation is not that it is non-empty but
+ * that this is the instant encryption began: before it, waiting bytes are ordinary; after it, they
+ * are decrypted and equally ordinary. Only the module that performed the handover knows that instant,
+ * which is why this check is reached from there rather than run at every transition into a phase that
+ * requires a protected channel - a check placed there would close ordinary connections whose next
+ * frame happened to arrive in the same read as an unrelated later move.
+ *
+ * <p>It closes nothing and reads no channel. What it does do, on a violation and before it throws,
+ * is discard what the frame decoder was holding and latch the decoder itself into its own refused
+ * state through {@link FrameDecoder#discardCumulationAndRefuse()} - answering the question and
+ * throwing on the wrong answer is not enough by itself, because {@link FrameDecoder} keeps running
+ * after this method returns: {@link io.netty.handler.codec.ByteToMessageDecoder} re-runs decode over
+ * a readable cumulation from its own {@code channelInputClosed} once the close this method's caller
+ * is about to make completes, and fires a whole cumulation downstream as one raw read from
+ * {@code handlerRemoved} if the decoder is removed instead. Stopping the connection itself still
+ * belongs to the caller, which is the only one holding the channel.
+ *
+ * <h2>Buffers</h2>
+ *
+ * <p>On both outcomes the cumulation buffer stays where it is, owned and released by
+ * {@link io.netty.handler.codec.ByteToMessageDecoder} as it always is. The refusal empties it in
+ * place. The hand-on takes its readable bytes as a retained slice, which carries a reference of its
+ * own and is released by whichever handler it was fired to, exactly as a decoded frame is; the
+ * decoder is left with nothing readable either way.
+ *
+ * <h2>Thread safety</h2>
+ *
+ * <p>No state of its own, so it is safe to call from anywhere. The cumulation buffer is not: this
+ * belongs on the channel's own event loop, which is where a handover already runs.
+ *
+ * {@snippet lang=java :
+ * // On the connection's own event loop, immediately after the handler that protects the channel
+ * // has been put in the pipeline, under PipelineSlots.ENCRYPTION_HANDOVER, and before anything
+ * // else is read.
+ * CumulationCheck.requireAnEmptyCumulation(channel.pipeline(), PipelineSlots.FRAME_DECODER,
+ *         PipelineSlots.ENCRYPTION_HANDOVER);
+ *
+ * // Refused with AC3006 when the peer sent more in the clear than the packet the switch was bound
+ * // to. What was waiting is discarded rather than decoded, and the caller closes the connection.
+ *
+ * // Handed to the SslHandler instead, and nothing is thrown, when that handler is what this
+ * // handover installed at PipelineSlots.ENCRYPTION_HANDOVER: the waiting bytes are the peer's
+ * // first TLS record, not plaintext. What that handler makes of them afterwards is its own
+ * // affair - this call has already returned.
+ * }
+ *
+ * @author Erik Pförtner
+ * @see FrameDecoder
+ * @since 0.1.0
+ */
+public final class CumulationCheck {
+
+    /**
+     * Prevents instantiation.
+     *
+     * <p>The check is one question asked of a pipeline; an instance would hold nothing, and per
+     * connection there is nothing to remember - the answer is only ever wanted once.
+     */
+    private CumulationCheck() {
+    }
+
+    /**
+     * Refuses the connection behind the given pipeline if the frame decoder installed under the
+     * given slot is holding bytes and the handler this handover installed under the handover slot is
+     * not protecting the channel, and hands those bytes to that handler instead where it is.
+     *
+     * <p>The frame decoder is found under the named slot rather than by type, so a pipeline that
+     * happens to carry a second decoder somewhere else - a user handler added under its own name,
+     * which nothing before an install refuses - cannot stand in for the one this framework's own
+     * install put in place: only the handler actually installed at {@code frameDecoderSlot}, which
+     * for every real call site is {@code PipelineSlots.FRAME_DECODER}, is ever asked. Whatever is
+     * found there is matched against {@link FrameDecoder} with {@code instanceof} rather than cast,
+     * so a stand-in a test wires under that name is read as "nothing this framework installed"
+     * instead of throwing {@link ClassCastException} - one of the exceptions a decoder path must
+     * never surface. A pipeline holding no handler under that slot at all has cumulated nothing this
+     * framework read, and returns from here without an answer being invented for it, which is the
+     * case for a handover made before a protocol is installed and there is no framing layer yet.
+     *
+     * <p>Where the handler installed under {@code encryptionHandoverSlot} - the handler this
+     * particular handover installed, and no other handler anywhere else in the pipeline - is itself
+     * an {@link io.netty.handler.ssl.SslHandler} positioned ahead of the frame decoder, the waiting
+     * bytes are the beginning of the protected channel rather than plaintext, and they are fired as a
+     * complete read event from the head of the pipeline so that they reach it. Nothing is thrown and
+     * nothing is decoded here, and this call does not end the connection on this branch - what
+     * happens to the bytes afterwards is between the peer and the handler that now owns them; bytes
+     * that are not a record it accepts end the connection through whatever failure that handler
+     * itself raises, not this one. The choice between the two branches is made on that one handler
+     * alone and never on what the waiting bytes contain.
+     *
+     * <p>Otherwise the bytes are discarded and the decoder itself is latched into its refused state
+     * through {@link FrameDecoder#discardCumulationAndRefuse()} before this method throws - see that
+     * method's own documentation for why leaving them in place would not be enough. Nothing is
+     * decoded and nothing reaches whatever this framework would otherwise have handed it to.
+     *
+     * @param pipeline              the pipeline of the channel encryption has just been switched on for
+     * @param frameDecoderSlot      the name of the pipeline slot the frame decoder is installed under,
+     *                              which is {@code PipelineSlots.FRAME_DECODER} at every real call
+     *                              site; this package may not name that constant, so the caller names
+     *                              the slot instead
+     * @param encryptionHandoverSlot the name of the pipeline slot this handover installed its handler
+     *                              under, which is {@code PipelineSlots.ENCRYPTION_HANDOVER} at every
+     *                              real call site; this package may not name that constant either, so
+     *                              the caller names this slot too
+     * @throws NullPointerException       if any argument is {@code null}
+     * @throws ProtocolViolationException {@code AC3006}, if the frame decoder under that slot is
+     *                                    holding bytes that arrived before the handover and the
+     *                                    handler installed under {@code encryptionHandoverSlot} is not
+     *                                    protecting the channel - the bytes are discarded and the
+     *                                    decoder refused before this throws, because this end cannot
+     *                                    tell which of them the peer meant for the plaintext side
+     */
+    public static void requireAnEmptyCumulation(final @NotNull ChannelPipeline pipeline,
+                                                final @NotNull String frameDecoderSlot,
+                                                final @NotNull String encryptionHandoverSlot) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
+        Objects.requireNonNull(encryptionHandoverSlot, "encryptionHandoverSlot");
+        final ChannelHandler handler = pipeline.get(frameDecoderSlot);
+        if (!(handler instanceof final FrameDecoder decoder)) {
+            return;
+        }
+        final int waiting = decoder.cumulatedBytes();
+        if (waiting == 0) {
+            // An empty cumulation means the peer coalesced nothing - but only if this handover is
+            // being made out of the read that carried its own packet. A handover deferred to the
+            // event loop, which this method's own documentation endorses and which a listener of an
+            // offloaded phase has no alternative to, runs after that read has ended, and by then the
+            // framing layer's loop has handed on every further frame the coalesced bytes formed. The
+            // cumulation is empty either way, and "the peer sent nothing else" then looks exactly
+            // like "the peer's plaintext was framed and dispatched several steps ago" - which is the
+            // injection this check exists to stop, reached by a route it never sees.
+            //
+            // What tells them apart is how many frames came out of that read. One is a peer that
+            // sent the packet the handover is bound to and nothing more. More than one is a peer
+            // that coalesced, and those extra frames have already gone to the application in the
+            // clear, so this is reported with the same code and for the same reason as bytes caught
+            // still waiting - the difference is only how late the handover asked.
+            final int frames = decoder.framesInTheRead();
+            if (frames > 1) {
+                decoder.discardCumulationAndRefuse();
+                throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
+                        "The peer sent " + (frames - 1) + " further packet(s) in the same read as the "
+                                + "packet this connection's encryption handover was bound to, and "
+                                + "this handover was made after that read had been delivered, so "
+                                + "they were framed and passed on in the clear before the channel "
+                                + "was taken over. Send the packet the handover is bound to, then "
+                                + "wait for this end to answer over the protected channel before "
+                                + "sending anything else.");
+            }
+            return;
+        }
+        if (EncryptionGate.handlerAtHandoverSlotProtects(pipeline, encryptionHandoverSlot, frameDecoderSlot)) {
+            final ByteBuf handedOn = decoder.takeCumulation();
+            pipeline.fireChannelRead(handedOn);
+            pipeline.fireChannelReadComplete();
+            return;
+        }
+        decoder.discardCumulationAndRefuse();
+        throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
+                "The peer sent " + waiting + " byte(s) after the packet this connection's encryption "
+                        + "handover was bound to, and they were already waiting in the frame decoder "
+                        + "when the channel was taken over, so they traveled in the clear. Send the "
+                        + "packet the handover is bound to, then wait for this end to answer over the "
+                        + "protected channel before sending anything else.");
+    }
+}

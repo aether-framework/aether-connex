@@ -1,0 +1,30 @@
+// Generated from Bare by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+
+public final class BareCodec {
+
+    private BareCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("login");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<Bare> codec() {
+        return Codec.decoding(Bare.class, BareCodec::decode);
+    }
+
+    private static Bare decode(final PacketBuffer $buffer) {
+        final java.lang.String label = $buffer.readString(8);
+        return new Bare(label);
+    }
+}

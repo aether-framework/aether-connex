@@ -1,0 +1,32 @@
+// Generated from probe.Quoted by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+
+public final class QuotedCodec {
+
+    private QuotedCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("log\"in\\out");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<probe.Quoted> codec() {
+        return Codec.decoding(probe.Quoted.class, QuotedCodec::decode);
+    }
+
+    private static probe.Quoted decode(final PacketBuffer $buffer) {
+        final java.lang.String label = $buffer.readString(8);
+        return new probe.Quoted(label);
+    }
+}

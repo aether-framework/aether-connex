@@ -1,0 +1,44 @@
+// Generated from de.splatgames.aether.connex.examples.roster.RosterEntryPacket by de.splatgames.aether.connex.apt.idl.SchemaCodeGenerator.
+// Edit the schema and run the generator again; what is written here is replaced.
+
+package de.splatgames.aether.connex.examples.roster;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+import java.util.ArrayList;
+
+public final class RosterEntryPacketCodec {
+
+    private RosterEntryPacketCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("roster");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<de.splatgames.aether.connex.examples.roster.RosterEntryPacket> codec() {
+        return Codec.decoding(de.splatgames.aether.connex.examples.roster.RosterEntryPacket.class, RosterEntryPacketCodec::decode);
+    }
+
+    private static de.splatgames.aether.connex.examples.roster.RosterEntryPacket decode(final PacketBuffer $buffer) {
+        final int seat = $buffer.readVarInt();
+        final int roles$count = $buffer.readVarInt();
+        if (roles$count > 4) {
+            throw new ProtocolViolationException(Diagnostics.ELEMENT_COUNT_EXCEEDS_LIMIT,
+                    "Component roles of de.splatgames.aether.connex.examples.roster.RosterEntryPacket accepts at most 4 elements, but " + roles$count + " were announced.");
+        }
+        final java.util.List<java.lang.String> roles = new ArrayList<>(Math.min(roles$count, $buffer.readableBytes()));
+        for (int roles$index = 0; roles$index < roles$count; roles$index++) {
+            roles.add($buffer.readString(32));
+        }
+        return new de.splatgames.aether.connex.examples.roster.RosterEntryPacket(seat, roles);
+    }
+}

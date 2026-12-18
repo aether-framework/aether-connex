@@ -1,0 +1,9 @@
+connex schema 1
+package de.splatgames.aether.connex.examples.roster
+
+# One participant announcing itself: the seat it claims, and the roles it claims with that seat.
+# The bounds are the read's, not the write's: a peer announcing more than four roles, or a role
+# longer than thirty-two bytes, is refused by the generated decode before anything is allocated.
+packet RosterEntryPacket roster TO_ACCEPTOR
+  scalar seat VAR_INT
+  repeated text roles 4 32

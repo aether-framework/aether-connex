@@ -1,0 +1,211 @@
+# Security Policy
+
+Aether Connex parses input a peer controls. Every byte a codec reads arrived over a socket from
+somebody who may be hostile, and the first thing that happens to a frame is that a length field
+somebody else chose decides how much memory this process allocates. That is the whole shape of the
+threat, and this policy says what the framework does about it, what it deliberately leaves to Netty
+and to the JDK, and what stays yours.
+
+---
+
+## Supported Versions
+
+| Version | Support status   | End of support |
+|---------|------------------|----------------|
+| 0.1.x   | ✅ Active support | -              |
+
+Security fixes are released for the latest minor line. If you are on an older one,
+**upgrade before reporting**: the fix will be published for the current line only.
+
+---
+
+## Security model
+
+### What the framework does on your behalf
+
+**Every length-bearing read is bounded, and the bound is a required argument.** There is no
+`readString()` without a maximum and no convenience overload that supplies one. A read that would
+exceed its maximum raises a `ProtocolViolationException` carrying a numbered code, before the
+allocation happens rather than after it.
+
+Netty's 2026 vulnerabilities were, without exception, resource bugs in codecs rather than
+cryptographic ones — missing bounds, unbounded reassembly, an allocation limit silently ignored, an
+infinite loop on malformed input. That is the real threat distribution for this kind of code, and
+it is why the limit is a parameter you cannot forget rather than a setting you can miss.
+
+**One shared limit, not one per codec.** Compression and framing limits live in a single layer. The
+alternative is three codecs enforcing a limit and a fourth that forgot.
+
+**A packet that does not belong is never delivered.** Packets are registered per phase and per
+direction. A packet arriving in a phase where it is not registered does not reach application code
+at all — not delivered to a listener that then checks, simply not delivered. What happens instead is
+a policy you choose, and closing the connection is the default. An unauthenticated peer cannot send
+a message that only makes sense after authentication, because there is no handler-level check to
+forget.
+
+**Plaintext coalesced onto an encryption handover is refused.** A late handover binds its switch
+point to a packet. A peer that sends that packet and keeps sending puts the rest on the wire before
+anything is protecting the channel, and both arrive in one read. Those bytes are refused with
+`AC3006` and the framing layer is latched into its refused state, whether the handover is made
+during that read or after it. This is the family of attacks in which a third party appends its own
+commands ahead of the switch and has them treated as though they had arrived inside the protected
+channel — the 2021 *NO STARTTLS* family, and CVE-2011-0411 before it.
+
+**The trust manager is checked, not assumed.** The API requires an `X509ExtendedTrustManager` and
+rejects a plain `X509TrustManager`. On Java 25 the OpenSSL path lost hostname verification for the
+latter (GHSA-p85m-gvr3-788c), which is also why the enforcer sets a Netty version floor rather than
+accepting whatever a consumer's build resolves.
+
+**A fuzzer replays what once broke.** An input that crashed a codec is committed to a corpus and
+replayed on every build, so a crash found once stays found. New input is generated nightly.
+
+### What this framework deliberately does not do
+
+**It writes no cryptography.** No primitives, no handshakes, no nonce management. TLS 1.3 through
+Netty's `SslHandler` is the path, and what this framework decides is *where* in a connection's life
+encryption begins — never *how* it works. A vulnerability in the TLS implementation is Netty's or
+the JDK's, and the version floor exists so that a fix in either reaches you.
+
+**It does not rewrite a failure raised by a handler it installed for you.** A TLS handler that
+refuses a read says so in its own type, and that type reaches you unchanged. Turning it into a
+violation of ours would assert something about bytes this framework never read, and the same handler
+fails for reasons that are nobody's misbehavior — an expired certificate on your own side among
+them. A wrong error family is worse than a foreign type.
+
+### What is on you
+
+- **The maximums you choose.** The framework makes you state a bound; it cannot know which one is
+  right for your protocol. A maximum set to the ceiling is a bound in name only.
+- **Not blocking the event loop.** Handlers run on it. A listener that blocks stops every connection
+  that loop serves, which is a denial of service you built. Offloading is opt-in per phase and is a
+  decision rather than a default, because of what the handover costs.
+- **The `TrustManager` and the `SslContext` you supply.** The framework requires the stronger type;
+  what that type actually trusts is your configuration.
+- **`core.internal` is a promise plus a test, not a wall.** There is no `module-info.java`, so
+  nothing at run time stops your code — or a dependency's — importing an internal type. That trade
+  was made deliberately and is stated in the README.
+- **Your own codecs.** A hand-written codec that reads without a bound is outside every guarantee
+  above. `aether-connex-codec` gives you combinators that carry theirs.
+
+---
+
+## Supply chain
+
+### Artifact integrity
+
+Release artifacts published to Maven Central are **GPG signed** in the release pipeline. Every
+published file is accompanied by its `.asc` signature.
+
+```bash
+gpg --verify aether-connex-api-0.1.0.jar.asc aether-connex-api-0.1.0.jar
+```
+
+An unsigned or unverifiable artifact claiming to be an official release **must not be trusted**.
+
+### Signing keys
+
+Aether Connex is signed with the same key as every other Aether project.
+
+| | |
+|---|---|
+| Owner | `Splatgames.de Software CI Release Signing <release@splatgames.de>` |
+| Fingerprint | `C6BE 25BF 2A46 39A6 7A49  1EBD 37B5 9B93 DC75 6EE8` |
+| Key ID | `37B59B93DC756EE8` |
+| Type | RSA 4096, created 2026-01-11, no expiry |
+
+```bash
+gpg --import KEYS        # or: gpg --keyserver keyserver.ubuntu.com --recv-keys 37B59B93DC756EE8
+gpg --fingerprint 37B59B93DC756EE8
+gpg --verify aether-connex-api-0.1.0.jar.asc aether-connex-api-0.1.0.jar
+```
+
+**Check the fingerprint against a source that is not this repository.** A file in a repository and
+the signatures it validates can be replaced by the same person in the same push, so verifying one
+against the other proves only that the two agree. `keyserver.ubuntu.com` is one of the keyservers
+Maven Central validates a release against, and the same fingerprint is published by every other
+Aether project.
+
+Releases are signed by a key that belongs to the release pipeline rather than to a person. The
+address on it is a role, not a mailbox a human reads; vulnerability reports go to
+`security@splatgames.de`. Private key material is never committed to this repository.
+
+### Reproducible builds
+
+The build is reproducible: two clean builds of the same sources produce byte-identical jars, and CI
+fails the run if they do not. You can rebuild a release from its tag and compare hashes with what
+Maven Central serves.
+
+### Automated scanning
+
+- **Dependency Review** — flags a dependency change in a pull request: a transitive dependency with
+  a known vulnerability, and a license that does not fit the project.
+- **Dependabot** — Maven and GitHub Actions updates.
+- **Jazzer** — the committed corpus replays on every build; new input is generated nightly.
+
+---
+
+## Reporting a Vulnerability
+
+Report privately. Do **not** open a public issue.
+
+- **GitHub Security Advisories** —
+  https://github.com/aether-framework/aether-connex/security/advisories/new
+- **Email** — `security@splatgames.de`
+
+Include the version, which transport and which optional modules were in play, a minimal reproducer
+if you have one — a frame as bytes is ideal — and what you believe the impact is.
+
+### Response times
+
+| Severity                 | Acknowledgment | Fix timeline |
+|--------------------------|----------------|--------------|
+| Critical (CVSS 9.0-10.0) | 24 hours       | 72 hours     |
+| High (CVSS 7.0-8.9)      | 48 hours       | 14 days      |
+| Medium (CVSS 4.0-6.9)    | 48 hours       | 30 days      |
+| Low (CVSS 0.1-3.9)       | 72 hours       | Next release |
+
+### Disclosure process
+
+1. You report privately.
+2. We acknowledge within the window above.
+3. We confirm the issue and agree a fix timeline with you.
+4. The fix is released, and an advisory is published.
+5. Public disclosure follows the release, crediting you if you want to be credited.
+
+We follow coordinated disclosure and will not publish before a fix is available, unless the issue is
+already public.
+
+---
+
+## Out of scope
+
+These are documented behavior rather than vulnerabilities:
+
+- **A maximum you set too high.** The framework requires a bound and enforces the one you gave it.
+- **A hand-written codec of yours that reads without a bound.**
+- **A listener of yours that blocks the event loop.** Handlers run on it; that is documented, and
+  offloading is the answer.
+- **Application code importing a `core.internal` type.** There is no `module-info.java`; the README
+  says so.
+- **A peer being disconnected for sending a packet its phase does not register.** That is the
+  default policy doing its job.
+- **A vulnerability in Netty, the JDK's TLS stack, or a `TrustManager` you supplied.** Report those
+  to their own projects; if a version floor here would have prevented it, that part *is* ours.
+
+A way to make a bounded read allocate past its maximum, to have a packet delivered in a phase that
+does not register it, to get plaintext coalesced onto a handover treated as decrypted, or to leak a
+buffer per frame **is** in scope.
+
+---
+
+## Security Audits
+
+Audits are welcome.
+
+- Write to `security@splatgames.de` before you start.
+- Follow responsible disclosure.
+- Researchers are credited with their permission.
+
+---
+
+Thank you for helping keep **Aether Connex** secure.

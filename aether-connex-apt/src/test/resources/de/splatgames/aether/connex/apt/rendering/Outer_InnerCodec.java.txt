@@ -1,0 +1,32 @@
+// Generated from probe.Outer.Inner by de.splatgames.aether.connex.apt.PacketProcessor.
+// Edit that packet and recompile; what is written here is replaced.
+
+package probe;
+
+import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.codec.Codec;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
+
+public final class Outer_InnerCodec {
+
+    private Outer_InnerCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("play");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_INITIATOR;
+    }
+
+    public static Codec<probe.Outer.Inner> codec() {
+        return Codec.decoding(probe.Outer.Inner.class, Outer_InnerCodec::decode);
+    }
+
+    private static probe.Outer.Inner decode(final PacketBuffer $buffer) {
+        final java.lang.String label = $buffer.readString(24);
+        return new probe.Outer.Inner(label);
+    }
+}
