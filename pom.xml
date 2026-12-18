@@ -105,7 +105,7 @@
              its own merits. -->
         <junit.version>5.14.4</junit.version>
         <assertj.version>3.27.7</assertj.version>
-        <archunit.version>1.5.0</archunit.version>
+        <archunit.version>1.5.1</archunit.version>
         <jazzer.version>0.30.0</jazzer.version>
         <jmh.version>1.37</jmh.version>
         <hdrhistogram.version>2.2.2</hdrhistogram.version>
