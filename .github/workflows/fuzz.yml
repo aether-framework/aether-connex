@@ -136,7 +136,7 @@ jobs:
       # "libFuzzer ran N executions" and not merely "the checkout happened".
       - name: Publish the corpus and any crash
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.method }}
           include-hidden-files: true
