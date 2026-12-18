@@ -3430,6 +3430,25 @@ class RepositoryConventionTest {
                 .containsEntry(TEXT_ATTRIBUTE, ATTRIBUTE_UNSPECIFIED);
     }
 
+    // Git answers while it still reads, so a question and an answer that each outgrow the pipe between
+    // the two processes end in both sides waiting for the other. A pipe holds about 4 KiB on Windows,
+    // where this repository's own files are enough, and 64 KiB on Linux.
+    @Test
+    void aQuestionLargerThanAPipeHoldsIsStillAnswered(final @TempDir Path repository) throws IOException {
+        initGitRepository(repository);
+        writeFile(repository.resolve(GIT_ATTRIBUTES_FILE), "*.txt -text\n");
+        final List<String> paths = new ArrayList<>();
+        for (int i = 0; i < 20_000; i++) {
+            paths.add("a/directory/with/a/name/of/some/length/file-" + i + ".txt");
+        }
+
+        final Map<String, Map<String, String>> resolved = gitCheckAttr(repository, List.of(TEXT_ATTRIBUTE), paths);
+
+        assertThat(resolved).hasSize(paths.size());
+        assertThat(resolved.values())
+                .allSatisfy(attributes -> assertThat(attributes).containsEntry(TEXT_ATTRIBUTE, ATTRIBUTE_UNSET));
+    }
+
     private static void initGitRepository(final Path directory) throws IOException {
         runGit(directory, "init", "-q");
     }
@@ -3533,17 +3552,23 @@ class RepositoryConventionTest {
         command.add("-z");
         command.addAll(attributes);
         command.add("--");
-        final ProcessBuilder builder = new ProcessBuilder(command).directory(root.toFile());
-        final Process process;
+        final Path question;
         try {
-            process = builder.start();
+            question = Files.createTempFile("check-attr", ".paths");
         } catch (final IOException e) {
-            throw new UncheckedIOException(gitRequirementMessage(root), e);
+            throw new UncheckedIOException("Failed to create the file 'git check-attr' reads the paths from", e);
         }
         try {
-            final String input = String.join("\0", paths) + "\0";
-            process.getOutputStream().write(input.getBytes(StandardCharsets.UTF_8));
-            process.getOutputStream().close();
+            // Read from a file rather than written through a pipe: git answers while it still reads.
+            writeFile(question, String.join("\0", paths) + "\0");
+            final ProcessBuilder builder = new ProcessBuilder(command).directory(root.toFile())
+                    .redirectInput(question.toFile());
+            final Process process;
+            try {
+                process = builder.start();
+            } catch (final IOException e) {
+                throw new UncheckedIOException(gitRequirementMessage(root), e);
+            }
             final byte[] output = process.getInputStream().readAllBytes();
             final String errorOutput = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
             final int exit = awaitGit(process);
@@ -3554,6 +3579,12 @@ class RepositoryConventionTest {
             return parseCheckAttrOutput(new String(output, StandardCharsets.UTF_8), paths);
         } catch (final IOException e) {
             throw new UncheckedIOException("Failed to talk to 'git check-attr'", e);
+        } finally {
+            try {
+                Files.deleteIfExists(question);
+            } catch (final IOException e) {
+                throw new UncheckedIOException("Failed to delete " + question, e);
+            }
         }
     }
 
