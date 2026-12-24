@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="choose-your-path" title="Choose your path">
+    <link-summary id="summary">Short reading lists for Aether Connex: a first protocol, a public server, a Netty application, devices in the field, and closed connections.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Choose your path</title>
+        <description>Pick the situation that is closest to yours and read its pages in order.</description>
+        <spotlight>
+            <a href="tutorial-connect-a-station.topic" type="start"
+               summary="Five parts, one weather station, from the first packet to a test.">I want to learn it step by step</a>
+            <a href="connection-problems.topic" type="search"
+               summary="It closed, or nothing arrives.">Something went wrong</a>
+        </spotlight>
+        <misc>
+            <links narrow="true">
+                <group>
+                    <title>A protocol from a blank page</title>
+                    <a href="split-a-protocol-into-phases.topic" summary="From a list of messages to phases."/>
+                    <a href="choose-how-to-declare-packets.topic" summary="By hand, annotations, or schema."/>
+                    <a href="choose-limits.topic" summary="How long, how many, how large."/>
+                </group>
+                <group>
+                    <title>A server for strangers</title>
+                    <a href="put-a-server-on-the-internet.topic" summary="What to set before you open the port."/>
+                    <a href="encrypt-a-server-with-tls.topic" summary="A key, a certificate, and TLS."/>
+                    <a href="log-refusals-and-blocked-threads.topic" summary="See who was refused, and why."/>
+                </group>
+                <group>
+                    <title>An existing Netty application</title>
+                    <a href="use-your-own-netty-bootstrap.topic" summary="Install a protocol into your channels."/>
+                    <a href="add-your-own-netty-handler.topic" summary="Where your handlers go."/>
+                    <a href="which-thread-runs-your-code.topic" summary="What runs on the event loop."/>
+                </group>
+                <group>
+                    <title>Devices with old versions</title>
+                    <a href="change-a-protocol-safely.topic" summary="Which changes old peers accept."/>
+                    <a href="let-both-ends-agree-on-a-version.topic" summary="One phase for each version."/>
+                    <a href="roll-out-a-new-protocol-version.topic" summary="Who updates first."/>
+                </group>
+            </links>
+        </misc>
+    </section-starting-page>
+</topic>

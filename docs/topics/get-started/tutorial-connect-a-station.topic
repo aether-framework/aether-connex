@@ -5,8 +5,8 @@
        id="tutorial-connect-a-station" title="Connect a station to a collector">
     <link-summary id="summary">Tutorial, part 1: write a collector and a weather station as two programs, send one temperature, and wait for the answer.</link-summary>
     <web-summary rel="summary"/>
-    <p>In the quickstart, both ends stood in one class. Here you write two programs: a collector that keeps running, and a
-        weather station that sends one temperature and waits for the answer.</p>
+    <p>In the quickstart, both ends stood in one class. Here you write two programs. The collector (server) keeps running, and
+        a weather station (client) sends one temperature and waits for the answer.</p>
     <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
         <code-block lang="plain text" src="samples/tutorial/part1/collector-output.txt"/>
         <code-block lang="plain text" src="samples/tutorial/part1/station-output.txt"/>

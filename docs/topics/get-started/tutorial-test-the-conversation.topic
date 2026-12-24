@@ -30,9 +30,8 @@ tasks.test {
         <p><code>connect</code> takes the same arguments as <code>Connex.server</code> and <code>Connex.client</code>, but no
             address. Afterwards, <code>initiatorSide()</code> is the connection of the station, and <code>acceptorSide()</code> is
             the connection of the collector.</p>
-        <p>The listeners only collect: readings, answers, and the end of the connection. All assertions stand in the test
-            methods, after <code>awaitUntil</code>. An assertion inside a listener would only close the connection, and the test
-            would not fail.</p>
+        <p>The listeners only collect: readings, answers, and the end of the connection. The test method waits with
+            <code>awaitUntil</code> until something has arrived. Then it compares, or sends the next packet.</p>
         <p>In <code>aReadingBeforeTheLoginIsNotStored</code>, the station plays the stranger from part 2. It enters
             <code>reporting</code> without having logged in, so its own end lets the reading out. The collector is still in
             <code>login</code> and closes the connection.</p>

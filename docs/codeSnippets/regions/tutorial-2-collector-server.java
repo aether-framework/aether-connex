@@ -8,7 +8,8 @@ public final class CollectorServer {
     public static void main(String[] args) throws IOException {
         try (Connex.Server server = start(7070, CollectorServer::print)) {
             System.out.println("Listening on port "
-                    + server.localAddress().getPort() + ". Press Enter to stop.");
+                    + server.localAddress().getPort());
+            System.out.println("Press Enter to stop.");
             IO.readln();
         }
     }

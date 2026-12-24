@@ -10,7 +10,8 @@ public final class CollectorServer {
         ReadingStore store = new ReadingFile(Path.of("readings.csv"));
         try (Connex.Server server = start(7070, store)) {
             System.out.println("Listening on port "
-                    + server.localAddress().getPort() + ". Press Enter to stop.");
+                    + server.localAddress().getPort());
+            System.out.println("Press Enter to stop.");
             IO.readln();
         }
     }

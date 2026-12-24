@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="when-to-use-connex" title="When to use Connex">
+    <link-summary id="summary">Decide whether a binary protocol of your own is right for your programs, and see what the library leaves out before you start.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Connex fits if you control both ends, they keep a connection open, and what each can say depends on what happened before.
+        If one of these is missing, something else is often less work.</p>
+    <table>
+        <tr><td>Your situation</td><td>What fits</td></tr>
+        <tr><td>Devices or clients of yours that stay connected to your server</td><td>Connex</td></tr>
+        <tr><td>Both ends send without being asked</td><td>Connex</td></tr>
+        <tr><td>Strangers can reach the port, and a login comes first</td><td>Connex</td></tr>
+        <tr><td>A browser is one of the ends</td><td>HTTP or WebSocket</td></tr>
+        <tr><td>Other companies call your service</td><td>An HTTP interface</td></tr>
+        <tr><td>Calls with one answer each, in many programming languages</td><td>A remote procedure call framework</td></tr>
+        <tr><td>Messages must survive a restart of the receiver</td><td>A message broker</td></tr>
+        <tr><td>You implement an existing protocol, such as one for mail</td><td>Netty, or a library for that protocol</td></tr>
+        <tr><td>Single datagrams instead of a connection</td><td>Netty</td></tr>
+    </table>
+    <chapter title="What a protocol of your own costs" id="cost">
+        <p>With a binary protocol, no ready-made tool understands your traffic. You cannot try a call in a browser, and a proxy cannot
+            route by content. Each end needs your code.</p>
+        <p>Changes need care as well. A weather station on a roof can stay at the old version for years, and an old end refuses
+            a packet with an extra field. Plan <a href="change-a-protocol-safely.topic">how the protocol changes</a> before the first
+            release.</p>
+        <p>In return, packets are small, both ends speak whenever they have something to say, and the order of a conversation is
+            fixed in one table. The more steps your connection has, such as a login, a setup, and the work itself, the more that table is
+            worth.</p>
+    </chapter>
+    <chapter title="What the library does not have" id="what-is-missing">
+        <p>These gaps belong to the design. For most of them there is a recipe that you build from your own packets.</p>
+        <deflist type="full">
+            <def title="No answer that belongs to a request" id="no-request-and-answer">
+                <p><code>send</code> returns nothing, not even whether the packet arrived. Send an answer as a packet, and
+                    <a href="wait-for-an-answer.topic">match it to its request</a> by a number.</p>
+            </def>
+            <def title="No time limits" id="no-time-limits">
+                <p>A peer that connects and stays silent remains connected. You
+                    <a href="detect-a-silent-peer.topic">detect silence</a> with a timer of your own.</p>
+            </def>
+            <def title="No new connection after a loss" id="no-reconnect">
+                <p>A closed connection stays closed. The client has to <a href="reconnect-after-a-lost-connection.topic">connect again</a>,
+                    log in again, and send again what was lost.</p>
+            </def>
+            <def title="No limit on connections" id="no-connection-limit">
+                <p>The server accepts everybody. Counting them is <a href="put-a-server-on-the-internet.topic">part of your
+                    setup</a> for a public port.</p>
+            </def>
+            <def title="No agreement on a version" id="no-version">
+                <p>Nothing on the wire says which version of your protocol an end speaks. Your first packet can
+                    <a href="let-both-ends-agree-on-a-version.topic">carry the version</a>.</p>
+            </def>
+            <def title="No switch for encryption" id="no-tls-switch">
+                <p><code>Connex.server</code> and <code>Connex.client</code> have no setting for TLS. An encrypted connection needs
+                    <a href="encrypt-a-server-with-tls.topic">a few lines of Netty</a>.</p>
+            </def>
+            <def title="No code for other languages" id="no-other-languages">
+                <p>The library is for Java. A peer in C or Python is possible, but you write it yourself from the
+                    <a href="wire-format.topic">wire format</a>.</p>
+            </def>
+        </deflist>
+    </chapter>
+    <chapter title="What your project needs" id="requirements">
+        <p>Your project needs Java %java% or later. The library brings Netty with it, so check your version if your application already
+            uses Netty.</p>
+        <p>The version is %version%. Before 1.0, a new minor version can change the interface, and the changelog says how to adapt. Pin the version in your
+            build, and read the changelog before you raise it.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="what-connex-does.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="exchange-your-first-packet.topic"/>
+            <a href="split-a-protocol-into-phases.topic"/>
+        </category>
+    </seealso>
+</topic>

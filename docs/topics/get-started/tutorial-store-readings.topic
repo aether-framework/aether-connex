@@ -34,7 +34,8 @@
             its method is <code>synchronized</code>. <code>Collector</code> needs no such protection, because no two connections
             share one.</p>
         <p>The table belongs to both programs, so the station's listener runs on such a thread, too. For the station, this makes no
-            difference.</p>
+            difference. A listener that <a href="run-slow-work-off-the-event-loop.topic">leaves such a phase</a> has to call
+            <code>requestPhase</code> instead of <code>enterPhase</code>, but <code>reporting</code> is the last phase here.</p>
     </chapter>
     <chapter title="Run it" id="run-it">
         <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The station reports that all five readings are
@@ -81,7 +82,7 @@
             <a href="choose-your-path.topic"/>
         </category>
         <category ref="tasks">
-            <a href="run-slow-work-off-the-event-loop.topic"/>
+            <a href="start-and-stop-a-server.topic"/>
         </category>
         <category ref="concepts">
             <a href="which-thread-runs-your-code.topic"/>
