@@ -21,9 +21,9 @@
             versions needs version 3.12.0 or later of the compiler plugin.</p>
     </chapter>
     <chapter title="Check that a codec is generated" id="check">
-        <p>Annotate one record. This one has two numbers. <code>ReportingListener</code> is your own listener interface, with a method
-            <code>onReading(Reading reading)</code>. The page of <a href="packages-for-imports.topic">packages for imports</a> has
-            the imports:</p>
+        <p>Annotate one record, such as this one with two numbers. <code>ReportingListener</code> is your own listener interface. It extends
+            <code>PacketListener</code> and has the method <code>void onReading(Reading reading)</code>. The page of
+            <a href="packages-for-imports.topic">packages for imports</a> has the imports:</p>
         <code-block lang="java" src="regions/how-generated-codecs-work-record.java"/>
         <p>Then compile, and look for the generated file:</p>
         <tabs group="build-tool">

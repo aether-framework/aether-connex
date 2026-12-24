@@ -8,6 +8,9 @@
     <p>Annotate every component of the record with the way it travels, and the processor writes the code that reads it. You write
         the fields in the same order and register the packet. This packet tells a collector how a weather station is doing:</p>
     <code-block lang="java" src="regions/generate-a-codec-from-a-record-packet.java"/>
+    <p><code>ReportingListener</code> is your own listener interface. It extends <code>PacketListener</code> and has a method for each
+        packet, here <code>void onStatus(StationStatus status)</code>. The page of
+        <a href="packages-for-imports.topic">packages for imports</a> has the imports.</p>
     <p>The codec exists after the next build, if the <a href="set-up-the-annotation-processor.topic">processor is part of it</a>.</p>
     <chapter title="Choose an annotation for each field" id="choose-an-annotation">
         <p><code>@PacketType</code> names the <tooltip term="phase">phase</tooltip> of the packet and its direction.
@@ -39,7 +42,7 @@
     </chapter>
     <chapter title="Register the generated codec" id="register">
         <p>Pass the generated class to <code>register</code>. The phase and the direction come from the annotation, and you add the
-            packet id and the listener. <code>ReportingListener</code> is your listener interface with a method for each packet:</p>
+            packet id and the listener interface:</p>
         <code-block lang="java" src="regions/generate-a-codec-from-a-record-register.java"/>
         <p>Add a call of <code>register</code> for each further packet. The collector (server) and the station (client) both call this
             method, so they cannot disagree about an id.</p>

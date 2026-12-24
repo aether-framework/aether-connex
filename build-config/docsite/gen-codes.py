@@ -68,6 +68,7 @@ ENDS = {
 RUNTIME, SECURITY, DEFINITION = "runtime-problems-and-fixes", "encryption-problems", "protocol-definition-problems"
 SYMPTOMS = {
     **{number: (DEFINITION, f"ac{number}") for number in (1000, 1001, 1003, 1008, 1016, 1019, 5000, 5003, 5004, 5007, 5010, 5016)},
+    1017: (DEFINITION, "ac1016"),
     **{number: (SECURITY, f"ac{number}") for number in (1018, 3000, 3002, 3004, 3005, 3006)},
     **{number: (SECURITY, "ac3001-ac3003") for number in (3001, 3003)},
     **{number: (RUNTIME, f"ac{number}") for number in (2003, 2011, 4010, 4012, 4013)},

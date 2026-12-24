@@ -129,6 +129,7 @@ again as "{other phase}".
 
 The phase a connection starts in is declared twice, both times as "{phase}".</code-block>
             <p>Keep one of the calls.</p>
+            <p><a href="protocol-definition-problems.topic" anchor="ac1016">Find the cause of AC1017</a>.</p>
         </chapter>
         <chapter title="AC1018: transition lowers security level" id="ac1018">
             <p>A transition leads from an encrypted phase to one that accepts plain text. Reported by the definition of the protocol.</p>
