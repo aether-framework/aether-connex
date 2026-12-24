@@ -65,14 +65,14 @@
             last uncompressed packet, and the station begins when it receives it:</p>
         <tabs group="end">
             <tab title="Server" group-key="server">
-                <code-block lang="java" src="regions/compress-packets-collector.java"/>
+                <code-block lang="java" src="regions/compress-packets-collector.java" collapsible="true" collapsed-title="ReportCollector.java" default-state="expanded"/>
             </tab>
             <tab title="Client" group-key="client">
                 <code-block lang="java" src="regions/compress-packets-station.java"/>
             </tab>
         </tabs>
         <p><code>beginAfter</code> sends <code>LoginAccepted</code> uncompressed and begins in the same task of the event loop. No packet of the
-            station can arrive between the two.</p>
+            station can arrive between the two. The field <code>decided</code> allows one login for each connection.</p>
         <p>Begin after the login, not before it. Suppose one packet contains a secret and also text that a stranger chose. Its compressed
             length then tells something about the secret, even under TLS.</p>
     </chapter>

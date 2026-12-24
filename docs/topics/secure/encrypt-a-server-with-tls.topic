@@ -70,8 +70,13 @@
         <p>A failed handshake, in which both ends agree on keys, never reaches a listener. The last handler of the pipeline, the row of handlers
             that Netty runs for each connection, reports it:</p>
         <code-block lang="java" src="regions/encrypt-a-server-with-tls-failures.java" collapsible="true" collapsed-title="ConnectionFailures.java" default-state="expanded"/>
+        <p>Take this class if you want one line with the reason, also for TLS. Take
+            <a href="handle-errors-in-listeners.topic" anchor="react-to-every-failure"><code>FailureLog</code></a> if you want your own mistakes with a stack
+            trace and only the words "TLS refused" for TLS.</p>
         <warning><p>Write this line to your log, never the exception itself. If a station forgets TLS, the text of the exception contains the bytes
             that it sent, and these are its login with the token.</p></warning>
+        <p>For an exception of your own code, for example from a codec, the line names only the class and the place in the code. The text of such
+            an exception can quote the packet, too.</p>
         <p>Strangers can cause as many of these reports as they like, so limit their number too.</p>
     </chapter>
     <chapter title="Open the port" id="open-the-port">

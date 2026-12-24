@@ -20,7 +20,17 @@ public final class ConnectionFailures extends ChannelInboundHandlerAdapter {
         if (cause instanceof NotSslRecordException) {
             return "The peer did not send TLS";
         }
-        String text = cause.toString().replaceAll("\\p{Cntrl}", " ");
+        boolean safe = cause instanceof ProtocolViolationException
+                || cause instanceof IOException;
+        String text = (safe ? cause.toString() : place(cause))
+                .replaceAll("\\P{Print}", " ");
         return text.substring(0, Math.min(300, text.length()));
+    }
+
+    /** Other texts can quote a packet, so only the class and the place. */
+    private static String place(Throwable cause) {
+        StackTraceElement[] stack = cause.getStackTrace();
+        return cause.getClass().getName()
+                + (stack.length == 0 ? "" : " at " + stack[0]);
     }
 }

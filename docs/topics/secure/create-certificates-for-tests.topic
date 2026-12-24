@@ -21,9 +21,9 @@
         <p>The option <code>san</code> lists the names and addresses under which clients connect. It belongs to the command
             <code>-gencert</code>: the authority decides which names it confirms. Add the name of a container or a test machine there, for
             example <code>dns:collector</code>.</p>
-        <p>The certificate is valid for 30 days. After that, run these commands again and restart the server. The clients notice nothing, because the
+        <p>The certificate is valid for 30 days. After that, set <code>STOREPASS</code> again, run these commands, and restart the server. The clients notice nothing, because the
             authority stays the same.</p>
-        <p>The authority itself is valid for one year. After that, create all files again.</p>
+        <p>The authority itself is valid for one year. After that, delete all these files and start from the first block.</p>
     </chapter>
     <chapter title="Use the files on both ends" id="use-the-files">
         <p>Three of the new files matter:</p>

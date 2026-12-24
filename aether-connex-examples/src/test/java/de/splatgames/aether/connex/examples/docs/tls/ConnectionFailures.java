@@ -1,10 +1,12 @@
 package de.splatgames.aether.connex.examples.docs.tls;
 
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.ssl.NotSslRecordException;
 
+import java.io.IOException;
 import java.util.function.Consumer;
 
 /** The last handler of a pipeline: reports in one line why a connection failed, and closes it. */
@@ -31,8 +33,18 @@ public final class ConnectionFailures extends ChannelInboundHandlerAdapter {
         if (cause instanceof NotSslRecordException) {
             return "The peer did not send TLS";
         }
-        String text = cause.toString().replaceAll("\\p{Cntrl}", " ");
+        boolean safe = cause instanceof ProtocolViolationException
+                || cause instanceof IOException;
+        String text = (safe ? cause.toString() : place(cause))
+                .replaceAll("\\P{Print}", " ");
         return text.substring(0, Math.min(300, text.length()));
+    }
+
+    /** Other texts can quote a packet, so only the class and the place. */
+    private static String place(Throwable cause) {
+        StackTraceElement[] stack = cause.getStackTrace();
+        return cause.getClass().getName()
+                + (stack.length == 0 ? "" : " at " + stack[0]);
     }
 }
 // @end

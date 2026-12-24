@@ -10,9 +10,20 @@ import java.util.function.Predicate;
 
 /** The server end of a connection that starts in the clear. */
 // @start region="start-tls-after-a-first-packet-late-collector"
-record GreetingCollector(Connection connection, TlsSwitch encryption,
-                         Predicate<Login> known)
+final class GreetingCollector
         implements StartTlsListener, ConfirmationListener, LoginListener {
+
+    private final Connection connection;
+    private final TlsSwitch encryption;
+    private final Predicate<Login> known;
+    private boolean decided;
+
+    GreetingCollector(Connection connection, TlsSwitch encryption,
+                      Predicate<Login> known) {
+        this.connection = connection;
+        this.encryption = encryption;
+        this.known = known;
+    }
 
     @Override
     public void onStartTls(StartTls packet) {
@@ -30,6 +41,10 @@ record GreetingCollector(Connection connection, TlsSwitch encryption,
 
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;

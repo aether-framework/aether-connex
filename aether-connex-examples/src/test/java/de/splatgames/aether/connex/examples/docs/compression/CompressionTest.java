@@ -11,6 +11,7 @@ import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
 import de.splatgames.aether.connex.crypto.CryptoStage;
 import de.splatgames.aether.connex.examples.docs.station.Login;
+import de.splatgames.aether.connex.examples.docs.station.LoginListener;
 import de.splatgames.aether.connex.examples.docs.tls.SecureCollector;
 import de.splatgames.aether.connex.examples.docs.tls.SecureStation;
 import de.splatgames.aether.connex.examples.docs.tls.ServerKey;
@@ -24,8 +25,11 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -121,6 +125,46 @@ class CompressionTest {
             }
         }
         assertThat(this.failures).isEmpty();
+    }
+
+    @Test
+    void aPacketBeyondTheLimitIsReportedByItsPlace() throws Exception {
+        final ConnexChannel clientSide = ConnexChannel.forProtocol(ReportProtocol.create(),
+                PacketDirection.TO_INITIATOR, ReportProtocol.MAX_FRAME_LENGTH);
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        final Connection connection = CompressedChannel.install(clientSide, channel, (established, compression) ->
+                new ReportStation(established, compression, "", new CompletableFuture<>()), this.failures::add);
+        connection.enterPhase(ReportProtocol.REPORTS);
+        channel.pipeline().get(CompressionHandler.class).begin();
+        assertThatThrownBy(() -> connection.send(new Report("x".repeat(70_000))))
+                .hasMessage("A payload of 70004 bytes is longer than the 65536 bytes this connection carries in one "
+                        + "packet.")
+                .satisfies(channel.pipeline()::fireExceptionCaught);
+        assertThat(this.failures.poll()).startsWith("java.lang.IllegalArgumentException at ")
+                .contains("CompressionStage.compress(");
+        assertThat(channel.isOpen()).isFalse();
+    }
+
+    @Test
+    void aSecondLoginOfAConnectionIsNotChecked() {
+        final CompressionHandler compression = new CompressionHandler();
+        final EmbeddedChannel channel = new EmbeddedChannel(compression);
+        final List<String> calls = new ArrayList<>();
+        final Connection connection = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
+                    calls.add(method.getName());
+                    return null;
+                });
+        final List<Login> checked = new ArrayList<>();
+        for (final LoginListener collector : List.of(
+                new ReportCollector(connection, compression, checked::add, this.reports::add),
+                new WaitingCollector(connection, compression, checked::add, this.reports::add))) {
+            collector.onLogin(new Login("north-pier", "secret"));
+            collector.onLogin(new Login("south-pier", "secret"));
+        }
+        assertThat(checked).extracting(Login::station).containsExactly("north-pier", "north-pier");
+        assertThat(calls).containsExactly("send", "enterPhase", "requestPhase", "send");
+        channel.finishAndReleaseAll();
     }
 
     // @start region="compress-packets-check"

@@ -21,7 +21,9 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -54,8 +56,8 @@ class OwnCryptoStageTest {
             connection.send(new Login("north-pier", "secret"));
             assertThat(this.ready.get(5, TimeUnit.SECONDS)).isEqualTo(new LoginAccepted(60));
             final Channel channel = this.accepted.poll(5, TimeUnit.SECONDS);
-            assertThat(channel.eventLoop().submit(() -> ClientCertificates.stationName(channel))
-                    .get(5, TimeUnit.SECONDS)).isEqualTo("CN=north-pier");
+            assertThat(channel.eventLoop().submit(() -> ClientCertificates.commonNames(channel))
+                    .get(5, TimeUnit.SECONDS)).isEqualTo(List.of("north-pier"));
         }
     }
 
@@ -70,6 +72,43 @@ class OwnCryptoStageTest {
             connection.send(new Login("south-pier", "secret"));
             closed.get(5, TimeUnit.SECONDS);
             assertThat(this.ready).isNotDone();
+        }
+    }
+
+    @Test
+    void onlyTheOneCommonNameOfACertificateCounts() throws Exception {
+        final Path company = TestCertificates.signedFor("CN=north-pier, O=Weather, C=DE", "company.p12",
+                "-ext", "san=dns:south-pier");
+        assertThat(admits(company, "north-pier")).isTrue();
+        assertThat(admits(company, "north-pier,O=Weather,C=DE")).isFalse();
+        assertThat(admits(company, "Weather")).isFalse();
+        assertThat(admits(company, "south-pier")).isFalse();
+        assertThat(admits(company, "North-Pier")).isFalse();
+        final Path comma = TestCertificates.signedFor("CN=\"north, \\\"old\\\" pier\"", "comma.p12");
+        assertThat(admits(comma, "north, \"old\" pier")).isTrue();
+        assertThat(admits(comma, "north")).isFalse();
+        final Path two = TestCertificates.signedFor("CN=north-pier, CN=south-pier", "two-names.p12");
+        assertThat(admits(two, "north-pier")).isFalse();
+        assertThat(admits(two, "south-pier")).isFalse();
+        final Path none = TestCertificates.signedFor("O=north-pier", "no-name.p12");
+        assertThat(admits(none, "north-pier")).isFalse();
+        assertThat(admits(none, "")).isFalse();
+        assertThat(this.atServer).isEmpty();
+    }
+
+    /** Returns whether a station with this certificate gets an answer to a login under the name. */
+    private boolean admits(final Path certificate, final String name) throws Exception {
+        final CompletableFuture<Boolean> admitted = new CompletableFuture<>();
+        final CompletableFuture<LoginAccepted> answered = new CompletableFuture<>();
+        final ServerKey own = ServerKey.read(certificate, "server", TestCertificates.PASSWORD);
+        try (SecureCollector collector = collectorThatAsks();
+                SecureStation station = new SecureStation(ClientCertificates.station(own, authority()))) {
+            final Connection connection = station.connect("localhost", collector.port(), (phase, established) ->
+                    new Station(established, answered, answer -> { }), this.atClient::add);
+            connection.onClose(closed -> admitted.complete(false));
+            answered.thenAccept(answer -> admitted.complete(true));
+            connection.send(new Login(name, "secret"));
+            return admitted.get(5, TimeUnit.SECONDS);
         }
     }
 
@@ -110,6 +149,22 @@ class OwnCryptoStageTest {
         }
         assertThat(this.atServer).isEmpty();
         assertThat(this.atClient).isEmpty();
+    }
+
+    @Test
+    void aSecondLoginOfAConnectionIsNotChecked() throws Exception {
+        final BlockingQueue<Login> checked = new LinkedBlockingQueue<>();
+        final CompletableFuture<GreetingCollector> listener = new CompletableFuture<>();
+        try (SecureCollector collector = greetingCollector(LONG, (own, encryption) -> {
+            listener.complete(new GreetingCollector(own, encryption, checked::add));
+            return listener.join();
+        }); SecureStation station = new SecureStation(LateTls.station(authority()))) {
+            final Connection connection = greet(station, collector, CollectorBytes.UNCHANGED);
+            connection.send(new StartTls(1));
+            this.ready.get(5, TimeUnit.SECONDS);
+            listener.get(5, TimeUnit.SECONDS).onLogin(new Login("south-pier", "secret"));
+            assertThat(checked).containsExactly(new Login("north-pier", "secret"));
+        }
     }
 
     @Test

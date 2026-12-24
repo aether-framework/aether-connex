@@ -56,6 +56,7 @@
 PKIX path building failed:
 sun.security.provider.certpath.SunCertPathBuilderException:
 unable to find valid certification path to requested target</code-block>
+        <p>The program itself waits for its answer and ends with a <code>TimeoutException</code> after five seconds.</p>
         <p>The method <code>onClose</code> of the connection tells you that it closed, but not why. Only the last handler of the pipeline
             sees the reason.</p>
     </chapter>

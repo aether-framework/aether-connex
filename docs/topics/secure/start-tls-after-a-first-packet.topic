@@ -33,10 +33,14 @@
             stands in the session of the TLS handler:</p>
         <code-block lang="java" src="regions/start-tls-after-a-first-packet-name.java"/>
         <p>For the certificate <a href="create-certificates-for-tests.topic" anchor="certificate-for-a-client">created for</a>
-            <code>north-pier</code>, <code>stationName</code> returns <code>CN=north-pier</code>. A listener does not get the channel, so pass
+            <code>north-pier</code>, <code>commonNames</code> returns one entry, <code>north-pier</code>. A certificate with no common name or with several is
+            refused. Upper and lower case count, and other parts of the certificate, such as the company or a subject alternative name, do
+            not.</p>
+        <p>A listener does not get the channel, so pass
             the comparison to it where <code>initChannel</code> creates it:</p>
         <code-block lang="java" src="regions/start-tls-after-a-first-packet-same-name.java"/>
-        <p>This replaces the method of <code>CollectorChannel</code>. <code>Collector</code> calls <code>admitted</code> in <code>onLogin</code> on the
+        <p>This replaces the method of <code>CollectorChannel</code>. The class then takes the two arguments of <code>Collector</code>, <code>known</code> and
+            <code>store</code>, instead of the listener factory. <code>Collector</code> calls <code>admitted</code> in <code>onLogin</code> on the
             <a href="which-thread-runs-your-code.topic">event loop</a>, when the handshake is over, and closes the connection if the result is
             <code>false</code>. To check it, log in as <code>south-pier</code> with the certificate of <code>north-pier</code>.</p>
     </chapter>
@@ -81,6 +85,7 @@
                 <code-block lang="java" src="regions/start-tls-after-a-first-packet-late-station.java" collapsible="true" collapsed-title="GreetingStation.java" default-state="expanded"/>
             </tab>
         </tabs>
+        <p>The field <code>decided</code> allows one login for each connection.</p>
         <p>If the values differ, <code>verify</code> throws, and the connection closes with <code>AC3005</code>. To check it, change
             one byte of the first packet on its way in a test. The login must not be accepted.</p>
         <p>This does not replace the certificate. It does not notice somebody who runs one TLS connection to each end. The client's

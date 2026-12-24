@@ -18,8 +18,22 @@ import static de.splatgames.aether.connex.examples.docs.compression.ReportProtoc
 import static de.splatgames.aether.connex.examples.docs.station.StationProtocol.LOGIN;
 
 /** The server end with a login that asks a database, and therefore runs off the event loop. */
-record WaitingCollector(Connection connection, CompressionHandler compression, Predicate<Login> known,
-                        Consumer<Report> store) implements LoginListener, ReportListener {
+final class WaitingCollector
+        implements LoginListener, ReportListener {
+
+    private final Connection connection;
+    private final CompressionHandler compression;
+    private final Predicate<Login> known;
+    private final Consumer<Report> store;
+    private boolean decided;
+
+    WaitingCollector(Connection connection, CompressionHandler compression,
+                     Predicate<Login> known, Consumer<Report> store) {
+        this.connection = connection;
+        this.compression = compression;
+        this.known = known;
+        this.store = store;
+    }
 
     /** The table of the reports with an offloaded login, whose answer has the same id in both phases. */
     // @start region="compress-packets-offloaded-table"
@@ -50,6 +64,10 @@ record WaitingCollector(Connection connection, CompressionHandler compression, P
     // @start region="compress-packets-offloaded"
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;

@@ -12,6 +12,10 @@ import io.netty.handler.ssl.SslHandler;
 
 import java.net.InetSocketAddress;
 import java.security.cert.X509Certificate;
+import java.util.List;
+import javax.naming.InvalidNameException;
+import javax.naming.ldap.LdapName;
+import javax.naming.ldap.Rdn;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.TrustManager;
@@ -59,18 +63,25 @@ public final class ClientCertificates {
     /** Whether the certificate of the peer names the station of the login. */
     static boolean belongsTo(Channel channel, Login login) {
         try {
-            return stationName(channel).equals("CN=" + login.station());
-        } catch (SSLPeerUnverifiedException missing) {
+            return commonNames(channel).equals(List.of(login.station()));
+        } catch (SSLPeerUnverifiedException | InvalidNameException missing) {
             return false;
         }
     }
 
-    static String stationName(Channel channel) throws SSLPeerUnverifiedException {
+    /** The certificate of a station has exactly one common name (CN). */
+    static List<Object> commonNames(Channel channel)
+            throws SSLPeerUnverifiedException, InvalidNameException {
         SslHandler tls = (SslHandler) channel.pipeline()
                 .get(PipelineSlots.ENCRYPTION_HANDOVER);
         X509Certificate certificate = (X509Certificate) tls.engine().getSession()
                 .getPeerCertificates()[0];
-        return certificate.getSubjectX500Principal().getName();
+        LdapName owner = new LdapName(
+                certificate.getSubjectX500Principal().getName());
+        return owner.getRdns().stream()
+                .filter(part -> part.getType().equalsIgnoreCase("CN"))
+                .map(Rdn::getValue)
+                .toList();
     }
     // @end
 }

@@ -136,7 +136,8 @@
     </chapter>
     <chapter title="A payload of 70000 bytes is longer than the 65536 bytes this connection carries in one packet." id="payload-too-long">
         <p>Your own end tried to send a packet beyond its limit. The packet was not sent, and the
-            connection closed. Split the data, or
+            connection closed. <code>ConnectionFailures</code> shows only <code>java.lang.IllegalArgumentException</code> with the method
+            <code>CompressionStage.compress</code>. Split the data, or
             <a href="compress-packets.topic" anchor="choose-the-limits">raise the limits</a> on both ends.</p>
     </chapter>
     <chapter title="java.lang.ExceptionInInitializerError: Cannot unpack libzstd-jni" id="cannot-unpack">

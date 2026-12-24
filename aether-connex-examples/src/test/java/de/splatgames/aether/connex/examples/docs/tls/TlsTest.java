@@ -20,6 +20,7 @@ import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.DecoderException;
 import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.handler.ssl.SslHandler;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,9 @@ import java.security.cert.CertificateException;
 import java.security.cert.PKIXParameters;
 import java.security.cert.X509Certificate;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Scanner;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -229,8 +233,22 @@ class TlsTest {
 
     @Test
     void aReportIsOneShortLine() {
-        assertThat(ConnectionFailures.line(new IllegalStateException("first\nsecond" + "x".repeat(1000))))
-                .hasSize(300).startsWith("java.lang.IllegalStateException: first second");
+        assertThat(ConnectionFailures.line(new IOException("first\nsecond" + "x".repeat(1000))))
+                .hasSize(300).startsWith("java.io.IOException: first second");
+        assertThat(ConnectionFailures.line(new IOException("\u009b31m\u202e\u2028"))).endsWith(":  31m  ");
+    }
+
+    private static void failInACodec() {
+        throw new DecoderException(new IllegalArgumentException("secret"));
+    }
+
+    @Test
+    void theTextOfAnotherExceptionIsNotReported() {
+        for (final Runnable reads : List.<Runnable>of(() -> Integer.parseInt("secret"), () -> UUID.fromString("secret"),
+                () -> new Scanner("secret").nextInt(), TlsTest::failInACodec)) {
+            assertThatThrownBy(reads::run).satisfies(failure ->
+                    assertThat(ConnectionFailures.line(failure)).contains("Exception at ").doesNotContain("secret"));
+        }
     }
 
     @Test

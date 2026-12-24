@@ -29,6 +29,9 @@
             <a href="use-your-own-netty-bootstrap.topic">use your own Netty bootstrap</a> and put a handler behind those of
             Connex. This one sorts the failures by who has to act:</p>
         <code-block lang="java" src="regions/handle-errors-failure-log.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
+        <p>With TLS, this class says only that TLS was refused. Take
+            <a href="encrypt-a-server-with-tls.topic" anchor="report-failures"><code>ConnectionFailures</code></a> instead if you want the reason in one
+            line, without stack traces.</p>
         <p>Add it after <code>install</code> in the initializer of your <code>ServerBootstrap</code>. <code>connex</code> is your
             <code>ConnexChannel</code>, and <code>log</code> can be <code>LOGGER::warn</code> of SLF4J:</p>
         <code-block lang="java" src="regions/handle-errors-initializer.java"/>
@@ -58,7 +61,7 @@
         <warning><p>Never log the exception of a failed TLS connection as it is. If the peer sent no TLS, its text contains the bytes that arrived, and these can be a
             login with its token.</p></warning>
         <p><code>FailureLog</code> leaves this text out. To see why a handshake failed, log its reason without those bytes, as
-            <a href="encrypt-a-server-with-tls.topic" anchor="report-failures">the server with TLS</a> does. Keep the content of packets out of
+            <code>ConnectionFailures</code> does. Keep the content of packets out of
             the messages of your own exceptions, too, because this handler logs them.</p>
         <p>Log a <code>ProtocolViolationException</code> and a failure of TLS in one line without a stack trace. On a public port they are part of every day, and a
             stranger must not be able to fill your disk. If your own two programs cause it, one of them has a mistake: the codes are
