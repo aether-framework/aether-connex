@@ -17,8 +17,9 @@ class WindCodecTest {
                 CodecProperties.Falsification.class, WindCodecTest::theWindCodecIsConsistent);
         assertEquals(CodecProperties.Property.ROUND_TRIP, found.property());
         try (InputStream expected = WindCodecTest.class.getResourceAsStream("swapped-fields.txt")) {
-            assertEquals(new String(expected.readAllBytes(), StandardCharsets.UTF_8).strip(),
-                    found.getMessage().strip());
+            // By lines, because the message ends its lines as the operating system does.
+            assertEquals(new String(expected.readAllBytes(), StandardCharsets.UTF_8).strip().lines().toList(),
+                    found.getMessage().strip().lines().toList());
         }
     }
 

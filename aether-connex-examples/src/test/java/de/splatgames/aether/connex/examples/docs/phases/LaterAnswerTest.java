@@ -38,8 +38,11 @@ class LaterAnswerTest {
     private static final InetSocketAddress ANY_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
-    /** Enough logins that an answer sent before the move meets a reading in the old phase. */
-    private static final int LOGINS = 10_000;
+    /**
+     * Enough logins that an answer sent before the move meets a reading in the old phase: that happens to nearly every
+     * one. Not many more, because each login takes a port, and a system has only some thousands of them to give.
+     */
+    private static final int LOGINS = 1_000;
 
     private static final int AT_ONCE = 16;
 
