@@ -1,20 +1,25 @@
 plugins {
     java
 }
+
 repositories {
     mavenCentral()
 }
 
-val connex = "de.splatgames.aether.connex:aether-connex"
-dependencies {
-    implementation(platform("$connex-bom:0.1.0"))
-    implementation("$connex-core")
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
 }
 
+val connex = "de.splatgames.aether.connex:aether-connex"
+val connexVersion = "0.1.0"
 val codecGenerator = configurations.create("codecGenerator")
 
 dependencies {
-    codecGenerator(platform("$connex-bom:0.1.0"))
+    implementation(platform("$connex-bom:$connexVersion"))
+    implementation("$connex-core")
+    codecGenerator(platform("$connex-bom:$connexVersion"))
     codecGenerator("$connex-apt")
     codecGenerator("$connex-api")
 }

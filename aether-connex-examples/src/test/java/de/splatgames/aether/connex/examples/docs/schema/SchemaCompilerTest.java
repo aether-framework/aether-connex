@@ -35,7 +35,7 @@ class SchemaCompilerTest {
 
     @Test
     void theProgramWritesCodecsThatFitTheRecords() throws Exception {
-        copy("station.connex", "station.connex");
+        schemaFile(resource("station.connex"));
         assertThat(runTheProgram()).isEmpty();
         final Path generated = this.work.resolve("generated/com/example/station");
         try (Stream<Path> files = Files.list(generated)) {
@@ -59,18 +59,29 @@ class SchemaCompilerTest {
 
     @Test
     void theProgramNamesTheLineOfAMistake() throws Exception {
-        copy("broken/station.connex", "station.connex");
+        schemaFile(resource("station.connex").replace("number VAR_INT", "number VAR_INTT"));
         assertThat(runTheProgram()).isEqualTo(resource("broken/message.txt"));
         assertThat(this.work.resolve("generated")).doesNotExist();
     }
 
+    /** The complete file on the page is the class of this package without its package line. */
+    @Test
+    void theCompleteProgramIsTheOneInParts() throws Exception {
+        final String source = Files.readString(SOURCES.resolve("SchemaCompiler.java")).replace("\r\n", "\n");
+        assertThat(source.lines().filter(line -> !line.strip().startsWith("// @")).skip(2).toList())
+                .isEqualTo(resource("SchemaCompiler.java").lines().toList());
+    }
+
     /** Runs the program as a build does, and returns what it prints. */
     private String runTheProgram() throws Exception {
+        final Path program = this.work.resolve("src/build/SchemaCompiler.java");
+        Files.createDirectories(program.getParent());
+        Files.writeString(program, resource("SchemaCompiler.java"));
         final Path output = this.work.resolve("output.txt");
         final Process process = new ProcessBuilder(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", absoluteClassPath(), SOURCES.resolve("SchemaCompiler.java").toString(),
-                "generated", "station.connex")
+                "-cp", absoluteClassPath(), "src/build/SchemaCompiler.java",
+                "generated", "src/main/connex/station.connex")
                 .directory(this.work.toFile()).redirectErrorStream(true).redirectOutput(output.toFile()).start();
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         final String text = Files.readString(output).strip().replace("\r\n", "\n");
@@ -111,8 +122,10 @@ class SchemaCompilerTest {
                 .getMethod("codec").invoke(null);
     }
 
-    private void copy(final String resource, final String name) throws IOException {
-        Files.writeString(this.work.resolve(name), resource(resource) + "\n");
+    private void schemaFile(final String text) throws IOException {
+        final Path file = this.work.resolve("src/main/connex/station.connex");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text + "\n");
     }
 
     private static String resource(final String name) throws IOException {

@@ -82,5 +82,7 @@ class ReportingTest {
     void aBatchThatIsTooLongIsRefusedWhereItIsBuilt() {
         assertThatThrownBy(() -> new ReadingBatch(RandomGenerator.getDefault().ints(61).boxed().toList(), List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ReadingBatch(List.of(), List.of("w".repeat(101))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("warning too long");
     }
 }

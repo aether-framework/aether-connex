@@ -1,5 +1,0 @@
-connex schema 1
-package com.example.station
-
-packet Reading reporting TO_ACCEPTOR
-  scalar number VAR_INTT

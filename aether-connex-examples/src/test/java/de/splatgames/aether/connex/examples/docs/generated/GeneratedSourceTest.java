@@ -51,5 +51,6 @@ class GeneratedSourceTest {
     void theTableTakesTheGeneratedCodecs() {
         final Protocol protocol = ReportingProtocol.create();
         assertThat(protocol.registrations()).hasSize(3);
+        assertThat(StatusProtocol.create().registrations()).hasSize(1);
     }
 }

@@ -9,7 +9,7 @@
         method with an empty body. Extend this class and override only the methods that you need. This interface has a method
         for each packet that a weather station sends:</p>
     <code-block lang="java" src="regions/handle-only-some-packets-listener.java"/>
-    <p>The program in this example only wants to know when the door of a station is open.</p>
+    <p>The example is a second collector (server) that only watches the doors of the stations.</p>
     <chapter title="Extend the generated adapter" id="extend-the-adapter">
         <p>The generated class has the name of the interface with <code>Adapter</code> at the end and lies in the same package. The
             <a href="set-up-the-annotation-processor.topic">annotation processor</a> has to be part of the build. Your
@@ -21,8 +21,8 @@
             <code>Connex.client</code>, like any other listener.</p>
     </chapter>
     <chapter title="Check what arrives" id="check-what-arrives">
-        <p>Send packets that the listener ignores, and then the one that it waits for. The variable <code>alarms</code> is a queue that the
-            listener fills:</p>
+        <p>In a test, send two packets that the listener ignores, and then the one that it waits for. <code>connection</code> is the
+            connection of the station (client), and <code>alarms</code> is a queue that the collector's listener fills:</p>
         <code-block lang="java" src="regions/handle-only-some-packets-check.java"/>
         <p>The reading and the first status arrive as well, and nothing happens. The connection stays open, because ignored
             packets are still valid packets of this phase.</p>

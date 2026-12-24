@@ -4,6 +4,7 @@ import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** What a station says about itself. */
+// @start region="generate-code-from-a-schema-file-status"
 public record StationStatus(
         int readingsSent,
         boolean doorOpen,
@@ -24,3 +25,4 @@ public record StationStatus(
         listener.onStatus(this);
     }
 }
+// @end

@@ -9,7 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-/** Writes one codec for each packet of the schema files. Arguments: output folder, then the files. */
+/** Writes the codecs of schema files. Arguments: output folder, files. */
 public final class SchemaCompiler {
 
     private SchemaCompiler() {
@@ -28,8 +28,9 @@ public final class SchemaCompiler {
                 refused = true;
                 System.err.println(file + ":" + problem.position().line()
                         + ":" + problem.position().column()
-                        + ": " + problem.code() + " " + problem.description()
-                        + " Fix: " + problem.action());
+                        + ": " + problem.code()
+                        + "\n  " + problem.description()
+                        + "\n  Fix: " + problem.action());
             }
             if (result.problems().isEmpty()) {
                 write(result.schema(), output);

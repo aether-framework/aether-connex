@@ -2,9 +2,11 @@ package de.splatgames.aether.connex.examples.docs.schema;
 
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.packet.Packet;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Several measurements in one packet. */
+// @start region="generate-code-from-a-schema-file-batch"
 public record ReadingBatch(
         List<Integer> tenthsOfDegree,
         List<String> warnings)
@@ -15,6 +17,11 @@ public record ReadingBatch(
         warnings = List.copyOf(warnings);
         if (tenthsOfDegree.size() > 60 || warnings.size() > 5) {
             throw new IllegalArgumentException("too much for one packet");
+        }
+        for (String warning : warnings) {
+            if (warning.getBytes(StandardCharsets.UTF_8).length > 100) {
+                throw new IllegalArgumentException("warning too long");
+            }
         }
     }
 
@@ -35,3 +42,4 @@ public record ReadingBatch(
         listener.onBatch(this);
     }
 }
+// @end

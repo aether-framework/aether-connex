@@ -5,10 +5,14 @@
        id="write-a-schema-file" title="Write a schema file">
     <link-summary id="summary">Describe the bytes of your packets in a text file, line by line, with limits for texts and lists, and read the message for a mistake.</link-summary>
     <web-summary rel="summary"/>
-    <p>A schema file lists the packets of a protocol and the encoding of each field, one per line. A program of your build turns it into
-        Java codecs. This file, <code>station.connex</code>, describes three packets of a weather station:</p>
+    <p>A schema file lists the packets of a protocol and the encoding of each field, one per line. No build tool and no annotation
+        processor reads it: you <a href="generate-code-from-a-schema-file.topic">add a small program to your build</a> that turns it into
+        codecs.</p>
+    <p>This file, <code>station.connex</code>, describes three packets of a weather station:</p>
     <code-block lang="plain text" src="samples/schema/station.connex"/>
     <p>The indentation is for people. What counts is the first word of each line.</p>
+    <p>The file gives you the reading half of each codec. The records with their <code>write</code> methods and the registration stay
+        in Java.</p>
     <chapter title="Begin with the version and the package" id="begin-the-file">
         <p>The first line is always <code>connex schema 1</code>, with nothing before it, not even a comment. It says which version
             of the format the file uses.</p>
@@ -25,25 +29,25 @@
         <table>
             <tr><td>Field</td><td>Line</td></tr>
             <tr><td>number or <code>boolean</code></td><td><code>scalar number VAR_INT</code></td></tr>
-            <tr><td>enum</td><td><code>scalar</code>, name, <code>ENUM_ORDINAL</code>, then the full name of the enum</td></tr>
+            <tr><td>enum</td><td><code>scalar power ENUM_ORDINAL</code> and the full name of the enum</td></tr>
             <tr><td>text</td><td><code>text remark 200</code></td></tr>
             <tr><td>bytes</td><td><code>bytes image 4096</code></td></tr>
-            <tr><td>list of numbers</td><td><code>repeated scalar</code>, name, 60, <code>VAR_INT</code></td></tr>
+            <tr><td>list of numbers</td><td><code>repeated scalar</code> <code>tenths 60 VAR_INT</code></td></tr>
             <tr><td>list of texts</td><td><code>repeated text warnings 5 100</code></td></tr>
+            <tr><td>list of <code>byte[]</code></td><td><code>repeated bytes parts 4 512</code></td></tr>
         </table>
-        <p>Every text and list needs a maximum. In a list, the number of elements stands first, and the longest element
+        <p>Every text, byte array, and list needs a maximum. In a list, the number of elements stands first, and the longest element
             second. A file without a maximum is refused, so the generated codec never reads without a limit.</p>
         <p>The encodings are the same as in the annotations. The page on
             <a href="choose-an-encoding-for-numbers.topic">encodings for numbers</a> helps you to choose. The reference of the
             <a href="schema-file-format.topic">schema file format</a> lists every form and every rule for names.</p>
     </chapter>
     <chapter title="Read the message for a mistake" id="read-the-message">
-        <p>The parser checks the whole file and reports every mistake with its line and column. In this file, the encoding in the
-            last line has one letter too many:</p>
-        <code-block lang="plain text" src="samples/schema/broken/station.connex"/>
-        <p>The <a href="generate-code-from-a-schema-file.topic">program that reads the file</a> prints this message and stops the build:</p>
+        <p>The parser reports every mistake with its line and column, and not only the first one. If the first line is wrong, it reads
+            no further. Suppose the encoding of <code>number</code> has one letter too many, <code>VAR_INTT</code>. The program in your build
+            then prints this message and stops the build:</p>
         <code-block lang="plain text" src="samples/schema/broken/message.txt"/>
-        <p>The numbers 5 and 17 are the line and the column of the wrong word. Encodings and directions are written in capital
+        <p>The numbers 6 and 17 are the line and the column of the wrong word. Encodings and directions are written in capital
             letters, and the words at the start of a line in small ones.</p>
     </chapter>
     <chapter title="Know what the file leaves open" id="what-the-file-leaves-open">

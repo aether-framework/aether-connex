@@ -5,21 +5,30 @@
        id="protocol-definition-problems" title="Protocol and code generation problems">
     <link-summary id="summary">Find the cause of a message about your protocol table, the annotation processor, or a schema file, and see what to change.</link-summary>
     <web-summary rel="summary"/>
-    <p>These problems stop a build or the start of a program, before any peer connects. Search for the code or the text of your
-        message.</p>
-    <chapter title="The protocol definition has 3 problems." id="definition-has-problems">
-        <p>The method <code>build()</code> reports all mistakes of a protocol together. This table has three:</p>
-        <code-block lang="java" src="regions/protocol-definition-problems-broken.java"/>
-        <p>The message of the <code>ProtocolDefinitionException</code> names each of them:</p>
-        <code-block lang="plain text" src="samples/generated/broken-protocol-message.txt"/>
-        <p>Each entry has the code, the line in your source file, the mistake, and a correction. Work from top to bottom: the first
-            mistake is the first in the order of your calls.</p>
-    </chapter>
-    <chapter title="cannot find symbol: variable ReadingCodec" id="cannot-find-symbol">
-        <p>The class is generated, and it was not generated in this build. Look into the build folder for other generated codecs.
-            If there are none, the processor does not run. If only this one is missing, a component of its record has no annotation.</p>
+    <p>These problems stop a build or the start of a program. Search for the code or the text of your message: the compiler comes
+        first, then the start of the program, then schema files. Other codes are in the
+        <a href="diagnostic-codes.topic">list of diagnostic codes</a>.</p>
+    <chapter title="cannot find symbol ... symbol: class ReadingCodec, or variable ReadingCodec" id="cannot-find-symbol">
+        <p>The class is generated, and it was not generated in this build. Correct every error of another kind first, because
+            it can stop the generation of all codecs.</p>
+        <p>If only this error is left, look into the build folder. If only this codec is missing, a component of its record has no
+            annotation. If there is no generated codec at all, look for the note <code>No codec is generated for</code>. Without this note, the
+            processor does not run.</p>
         <p>The chapter <a href="set-up-the-annotation-processor.topic" anchor="codec-is-missing">Find out why a codec is missing</a>
             has the correction for each case.</p>
+    </chapter>
+    <chapter title="annotation @Text is missing a default value for the element 'maxBytes'" id="missing-default-value">
+        <p>An annotation has no maximum. Every text, byte array, and list needs one, because the peer decides how long the value is. This is
+            the first error of the build for a <code>remark</code> without a limit:</p>
+        <code-block lang="plain text">StationStatus.java:17: error: annotation @Text is missing
+a default value for the element 'maxBytes'
+        @Wire.Text String remark)
+        ^</code-block>
+        <p>The compiler calls <code>@Wire.Text</code> only <code>@Text</code>, and <code>@Element.Texts</code> only <code>@Texts</code>.
+            Add the value that the message names, here <code>@Wire.Text(maxBytes = 200)</code>. The page on
+            <a href="choose-limits.topic">limits</a> helps you to find the number.</p>
+        <p>Until then no codec is generated, so <code>cannot find symbol</code> appears for other packets as well. These errors disappear
+            with the first one.</p>
     </chapter>
     <chapter title="No codec is generated for ...: its component ... carries no annotation" id="no-codec-is-generated">
         <p>This is a note, not an error. The processor found <code>@PacketType</code>, but one component does not say how it is read.</p>
@@ -28,10 +37,11 @@
     </chapter>
     <chapter title="AC5000: ... and cannot decode the declared type" id="ac5000">
         <p>The annotation and the type of a component contradict each other. A frequent case is <code>VAR_INT</code> on a
-            <code>long</code>:</p>
-        <code-block lang="plain text">AC5000: @Wire(Wire.Encoding.VAR_INT) on component id of
-com.example.P names PacketBuffer.readVarInt, which produces int
-and cannot decode the declared type long.</code-block>
+            <code>long</code>. The message begins like this:</p>
+        <code-block lang="plain text">AC5000: @Wire(Wire.Encoding.VAR_INT) on component readingsSent of
+com.example.station.StationStatus names
+PacketBuffer.readVarInt, which produces int and cannot decode
+the declared type long.</code-block>
         <p>Choose the encoding of the type, here <code>VAR_LONG</code>, or change the type. The
             <a href="annotations.topic">table of annotations</a> shows which ones belong together.</p>
     </chapter>
@@ -44,6 +54,19 @@ and cannot decode the declared type long.</code-block>
     <chapter title="AC5004: ... is annotated as a packet, but it is not a record" id="ac5004">
         <p>The processor generates codecs for records only, because a record states the order of its fields. Turn the class into a
             record, or remove <code>@PacketType</code> and <a href="write-a-packet-and-its-codec.topic">write its codec by hand</a>.</p>
+    </chapter>
+    <chapter title="method register in class PacketRegistry cannot be applied to given types" id="register-cannot-be-applied">
+        <p>The packet class, the listener, and the codec in one call of <code>register</code> do not belong together. This happens when a
+            registration is copied from another packet. The lines <code>found</code> and <code>reason</code> name the types.</p>
+        <p>Pass the codec of the packet class, and the listener interface that the packet names in <code>Packet&lt;...&gt;</code>.</p>
+    </chapter>
+    <chapter title="The protocol definition has ... problems." id="definition-has-problems">
+        <p>The method <code>build()</code> reports all mistakes of a protocol together. This table has three:</p>
+        <code-block lang="java" src="regions/protocol-definition-problems-broken.java"/>
+        <p>The message of the <code>ProtocolDefinitionException</code> names each of them:</p>
+        <code-block lang="plain text" src="samples/generated/broken-protocol-message.txt"/>
+        <p>Each entry has the code, the line in your source file, the mistake, and a correction. Work from top to bottom: the first
+            mistake is the first in the order of your calls.</p>
     </chapter>
     <chapter title="AC1000: Packet ... is registered in phase ..., which this definition has not declared" id="ac1000">
         <p>Either the call of <code>declarePhase</code> is missing or stands after <code>register</code>, or one of the two names has a
@@ -58,17 +81,20 @@ and cannot decode the declared type long.</code-block>
             <a href="build-the-protocol-table.topic" anchor="choose-the-ids">how to choose the ids</a>.</p>
     </chapter>
     <chapter title="AC1003: Packet ... dispatches to ..., but it is registered against ..." id="ac1003">
-        <p>The listener in <code>register</code> is not the one that the packet class names in <code>Packet&lt;...&gt;</code>. This
-            happens when a registration is copied from another packet. Pass the interface that stands in the
-            <code>implements</code> clause of the packet.</p>
+        <p>The listener in <code>register</code> is not the one that the packet class names in <code>Packet&lt;...&gt;</code>. In an
+            ordinary call, the compiler refuses this first, with
+            <code>method register in class PacketRegistry cannot be applied to given types</code>.</p>
+        <p>The code appears if your program registers packets through raw types or reflection. In both cases, pass the interface that stands
+            in the <code>implements</code> clause of the packet.</p>
     </chapter>
     <chapter title="AC1008: The codec registered for packet ... decodes ..." id="ac1008">
-        <p>The packet class and the codec in one call of <code>register</code> belong to different packets. Compare both names in the
-            message, and correct the one that was copied.</p>
+        <p>The packet class and the codec in one call of <code>register</code> belong to different packets. In an ordinary call,
+            the compiler refuses this with <code>cannot be applied to given types</code>. The code appears if raw types or an unchecked cast
+            hide it. Compare both names in the message, and pass the codec of the packet class.</p>
     </chapter>
-    <chapter title="AC1016: This definition does not say which phase a connection starts in" id="ac1016">
-        <p>Call <code>declareInitialPhase</code> once before <code>build()</code>, also if there is only one phase. If the message
-            says that the start is declared twice, remove one of the calls. If it names a phase that is not declared, add
+    <chapter title="AC1016, AC1017: This definition does not say which phase a connection starts in" id="ac1016">
+        <p>Call <code>declareInitialPhase</code> once before <code>build()</code>, also if there is only one phase. AC1017
+            means that the start is declared twice. Remove one of the calls. If the message names a phase that is not declared, add
             <code>declarePhase</code> for it.</p>
     </chapter>
     <chapter title="AC1019: Phase ... is not the phase a connection starts in and no transition ... enters it" id="ac1019">
@@ -77,24 +103,29 @@ and cannot decode the declared type long.</code-block>
             <a href="move-to-the-next-phase.topic">move both ends</a> at the right packet.</p>
         <p>If you wrote the names in the wrong order, the phase has a way out and no way in. Swap them.</p>
     </chapter>
+    <chapter title="AC5007: A schema file's first line is its version marker" id="ac5007">
+        <p>The first line has to be exactly <code>connex schema 1</code>. Look for a comment, an empty line, or a space before it, and for a
+            space after it. If you find none, your editor has saved an invisible byte order mark at the start. Save the file as UTF-8 without it.</p>
+    </chapter>
+    <chapter title="AC5010: This declaration states ... words, which no form of it takes" id="ac5010">
+        <p>A line of a schema file has a word too few or too many. A common cause is a missing maximum, such as
+            <code>text name</code> instead of <code>text name 64</code>. A comment at the end of a line also counts as words. After a
+            <code>scalar</code> line, it can also give <code>AC5018</code>.</p>
+        <p>Put a comment on a line of its own.</p>
+    </chapter>
     <chapter title="AC5016: ... names no wire encoding this framework has" id="ac5016">
         <p>A word in a schema file is not the name of an encoding. The line and the column in the message point to it. Encodings are
             written in capital letters, such as <code>VAR_INT</code>. Types of Java, such as <code>int</code>, are not encodings.</p>
         <p>The same code reports a direction that is not <code>TO_ACCEPTOR</code> or <code>TO_INITIATOR</code>.</p>
     </chapter>
-    <chapter title="AC5010: This declaration states ... words, which no form of it takes" id="ac5010">
-        <p>A line of a schema file has a word too few or too many. The most frequent cause is a missing maximum, such as
-            <code>text name</code> instead of <code>text name 64</code>. A comment at the end of a line also counts as words. Put it
-            on a line of its own.</p>
-    </chapter>
-    <chapter title="AC5007: A schema file's first line is its version marker" id="ac5007">
-        <p>The first line has to be exactly <code>connex schema 1</code>. Look for a comment, an empty line, or a space before it. If the
-            line looks right, your editor has saved an invisible byte order mark at the start. Save the file as UTF-8 without it.</p>
+    <chapter title="constructor ... in record ... cannot be applied to given types" id="record-does-not-fit">
+        <p>The error stands in a file that was generated from a schema file. The record and the schema file have a different number of
+            fields. With <code>incompatible types</code>, one field has another type. With <code>cannot find symbol</code> and
+            <code>class</code>, the record is missing or lies in another package.</p>
+        <p>Compare the record with its <code>packet</code> lines, and correct one of the two. A change in the generated file is lost with the
+            next build.</p>
     </chapter>
     <seealso>
-        <category ref="reference">
-            <a href="diagnostic-codes.topic"/>
-        </category>
         <category ref="tasks">
             <a href="runtime-problems-and-fixes.topic"/>
         </category>

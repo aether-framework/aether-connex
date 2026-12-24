@@ -6,6 +6,7 @@ import de.splatgames.aether.connex.api.annotation.Wire;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.packet.Packet;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Several measurements in one packet. */
@@ -23,6 +24,11 @@ public record ReadingBatch(
         warnings = List.copyOf(warnings);
         if (tenthsOfDegree.size() > 60 || warnings.size() > 5) {
             throw new IllegalArgumentException("too much for one packet");
+        }
+        for (String warning : warnings) {
+            if (warning.getBytes(StandardCharsets.UTF_8).length > 100) {
+                throw new IllegalArgumentException("warning too long");
+            }
         }
     }
 // @end

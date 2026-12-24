@@ -28,23 +28,23 @@
     </dependencies>
     <build>
         <plugins>
-<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-compiler-plugin</artifactId>
-    <version>3.15.0</version>
-    <configuration>
-        <annotationProcessorPaths>
-            <path>
-                <groupId>de.splatgames.aether.connex</groupId>
-                <artifactId>aether-connex-apt</artifactId>
-            </path>
-            <path>
-                <groupId>de.splatgames.aether.connex</groupId>
-                <artifactId>aether-connex-api</artifactId>
-            </path>
-        </annotationProcessorPaths>
-    </configuration>
-</plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.15.0</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>de.splatgames.aether.connex</groupId>
+                            <artifactId>aether-connex-apt</artifactId>
+                        </path>
+                        <path>
+                            <groupId>de.splatgames.aether.connex</groupId>
+                            <artifactId>aether-connex-api</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

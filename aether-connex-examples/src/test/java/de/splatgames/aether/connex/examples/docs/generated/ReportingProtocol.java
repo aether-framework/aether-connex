@@ -12,7 +12,6 @@ public final class ReportingProtocol {
     private ReportingProtocol() {
     }
 
-    // @start region="generate-a-codec-from-a-record-register"
     public static Protocol create() {
         PhaseId reporting = PhaseId.of("reporting");
         return new PacketRegistry()
@@ -31,5 +30,4 @@ public final class ReportingProtocol {
                         ReadingBatchCodec.codec())
                 .build();
     }
-    // @end
 }

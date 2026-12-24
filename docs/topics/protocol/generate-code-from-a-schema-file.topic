@@ -5,9 +5,9 @@
        id="generate-code-from-a-schema-file" title="Generate code from a schema file">
     <link-summary id="summary">Write a small program that turns a schema file into codecs, run it from Maven or Gradle before compilation, and add the packet records.</link-summary>
     <web-summary rel="summary"/>
-    <p>Call the parser and the code generator of <code>%apt%</code> from a small program, and let your build run it before it compiles.
-        The annotation processor does not read schema files. The example uses the
-        <a href="write-a-schema-file.topic">schema file</a> of a weather station:</p>
+    <p>Write a small program that turns the schema file into codecs, and let your build run it before it compiles. The
+        annotation processor does not read schema files, but <code>%apt%</code> contains the parser and the generator for them.</p>
+    <p>The example uses the <a href="write-a-schema-file.topic">schema file</a> of a weather station:</p>
     <code-block lang="plain text">src/main/connex/station.connex    the schema file
 src/build/SchemaCompiler.java     the program
 src/main/java/                    records and listeners</code-block>
@@ -18,32 +18,50 @@ src/main/java/                    records and listeners</code-block>
         <p>The exit code 1 stops the build after a mistake. The second method writes one Java file for each packet, into the folder
             of its package:</p>
         <code-block lang="java" src="regions/generate-code-from-a-schema-file-write.java"/>
-        <p>Both methods belong into the class <code>SchemaCompiler</code>. It imports <code>Grammar</code>, <code>Parser</code>, and
-            <code>SchemaCodeGenerator</code> from the package <code>de.splatgames.aether.connex.apt.idl</code>.</p>
+        <p>This is the complete file with its imports:</p>
+        <code-block lang="java" src="samples/schema/SchemaCompiler.java" collapsible="true" collapsed-title="SchemaCompiler.java"/>
     </chapter>
     <chapter title="Run it before compilation" id="run-it">
         <p>Java runs a single source file without compiling it first, so the build only needs the command <code>java</code> in
             version %java%. This step runs the program and adds its output to the sources of your project:</p>
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
-                <code-block lang="xml" src="regions/generate-code-from-a-schema-file-maven.xml"/>
-                <p>The plugin gets the two artifacts as dependencies of its own. The property <code>connex.version</code> holds the
-                    version of %product%:</p>
-                <code-block lang="xml" src="regions/generate-code-from-a-schema-file-maven-dependencies.xml"/>
+                <p>The <code>exec-maven-plugin</code> starts a program during a build. This is a complete file:</p>
+                <code-block lang="xml" src="samples/schema/pom.xml" collapsible="true" collapsed-title="pom.xml"/>
+                <p>If you have a <path>pom.xml</path> already, copy the whole <code>plugin</code> element into <code>build</code>,
+                    <code>plugins</code>, and the two properties for the versions into <code>properties</code>.</p>
+                <p>The phase <code>generate-sources</code> comes before compilation. <code>&lt;classpath/&gt;</code> stands for the two artifacts
+                    that the plugin has as dependencies of its own. <code>sourceRoot</code> tells the compiler to take the output folder as
+                    source code.</p>
+                <p>The last three arguments are your program, the output folder, and the schema file. Add one <code>argument</code> for each
+                    further file.</p>
             </tab>
             <tab title="Gradle" group-key="gradle">
-                <p>The variable <code>connex</code> holds the text <code>%group%:aether-connex</code>:</p>
-                <code-block lang="kotlin" src="regions/generate-code-from-a-schema-file-gradle.kts"/>
+                <p>A task of the type <code>Exec</code> starts a program during a build. This is a complete file:</p>
+                <code-block lang="kotlin" src="samples/schema/build.gradle.kts" collapsible="true"
+                            collapsed-title="build.gradle.kts"/>
+                <p>If you have a <path>build.gradle.kts</path> already, copy everything from <code>val connex</code> on.
+                    <code>codecGenerator</code> holds the class path of the program.</p>
+                <p><code>srcDir(generateCodecs)</code> does two things: it runs the task before compilation and compiles its output. The last
+                    argument in <code>commandLine</code> is the schema file. Add further files after it and to <code>inputs</code>.</p>
             </tab>
         </tabs>
         <p>The artifact <code>%apt%</code> is on the class path of this step only. Your program does not depend on it.</p>
     </chapter>
     <chapter title="Write the record of each packet" id="write-the-record">
-        <p>The generated codec calls the constructor of a record that you write. It has the name from the schema file, the same
-            package, and the same fields in the same order:</p>
+        <p>The generated codec calls the constructor of a record that you write, one for each <code>packet</code> line. It has the name
+            from the schema file, the same package, and the same fields in the same order. This is the first of the three:</p>
         <code-block lang="java" src="regions/generate-code-from-a-schema-file-record.java"/>
-        <p>A missing field or a wrong type stops the compiler. Two fields of the same type in another order do not, and neither does
-            a <code>write</code> method in another order. The values then arrive under the wrong names, so
+        <p>A missing field stops the compiler, and so does a type that does not fit. The error points into the generated file, for example
+            <code>constructor Reading in record Reading cannot be applied to given types</code>. Correct the record or the schema file, not
+            the generated code.</p>
+        <p>Three mistakes do not stop the compiler:</p>
+        <list>
+            <li><p>two fields of the same type in another order</p></li>
+            <li><p>a <code>long</code> for an encoding that gives an <code>int</code></p></li>
+            <li><p>a <code>write</code> method that does not match the file</p></li>
+        </list>
+        <p>Values then arrive wrongly or are refused, so
             <a href="generate-a-codec-from-a-record.topic" anchor="check-the-order">test each codec with generated values</a>.</p>
         <p>Then register <code>ReadingCodec</code> in the
             <a href="build-the-protocol-table.topic">protocol table</a>, like any generated codec.</p>
@@ -60,11 +78,24 @@ find target/generated-sources/connex -name "*.java"</code-block>
 find build/generated/connex -name "*.java"</code-block>
             </tab>
         </tabs>
-        <p>There is one codec for each <code>packet</code> line. Next, change an encoding in the schema file to a word that does not
-            exist. The build has to fail and name the line:</p>
+        <p>There is one codec for each <code>packet</code> line. Next, change the encoding of <code>number</code> in the
+            schema file to <code>VAR_INTT</code>, a word that does not exist. The build has to fail and name the line:</p>
         <code-block lang="plain text" src="samples/schema/broken/message.txt"/>
         <p>If the compiler reports <code>cannot find symbol</code> for a codec instead, the step did not run, or its output folder is not
-            a source folder.</p>
+            a source folder. If the message names a record and points into a generated file, this record is missing or lies in another
+            package.</p>
+    </chapter>
+    <chapter title="Complete the example" id="other-files" collapsible="true">
+        <p>The project compiles when it has these four files too. The first is the listener interface:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-listener.java"/>
+        <p>The status uses this enum:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-power.java"/>
+        <p>The record of the status has four fields:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-status.java"/>
+        <p>The record with the two lists checks their limits when it is built:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-batch.java" collapsible="true"
+                    collapsed-title="ReadingBatch.java"/>
+        <p>The page of <a href="packages-for-imports.topic">packages for imports</a> has their imports.</p>
     </chapter>
     <chapter title="Remove a packet" id="remove-a-packet">
         <p>The program writes files and deletes none. After you remove or rename a packet, clean the build folder. Otherwise, the old

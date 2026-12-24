@@ -5,21 +5,25 @@
        id="set-up-the-annotation-processor" title="Set up the annotation processor">
     <link-summary id="summary">Add the annotation processor to a Maven or Gradle build, find the generated codecs, and fix a codec class that the compiler cannot find.</link-summary>
     <web-summary rel="summary"/>
-    <p>Put two artifacts on the processor path of your build, and the compiler writes a codec for every annotated record. Without this
-        step the annotations have no effect, and the compiler reports <code>cannot find symbol</code> for each generated class.</p>
+    <p>Put two artifacts on the processor path of your build, and the compiler writes the reading half of a codec for every
+        annotated record. The <code>write</code> method stays yours. Without this step, the compiler reports
+        <code>cannot find symbol</code> for each generated class.</p>
     <chapter title="Add the processor to the build" id="add-the-processor">
-        <p>Import the BOM first, if your build does not have it yet. It sets one version for all artifacts of %product%, also on the
-            processor path:</p>
+        <p>Import the BOM first, a list of versions, if your build does not have it yet. It sets one version for all artifacts of
+            %product%, also on the processor path:</p>
         <include from="lib.topic" element-id="add-dependencies"/>
         <p>Then name the processor <code>%apt%</code> together with <code>%api-module%</code>, which it reads your packets with:</p>
         <include from="lib.topic" element-id="add-processor"/>
         <p>The processor path is separate from the dependencies of your program. The processor runs inside the compiler and is
             never part of what you deliver.</p>
-        <p>The compiler has to run with Java %java%, the version that the library needs. In Maven, a processor path without versions needs
-            version 3.12.0 or later of the compiler plugin.</p>
+        <p>The build has to run with a JDK of version %java%, the version that the library needs. In Maven, the property
+            <code>maven.compiler.release</code> has to be set as well. Without it, Maven compiles for Java 8 and refuses records. A processor path without
+            versions needs version 3.12.0 or later of the compiler plugin.</p>
     </chapter>
     <chapter title="Check that a codec is generated" id="check">
-        <p>Annotate one record. This one has two numbers:</p>
+        <p>Annotate one record. This one has two numbers. <code>ReportingListener</code> is your own listener interface, with a method
+            <code>onReading(Reading reading)</code>. The page of <a href="packages-for-imports.topic">packages for imports</a> has
+            the imports:</p>
         <code-block lang="java" src="regions/how-generated-codecs-work-record.java"/>
         <p>Then compile, and look for the generated file:</p>
         <tabs group="build-tool">
@@ -42,14 +46,17 @@ find build/generated -name "*Codec.java"</code-block>
             annotation processors of this module: it has to be on and use the processor path of the build.</p>
     </chapter>
     <chapter title="Find out why a codec is missing" id="codec-is-missing">
-        <p>The compiler says <code>cannot find symbol</code> and names a class such as <code>ReadingCodec</code>. The cause is in one of
-            these places:</p>
+        <p>The compiler says <code>cannot find symbol</code> and names a class such as <code>ReadingCodec</code>. Look first for an
+            error of another kind in the output, because it is often the cause:</p>
         <table>
             <tr><td>What you see</td><td>Cause</td><td>Correction</td></tr>
-            <tr><td>No generated file at all</td><td>The processor does not run.</td>
+            <tr><td>An error with <code>is missing a default value</code></td>
+                <td>An annotation has no maximum, and this stops all codecs.</td>
+                <td>Add the maximum that the message names.</td></tr>
+            <tr><td>No generated file, no note, and no other error</td><td>The processor does not run.</td>
                 <td>Add both artifacts to the processor path of the module that holds the records.</td></tr>
-            <tr><td>Other codecs exist, this one does not</td><td>A component has no annotation.</td>
-                <td>Look for the note "No codec is generated for" in the build output, and annotate the component that it names.</td></tr>
+            <tr><td>The note <code>No codec is generated for</code></td><td>A component has no annotation.</td>
+                <td>Annotate the component that the note names.</td></tr>
             <tr><td>An error with a code from <code>AC5000</code> on</td><td>An annotation contradicts its component.</td>
                 <td>Correct that error first, because the missing class is only its consequence.</td></tr>
             <tr><td>The file exists</td><td>The import or the name is wrong.</td>

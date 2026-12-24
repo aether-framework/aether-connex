@@ -10,8 +10,9 @@ public static void main(String[] args) throws IOException {
             refused = true;
             System.err.println(file + ":" + problem.position().line()
                     + ":" + problem.position().column()
-                    + ": " + problem.code() + " " + problem.description()
-                    + " Fix: " + problem.action());
+                    + ": " + problem.code()
+                    + "\n  " + problem.description()
+                    + "\n  Fix: " + problem.action());
         }
         if (result.problems().isEmpty()) {
             write(result.schema(), output);

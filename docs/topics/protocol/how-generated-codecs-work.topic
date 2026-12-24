@@ -22,7 +22,7 @@
             <tr><td>Choosing the listener method</td><td>you</td><td><code>handle</code> in the record</td></tr>
             <tr><td>The packet id</td><td>you</td><td>the call of <code>register</code></td></tr>
         </table>
-        <p>The codec that <code>ReadingCodec.codec()</code> returns can do both directions. To write a packet, it calls the
+        <p>The codec that <code>ReadingCodec.codec()</code> returns both writes and reads. To write a packet, it calls the
             <code>write</code> method of the record. To read one, it calls the generated method.</p>
         <p>The methods <code>phase()</code> and <code>direction()</code> repeat what the annotation says. You pass them to
             <code>register</code>, so the phase and the direction stand in one place only. Nothing is registered for you: a record
@@ -31,13 +31,14 @@
     <chapter title="The order of the fields is the format" id="order-of-the-fields">
         <p>The bytes of a packet carry no field names. The generated method reads the components in the order in which the record
             declares them, so <code>write</code> has to write them in the same order. The processor does not look into
-            <code>write</code> and cannot tell you when the two differ.</p>
-        <p>What happens then depends on the types. Two fields of the same encoding that change places are read without an
-            error, and the number of the reading arrives as its temperature. With different encodings, the bytes often do not fit,
-            and the receiving end closes the connection. A <a href="generate-a-codec-from-a-record.topic" anchor="check-the-order">test with
-            generated values</a> finds both mistakes before a peer does.</p>
-        <p>The order in the record is also a promise to every peer that is already in use. If you sort the components by name, the
-            project still compiles, but an older program reads the wrong fields.</p>
+            <code>write</code> and cannot tell you when the two differ. A
+            <a href="generate-a-codec-from-a-record.topic" anchor="check-the-order">test with generated values</a> can.</p>
+        <p>What happens without a test depends on the types. In <code>Reading</code>, both fields travel as numbers of variable length. If they
+            change places in <code>write</code>, the collector reads both without an error, and both values are wrong. If a text and a
+            number change places, the bytes often do not fit, and the receiving end closes the connection.</p>
+        <p>The order is also a promise to every peer that is already in use. If you sort the components by name, the project still
+            compiles, but the new program reads the packets of older ones wrongly. If you sort <code>write</code> as well, the
+            older programs read the new packets wrongly.</p>
     </chapter>
     <chapter title="Limits are checked on arrival" id="limits">
         <p>A limit such as <code>maxBytes = 200</code> becomes an argument of the generated read. The receiving end refuses a longer text before
