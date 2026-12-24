@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="send-lists-maps-and-optional-values" title="Send lists, maps, and optional values">
+    <link-summary id="summary">Send a list, a map, or a value that can be missing, with a maximum count for each, and see what happens to one element too many.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Build a small <tooltip term="codec">codec</tooltip> for each collection with <code>CodecCombinators</code>, and use it in both halves of the packet. At the end of a day, a weather station
+        sends this summary to the collector:</p>
+    <code-block lang="java" src="regions/send-lists-maps-and-optional-values-packet.java"/>
+    <p>Each collection names its maximum: 24 readings, 3 batteries, and a remark of 128 bytes. The same object, such as
+        <code>READINGS</code>, writes and reads, so these halves cannot differ.</p>
+    <chapter title="Say how many elements a codec yields" id="declaring">
+        <p>The small method <code>one</code> wraps every inner codec in <code>CodecCombinators.declaring(codec, 1)</code>. It states that
+            one read of this codec yields one value. The built-in codecs and those you write by hand do not say it
+            themselves.</p>
+        <p>Without the wrapper, the program does not start. The message begins like this:</p>
+        <code-block lang="plain text">AC2009 The codec given as element (...) does not say how many
+elements one decode of it can yield</code-block>
+        <p>Codecs from another combinator already know their number, so do not wrap them. Connex multiplies the numbers of nested
+            collections, and one codec can yield at most 65,536 elements. A list of 300 lists with 300 numbers each could yield 90,000 and
+            is refused with <code>AC2009</code>, too.</p>
+    </chapter>
+    <chapter title="Copy the collection into the packet" id="copy-the-collection">
+        <p><code>send</code> can return before the packet is written, for example when you call it from <code>main</code>. A list that
+            you change right after the call could then be sent in its changed form. Copies in the constructor prevent that:</p>
+        <code-block lang="java" src="regions/send-lists-maps-and-optional-values-copy.java"/>
+        <p>The map keeps its order here, because <code>Map.copyOf</code> does not promise one. The order matters if you compare bytes, not for the
+            peer.</p>
+    </chapter>
+    <chapter title="What the bytes look like" id="bytes">
+        <p>A collection starts with its count. An optional value starts with one byte that says whether it is there:</p>
+        <compare type="top-bottom" first-title="Two readings, two batteries, a remark" second-title="Nothing at all">
+            <code-block lang="plain text" src="samples/packets/summary-body.txt"/>
+            <code-block lang="plain text" src="samples/packets/summary-empty.txt"/>
+        </compare>
+        <p>An empty list arrives as an empty list, and a missing remark as <code>Optional.empty()</code>. Neither becomes
+            <code>null</code>.</p>
+    </chapter>
+    <chapter title="One element too many" id="one-too-many">
+        <p>The sending end checks as well. A summary with 25 readings is an <code>IllegalArgumentException</code> when it is
+            written, and nothing goes out. <a href="send-packets.topic">Send packets</a> says where this exception appears.</p>
+        <p>A peer that announces 25 readings anyway loses its connection before the first one is read:</p>
+        <code-block lang="plain text">AC2007 A list declared 25 elements and this codec accepts at
+most 24.</code-block>
+        <p>A map with the same key twice closes the connection with <code>AC2008</code>. Otherwise one of the two values would
+            disappear without a trace.</p>
+        <p>If you have more readings than the maximum, send several packets. <a href="choose-limits.topic">Choose limits for your data</a>
+            shows how to find a maximum that fits into a frame.</p>
+    </chapter>
+    <chapter title="Check it with a test" id="check-it">
+        <p>The first test sends random summaries through both halves. The second one shows that a summary that is too long stays
+            here:</p>
+        <code-block lang="java" src="regions/send-lists-maps-and-optional-values-test.java"/>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="send-nested-and-alternative-values.topic"/>
+            <a href="generate-lists-with-limits.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="built-in-codecs.topic"/>
+        </category>
+    </seealso>
+</topic>

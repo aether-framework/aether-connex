@@ -2,7 +2,6 @@ package de.splatgames.aether.connex.examples.docs.packets;
 
 import de.splatgames.aether.connex.api.connection.Connection;
 
-import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
 /** The client end of an upload: sends the next part when the one before is stored. */
@@ -28,15 +27,9 @@ public final class PhotoSender implements PhotoAnswerListener {
         if (next >= this.photo.length) {
             this.done.complete(null);
         } else {
-            this.connection.send(part(this.photo, answer.index() + 1));
+            this.connection.send(
+                    PhotoPart.of(this.photo, answer.index() + 1));
         }
-    }
-
-    public static PhotoPart part(byte[] photo, int index) {
-        int from = index * PhotoPart.MAX_BYTES;
-        int to = Math.min(from + PhotoPart.MAX_BYTES, photo.length);
-        return new PhotoPart(index, to == photo.length,
-                Arrays.copyOfRange(photo, from, to));
     }
 }
 // @end

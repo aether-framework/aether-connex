@@ -19,14 +19,8 @@ public final class PhotoSender implements PhotoAnswerListener {
         if (next >= this.photo.length) {
             this.done.complete(null);
         } else {
-            this.connection.send(part(this.photo, answer.index() + 1));
+            this.connection.send(
+                    PhotoPart.of(this.photo, answer.index() + 1));
         }
-    }
-
-    public static PhotoPart part(byte[] photo, int index) {
-        int from = index * PhotoPart.MAX_BYTES;
-        int to = Math.min(from + PhotoPart.MAX_BYTES, photo.length);
-        return new PhotoPart(index, to == photo.length,
-                Arrays.copyOfRange(photo, from, to));
     }
 }

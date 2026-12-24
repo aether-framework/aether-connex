@@ -5,7 +5,7 @@
        id="choose-how-to-declare-packets" title="Choose how to declare packets">
     <link-summary id="summary">Compare a codec by hand, a codec from annotations, and a codec from a schema file: what you write, what is generated, and when each fits.</link-summary>
     <web-summary rel="summary"/>
-    <p>Start with annotations on a record. Write the <tooltip term="codec">codec</tooltip> by hand for maps and nested objects. Use a schema file if the
+    <p>Start with annotations on a record, and write the <tooltip term="codec">codec</tooltip> by hand for maps and nested objects. Use a schema file if the
         layout is agreed outside Java. This is who writes what:</p>
     <table>
         <tr><td>Way</td><td>You write</td><td>Generated</td></tr>
@@ -49,7 +49,7 @@
         <p>Annotations cover a record whose fields always come in the same order: numbers, text, bytes, enum values, and lists of
             these. That is most packets. The limits stand next to the fields, and the compiler refuses an
             annotation that does not fit the type of its field.</p>
-        <p>They need one entry in your build file, see <a href="set-up-the-annotation-processor.topic">the setup</a>. At run time nothing of
+        <p>They need a few lines in your build file, see <a href="set-up-the-annotation-processor.topic">the setup</a>. At run time nothing of
             them is left.</p>
     </chapter>
     <chapter title="When a codec by hand fits" id="by-hand">

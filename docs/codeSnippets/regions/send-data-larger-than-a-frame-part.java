@@ -19,4 +19,3 @@ public record PhotoPart(int index, boolean last, byte[] data)
     public void handle(PhotoListener listener) {
         listener.onPhotoPart(this);
     }
-}

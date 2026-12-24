@@ -22,7 +22,7 @@ public final class PhotoUpload {
                 PhotoProtocol.MAX_FRAME_LENGTH,
                 (phase, opened) -> new PhotoSender(opened, photo, done));
         try {
-            connection.send(PhotoSender.part(photo, 0));
+            connection.send(PhotoPart.of(photo, 0));
             done.get(30, TimeUnit.SECONDS);
         } finally {
             connection.close();

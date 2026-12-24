@@ -1,7 +1,6 @@
 public final class PhotoReceiver implements PhotoListener {
 
     public static final int MAX_PHOTO_BYTES = 1024 * 1024;
-
     private final Connection connection;
     private final Consumer<byte[]> finished;
     private final ByteArrayOutputStream photo = new ByteArrayOutputStream();

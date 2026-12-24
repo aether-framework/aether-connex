@@ -12,12 +12,12 @@
         <code>login</code> is a <code>Login</code>. The bytes do not say so, and they do not name the fields either.</p>
     <chapter title="What the length counts" id="what-the-length-counts">
         <p>The first number is the length of everything after it: the packet id and the fields, but not the length itself. That
-            is also what the maximum frame length limits, the number that you pass to <code>Connex.server</code> and
+            is also what the maximum frame length limits. You pass this maximum to <code>Connex.server</code> and
             <code>Connex.client</code>.</p>
         <p>Length and packet id take one byte up to 127, and two or three bytes for larger numbers. A small packet therefore carries two extra bytes.
             <a href="choose-an-encoding-for-numbers.topic">Choose an encoding for numbers</a> shows how such a number is built.</p>
         <p>The length is checked first. If it is larger than the maximum frame length of the receiving end, the connection closes with
-            <a href="diagnostic-codes.topic" anchor="ac2011"><code>AC2011</code></a>, and the bytes behind it are not kept.</p>
+            <a href="diagnostic-codes.topic" anchor="ac2011"><code>AC2011</code></a>. The bytes behind it are not kept.</p>
     </chapter>
     <chapter title="Half a packet, or two at once" id="half-a-packet">
         <p>TCP delivers a stream of bytes and does not keep the borders between your packets. A single read from the socket can end

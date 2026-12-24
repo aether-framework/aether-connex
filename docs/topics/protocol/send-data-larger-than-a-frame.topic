@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="send-data-larger-than-a-frame" title="Send data larger than a frame">
+    <link-summary id="summary">Transfer a file or another large value in parts, one packet each, with a total limit that the receiving end enforces, and an answer per part.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Cut the data into parts and send each part as a packet of its own. The receiving end joins them and refuses more than a total that it chose. Here, a
+        station sends a photo to the collector:</p>
+    <code-block lang="java" src="regions/send-data-larger-than-a-frame-part.java"/>
+    <p>A part has at most 1000 bytes. With its number, the flag, and the packet id it stays under a maximum frame length of 1024. If your largest
+        packet has only a few thousand bytes, <a href="choose-limits.topic">raise that maximum</a> instead.</p>
+    <chapter title="Join the parts and hold the total" id="join-the-parts">
+        <p>The collector answers each part with <code>PartStored</code>, a packet with the number of the part. This
+            <tooltip term="listener">listener</tooltip> is the whole receiving side:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-receiver.java"/>
+        <p>The first check matters most. The maximum frame length protects you from one large packet, but only your code knows the sum. Without it, a
+            peer could send parts until your memory is full.</p>
+        <p>The sender does not announce a total size, because you could not rely on it. Packets of one connection arrive in the order in which
+            they were sent, so an unexpected number is a mistake of the peer. The connection then closes. An empty part is refused as well, so a photo needs at least one byte.</p>
+    </chapter>
+    <chapter title="Send the next part after an answer" id="send-the-next-part">
+        <p>The station waits for the answer to one part before it sends the next. This way, no more than one part is on its way at any time:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-sender.java"/>
+        <p>The method <code>PhotoPart.of</code> copies the bytes of one part and marks the last one:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-cut.java"/>
+        <p>A loop that sends all parts at once would also work, but <code>send</code> does not wait. If the network is slow, the whole photo
+            then lies in memory a second time.</p>
+        <p>The photo is a byte array here. If you read it from a disk, do not do that in <code>onPartStored</code>, which runs on the event
+            loop. <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows how.</p>
+    </chapter>
+    <chapter title="Start the upload and wait for its end" id="start-the-upload">
+        <p>Both ends use one protocol with two packets. A real protocol also has a login, and the upload belongs to a phase after
+            it:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-protocol.java"/>
+        <p>The client sends the first part, and the answers do the rest:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-upload.java"/>
+        <p><code>done</code> has three endings: the last answer arrives, the connection closes, or 30 seconds pass. Connex has no time limit of its
+            own, so without the last one a silent collector would block this thread for good.</p>
+    </chapter>
+    <chapter title="If the connection breaks" id="if-the-connection-breaks">
+        <p>The parts that arrived are lost, because the receiver belongs to its connection. The station has to start
+            again. To continue instead, store the parts under a name of the photo, and let the collector say in its first answer which
+            part it needs.</p>
+        <p>Other packets can travel between the parts. The station can send a reading in the middle of an upload, and it
+            goes out after one part at most.</p>
+    </chapter>
+    <chapter title="Check the photo and the limit" id="check-the-photo">
+        <p>The first test compares a photo of 100,000 bytes after the transfer. The second sends one byte more than the total and expects a closed
+            connection and no photo:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-test.java"/>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="wait-for-an-answer.topic"/>
+            <a href="when-packets-arrive-too-fast.topic"/>
+        </category>
+    </seealso>
+</topic>
