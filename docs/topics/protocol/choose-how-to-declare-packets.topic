@@ -5,14 +5,16 @@
        id="choose-how-to-declare-packets" title="Choose how to declare packets">
     <link-summary id="summary">Compare a codec by hand, a codec from annotations, and a codec from a schema file: what you write, what is generated, and when each fits.</link-summary>
     <web-summary rel="summary"/>
-    <p>Start with annotations on a record, and write the <tooltip term="codec">codec</tooltip> by hand for maps and nested objects. Use a schema file if the
-        layout is agreed outside Java. This is who writes what:</p>
+    <p>Put annotations on a record for numbers, text, bytes, enum values, and lists of these. Write the
+        <tooltip term="codec">codec</tooltip> by hand for objects, maps, and optional values. Use a schema file if the layout is agreed outside Java, and find
+        your packet in this table:</p>
     <table>
-        <tr><td>Way</td><td>You write</td><td>Generated</td></tr>
-        <tr><td>By hand</td><td>record, <code>write</code>, codec</td><td>nothing</td></tr>
-        <tr><td>Annotations</td><td>record with annotations, <code>write</code></td><td>the codec, at each compile</td></tr>
-        <tr><td>Schema file</td><td>schema file, record, <code>write</code>, a build step</td><td>the codec, when the build step runs</td></tr>
+        <tr><td>Your packet</td><td>Way</td><td>You write</td><td>Generated</td></tr>
+        <tr><td>numbers, <code>boolean</code>, text, bytes, enum values, lists of these</td><td>annotations</td><td>record, <code>write</code></td><td>codec, at each compile</td></tr>
+        <tr><td>an object, a list of objects, a map, an optional value</td><td>by hand</td><td>record, <code>write</code>, codec</td><td>nothing</td></tr>
+        <tr><td>a layout that several projects share</td><td>schema file</td><td>file, record, <code>write</code>, build step</td><td>codec, when the step runs</td></tr>
     </table>
+    <p>One protocol can mix all three, so decide for each packet.</p>
     <p>All three end in a <code>Codec</code> that you register. The listener, the packet id, and the registration are yours in every case.</p>
     <chapter title="One packet in three forms" id="three-forms">
         <p>A station reports one value of a sensor: a number, a temperature that can be negative, and a name of at most 16
@@ -32,22 +34,19 @@
             </tab>
         </tabs>
         <p>For annotations and the schema file, the generated class is called <code>SensorReportCodec</code>, and its method
-            <code>codec()</code> returns the codec. The peer cannot tell the forms apart. Each of them sends the report
-            300, -12.5 degrees, <code>roof</code> as these bytes and reads them back:</p>
+            <code>codec()</code> returns the codec. The peer cannot tell the forms apart. Each of them sends report 300
+            with -12.5 degrees (-125 tenths) from the sensor <code>roof</code> as these bytes and reads them back:</p>
         <code-block lang="plain text" src="samples/packets/three-ways.txt"/>
-        <p>So the choice is not final. You can move a packet from one form to another without changing the protocol, and one protocol
-            can mix all three.</p>
+        <p>So the choice is not final. You can move a packet from one form to another without changing the protocol.</p>
     </chapter>
     <chapter title="The part that no form takes over" id="write-stays-yours">
         <p><code>write</code> is handwritten in all three forms, and no tool compares it with the generated half. If you swap two fields
             in <code>write</code>, the build succeeds. Two numbers with the same encoding then arrive in each other's place, without any
-            message.</p>
-        <p>One test for each packet closes this gap, whichever form you choose. It writes random values, reads them back,
-            and compares: <a href="test-a-codec-with-generated-values.topic">test a codec with generated values</a>.</p>
+            message. One <a href="test-a-codec-with-generated-values.topic">test with generated values</a> for each packet finds this.</p>
     </chapter>
     <chapter title="When annotations fit" id="annotations">
-        <p>Annotations cover a record whose fields always come in the same order: numbers, text, bytes, enum values, and lists of
-            these. That is most packets. The limits stand next to the fields, and the compiler refuses an
+        <p>Annotations cover a record whose fields always come in the same order: numbers, <code>boolean</code> values, text, bytes, enum values, and lists of
+            these. The limits stand next to the fields, and the compiler refuses an
             annotation that does not fit the type of its field.</p>
         <p>They need a few lines in your build file, see <a href="set-up-the-annotation-processor.topic">the setup</a>. At run time nothing of
             them is left.</p>
@@ -57,8 +56,8 @@
             codec by hand stays short, because <a href="send-lists-maps-and-optional-values.topic">combinators</a> do the work.</p>
         <p>The second is a layout in which one field decides about another, for example a flag that says whether a gust follows. The
             third is a packet class that is not a record.</p>
-        <p>A codec by hand is also a good way to see once what the other two generate. The price is that the limits
-            and the order are only as good as your care, so the test matters even more.</p>
+        <p>A codec by hand is also a good way to see once what the other two generate. You write the order of the fields
+            twice, in <code>write</code> and in the codec. With the other two, you write it once in <code>write</code> and once in the record or file.</p>
     </chapter>
     <chapter title="When a schema file fits" id="schema-file">
         <p>A schema file is worth its build step if several projects share one layout. It also helps if people who do not

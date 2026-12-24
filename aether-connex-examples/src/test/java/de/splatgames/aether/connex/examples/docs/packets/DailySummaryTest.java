@@ -76,6 +76,19 @@ class DailySummaryTest {
                 .isEqualTo(Samples.text("budget.txt"));
     }
 
+    @Test
+    void aMissingRemarkIsNotNull() {
+        assertThatThrownBy(() -> new DailySummary(List.of(), Map.of(), null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void keysValuesAndFieldsCountToo() {
+        assertThatThrownBy(() -> CodecCombinators.list(Position.CODEC, 40_000)).hasMessageContaining("AC2009");
+        assertThatThrownBy(() -> CodecCombinators.map(CodecCombinators.declaring(Codecs.INT, 1),
+                CodecCombinators.declaring(Codecs.INT, 1), 40_000)).hasMessageContaining("AC2009");
+    }
+
     private static String hex(final DailySummary summary) {
         final ByteBuf bytes = Unpooled.buffer();
         summary.write(PacketBuffer.wrapping(bytes));

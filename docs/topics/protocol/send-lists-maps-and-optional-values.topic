@@ -5,28 +5,34 @@
        id="send-lists-maps-and-optional-values" title="Send lists, maps, and optional values">
     <link-summary id="summary">Send a list, a map, or a value that can be missing, with a maximum count for each, and see what happens to one element too many.</link-summary>
     <web-summary rel="summary"/>
-    <p>Build a small <tooltip term="codec">codec</tooltip> for each collection with <code>CodecCombinators</code>, and use it in both halves of the packet. At the end of a day, a weather station
-        sends this summary to the collector:</p>
+    <p>Build a small <tooltip term="codec">codec</tooltip> for each collection with <code>CodecCombinators</code>, and use it in both halves of the packet. At the end of a day, a weather station (client) sends this summary to
+        the collector (server):</p>
     <code-block lang="java" src="regions/send-lists-maps-and-optional-values-packet.java"/>
     <p>Each collection names its maximum: 24 readings, 3 batteries, and a remark of 128 bytes. The same object, such as
         <code>READINGS</code>, writes and reads, so these halves cannot differ.</p>
-    <chapter title="Say how many elements a codec yields" id="declaring">
-        <p>The small method <code>one</code> wraps every inner codec in <code>CodecCombinators.declaring(codec, 1)</code>. It states that
-            one read of this codec yields one value. The built-in codecs and those you write by hand do not say it
-            themselves.</p>
-        <p>Without the wrapper, the program does not start. The message begins like this:</p>
+    <p><code>Reading</code> from <a href="station-example.topic">the station example</a> is a record with a codec of its own, and
+        <code>Sensor</code> is an enum. <code>Codecs</code> has ready codecs for single values. A list of numbers, texts, or enum values needs no codec by hand: <a href="generate-lists-with-limits.topic">annotate it</a>.</p>
+    <chapter title="Why each codec is wrapped in declaring" id="declaring">
+        <p>Two harmless limits can multiply. A list of 1,000 lists with 1,000 numbers each is a million objects from one packet. Connex
+            therefore multiplies the maximums when you build a codec, and refuses more than 65,536 values with <code>AC2009</code>. For that it must know
+            how many values one read of the inner codec creates.</p>
+        <p>It cannot look into a codec from <code>Codecs</code> or into your own, so you tell it. A number, a text, or a record with fixed fields is one
+            value: <code>declaring(codec, 1)</code>, here in the small method <code>one</code>. If your own codec reads a list of up to 24 readings, state
+            24. Connex trusts this number and does not check it.</p>
+        <p>Without the wrapper, the first use of the class fails with an <code>ExceptionInInitializerError</code>, and each later use with a
+            <code>NoClassDefFoundError</code>. The cause of the first one says why:</p>
         <code-block lang="plain text">AC2009 The codec given as element (...) does not say how many
 elements one decode of it can yield</code-block>
-        <p>Codecs from another combinator already know their number, so do not wrap them. Connex multiplies the numbers of nested
-            collections, and one codec can yield at most 65,536 elements. A list of 300 lists with 300 numbers each could yield 90,000 and
-            is refused with <code>AC2009</code>, too.</p>
+        <p>A codec from another combinator already knows its number. Wrapping it again is refused with <code>AC2009</code>, too.</p>
+        <p>A map counts its keys and its values, and a record from <code>record2</code> counts two. A list of 40,000 such records is therefore 80,000
+            and refused.</p>
     </chapter>
     <chapter title="Copy the collection into the packet" id="copy-the-collection">
         <p><code>send</code> can return before the packet is written, for example when you call it from <code>main</code>. A list that
             you change right after the call could then be sent in its changed form. Copies in the constructor prevent that:</p>
         <code-block lang="java" src="regions/send-lists-maps-and-optional-values-copy.java"/>
-        <p>The map keeps its order here, because <code>Map.copyOf</code> does not promise one. The order matters if you compare bytes, not for the
-            peer.</p>
+        <p>The map keeps its order here, because <code>Map.copyOf</code> does not promise one. <code>Map.copyOf</code> would do as well if you
+            never compare bytes. Pass <code>Optional.empty()</code> for a missing remark, never <code>null</code>.</p>
     </chapter>
     <chapter title="What the bytes look like" id="bytes">
         <p>A collection starts with its count. An optional value starts with one byte that says whether it is there:</p>
@@ -39,7 +45,8 @@ elements one decode of it can yield</code-block>
     </chapter>
     <chapter title="One element too many" id="one-too-many">
         <p>The sending end checks as well. A summary with 25 readings is an <code>IllegalArgumentException</code> when it is
-            written, and nothing goes out. <a href="send-packets.topic">Send packets</a> says where this exception appears.</p>
+            written, and nothing goes out. From a thread like <code>main</code>, this also closes the connection, see
+            <a href="send-packets.topic">Send packets</a>.</p>
         <p>A peer that announces 25 readings anyway loses its connection before the first one is read:</p>
         <code-block lang="plain text">AC2007 A list declared 25 elements and this codec accepts at
 most 24.</code-block>
@@ -56,7 +63,6 @@ most 24.</code-block>
     <seealso>
         <category ref="tasks">
             <a href="send-nested-and-alternative-values.topic"/>
-            <a href="generate-lists-with-limits.topic"/>
         </category>
         <category ref="reference">
             <a href="built-in-codecs.topic"/>

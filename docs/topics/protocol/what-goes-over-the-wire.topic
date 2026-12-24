@@ -6,23 +6,26 @@
     <link-summary id="summary">See one packet as bytes: its length, its packet id, and its fields, and what happens when TCP delivers half a packet or two at once.</link-summary>
     <web-summary rel="summary"/>
     <p>A packet travels as a length, a <tooltip term="packet id">packet id</tooltip>, and its fields. Your listener gets it when all of its bytes have
-        arrived, so you never deal with half packets. This is the login of a weather station:</p>
+        arrived. In the login of a weather station, each pair of characters is one byte in hexadecimal, so <code>13</code> is 19:</p>
     <code-block lang="plain text" src="samples/packets/login-frame.txt"/>
-    <p>The twenty bytes together are called a frame. The collector, which is the server, receives them. It knows from its own table that id 0 in the phase
-        <code>login</code> is a <code>Login</code>. The bytes do not say so, and they do not name the fields either.</p>
+    <p>The twenty bytes together are called a frame. The station (client) sends them, and the collector (server) receives them.</p>
+    <p>Both programs share a table of packet ids. It has one part for each <tooltip term="phase">phase</tooltip>, which is a step in the life of the
+        connection. In the phase <code>login</code>, id 0 is a <code>Login</code>. The bytes do not say so, and they do not name the fields either.</p>
     <chapter title="What the length counts" id="what-the-length-counts">
         <p>The first number is the length of everything after it: the packet id and the fields, but not the length itself. That
             is also what the maximum frame length limits. You pass this maximum to <code>Connex.server</code> and
             <code>Connex.client</code>.</p>
-        <p>Length and packet id take one byte up to 127, and two or three bytes for larger numbers. A small packet therefore carries two extra bytes.
-            <a href="choose-an-encoding-for-numbers.topic">Choose an encoding for numbers</a> shows how such a number is built.</p>
+        <p>Length and packet id take one byte up to 127, and two or three bytes for larger numbers. A small packet therefore has two bytes in front of its fields: one for the length and one for the id. Such a number is called a
+            <a href="choose-an-encoding-for-numbers.topic" anchor="varint">VarInt</a>.</p>
         <p>The length is checked first. If it is larger than the maximum frame length of the receiving end, the connection closes with
-            <a href="diagnostic-codes.topic" anchor="ac2011"><code>AC2011</code></a>. The bytes behind it are not kept.</p>
+            <a href="diagnostic-codes.topic" anchor="ac2011"><code>AC2011</code></a>. The bytes behind it are not kept.
+            A length that is not a valid VarInt closes it as well.</p>
     </chapter>
     <chapter title="Half a packet, or two at once" id="half-a-packet">
         <p>TCP delivers a stream of bytes and does not keep the borders between your packets. A single read from the socket can end
-            in the middle of a packet or hold several. The length solves this. Here, a station sends the readings 1 and 2 twice,
-            and the network cuts them in different places:</p>
+            in the middle of a packet or hold several. The length solves this.</p>
+        <p>Here, a station sends reading 1 alone, then the readings 1 and 2
+            together, and then both once more. The network cuts them in different places:</p>
         <code-block lang="plain text" src="samples/packets/reads.txt"/>
         <p>An incomplete frame waits until the rest arrives. Two frames in one read become two calls of the listener, in the
             order in which they were sent. The outcome does not depend on where the network cuts.</p>
@@ -43,17 +46,19 @@
         <p>No greeting, version number, or checksum is exchanged when a connection opens. Either end can send at once, as far as its phase allows it. If you
             want to compare versions, you put a number into the first packet, see
             <a href="let-both-ends-agree-on-a-version.topic">how both ends agree on a version</a>.</p>
-        <p>The phase is not sent either. Both ends change it on their own when they handle the same packet. The table of phases,
+        <p>The phase is not sent either. Each end changes it on its own, one after sending a certain packet and the other when it
+            <a href="move-to-the-next-phase.topic">receives that packet</a>. The table of phases,
             directions, and ids must therefore be equal on both ends. If it is not, the same byte means two different things.</p>
         <p>The bytes are readable for everybody on the way, including the token of the example, unless the connection is
             <a href="how-encryption-fits-in.topic">encrypted with TLS</a>.</p>
     </chapter>
     <chapter title="Look at the bytes of your own packet" id="print-your-own">
-        <p>A codec writes into a buffer that you create, so no connection is needed. This method returns the fields of a reading
-            without the length and the packet id:</p>
+        <p>A codec writes into a buffer that you create, so no connection is needed. This method returns the fields of a
+            <a href="station-example.topic">reading</a> without the length and the packet id:</p>
         <code-block lang="java" src="regions/what-goes-over-the-wire-print.java"/>
         <p>For <code>new Reading(1, -125)</code> it returns <code>01f901</code>: the number 1 in one byte, and the temperature in two.
-            Compare that with a capture of the network, or with what a program in another language sends.</p>
+            The temperature is -12.5 degrees, sent as -125 tenths, and zigzag encoding turns that into two bytes.</p>
+        <p>Compare that with a capture of the network, or with what a program in another language sends.</p>
         <p>If you write such a program, use the <a href="wire-format.topic">wire format</a>. It describes every encoding byte by byte.</p>
     </chapter>
     <seealso>

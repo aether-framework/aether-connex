@@ -6,7 +6,7 @@
     <link-summary id="summary">Send an object inside an object, and a value that is one of several kinds, with a codec for each record and one codec that chooses.</link-summary>
     <web-summary rel="summary"/>
     <p>Give each nested record its own <tooltip term="codec">codec</tooltip> and use it like a field. A value that is one of several kinds gets a <code>union</code>, which sends the
-        kind first. A sensor of a weather station has a position:</p>
+        kind first. A sensor of a weather station has a position, in millionths of a degree:</p>
     <code-block lang="java" src="regions/send-nested-and-alternative-values-position.java"/>
     <p><code>record2</code> takes a codec and a getter for each field, and the constructor. The order of the fields is the order of
         the bytes, for writing and for reading.</p>
@@ -18,11 +18,12 @@
             many elements they yield</a>. The nested record costs no extra bytes. Its fields stand between those of the outer one.</p>
     </chapter>
     <chapter title="Records with more than three fields" id="more-than-three-fields">
-        <p>There is no <code>record4</code>. Let the nested record implement <code>Writable</code> and write its codec by hand, the same way as
-            for a packet:</p>
+        <p>There is no <code>record4</code>. Write the codec by hand with <code>Codec.decoding</code>, as for a packet. It needs a
+            <code>write</code> method, so the record implements <code>Writable</code>, an interface with only this method:</p>
         <code-block lang="java" src="regions/send-nested-and-alternative-values-details.java"/>
         <p>Here you have to keep both halves in the same order yourself. To put this codec into a list or another combinator, wrap
-            it with <code>declaring(SensorDetails.CODEC, 1)</code>.</p>
+            it with <code>declaring(SensorDetails.CODEC, 1)</code>. If the record contains a list, state the maximum of that list instead of
+            1.</p>
     </chapter>
     <chapter title="Send one of several kinds" id="one-of-several">
         <p>A sensor reports a temperature, the wind, or that it is broken. In Java that is a sealed interface, with an enum that
@@ -32,6 +33,8 @@
         <code-block lang="java" src="regions/send-nested-and-alternative-values-temperature.java"/>
         <p><code>Wind</code> uses <code>record2</code>, like the position. <code>Outage</code> has a reason of at most 64 bytes. The packet joins them:</p>
         <code-block lang="java" src="regions/send-nested-and-alternative-values-packet.java"/>
+        <p>The union reads the kind first and then uses the codec of that case. The method <code>one</code> is
+            <code>declaring(codec, 1)</code> again.</p>
         <p>The union needs one case for every constant of the enum, and each case needs a class of its own. Otherwise it throws an
             <code>IllegalArgumentException</code> when the program starts.</p>
         <p>The receiving end gets a <code>Measurement</code>. A <code>switch</code> over the sealed interface handles each kind, and the
@@ -44,8 +47,20 @@
         <p>A kind that you do not know closes the connection with
             <a href="diagnostic-codes.topic" anchor="ac2006"><code>AC2006</code></a>. Add new kinds at the end, because
             <a href="send-text-bytes-and-enums.topic" anchor="enum-values">the order is what is sent</a>.</p>
-        <p>Objects can be nested up to 64 levels deep. A deeper composition is refused when you build it, with <code>AC2013</code>. The count
-            also runs while a packet is read. It stops a codec that contains itself, such as a tree, with <code>AC2012</code>.</p>
+    </chapter>
+    <chapter title="A codec that contains itself" id="contains-itself">
+        <p>A group of sensors can contain further groups, which makes it a tree. Such a codec must call itself through
+            <code>declaring</code>:</p>
+        <code-block lang="java" src="regions/send-nested-and-alternative-values-tree.java"/>
+        <p>Codecs can be nested 64 levels deep. Each combinator is one level, and <code>declaring</code> is one, too. A deeper tree closes the
+            connection with <a href="diagnostic-codes.topic" anchor="ac2012"><code>AC2012</code></a>. Each group takes two levels here, so 32 groups in a row
+            are the end:</p>
+        <code-block lang="java" src="regions/send-nested-and-alternative-values-tree-test.java"/>
+        <p>The count runs while a packet is read, but only in codecs from <code>CodecCombinators</code>. A codec that calls its own <code>decode</code>
+            directly has no such limit. The sending end does not count, so keep your own trees flatter than that.</p>
+        <p>The number 1 does not describe a whole tree, because its size has no fixed maximum. Here, the maximum frame length limits the size: each
+            group takes at least two bytes.</p>
+        <p>Without a tree, you hardly reach 64 levels. If you do, the composition is refused with <code>AC2013</code> when you build it.</p>
     </chapter>
     <chapter title="Check every kind" id="check-every-kind">
         <p>This test draws a random kind each time and compares what comes back:</p>

@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /** A list, a map, and an optional value in one packet. */
@@ -50,6 +51,7 @@ public record DailySummary(List<Reading> readings,
         readings = List.copyOf(readings);
         batteryPercent = Collections.unmodifiableMap(
                 new LinkedHashMap<>(batteryPercent));
+        Objects.requireNonNull(remark);
     }
     // @end
 

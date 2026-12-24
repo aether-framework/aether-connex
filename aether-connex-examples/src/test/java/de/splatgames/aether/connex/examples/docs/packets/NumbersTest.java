@@ -9,6 +9,8 @@ import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -41,6 +43,14 @@ class NumbersTest {
         CodecProperties.checkAll(StationStatus.CODEC, random -> new StationStatus(random.nextInt(2_000_000),
                 random.nextInt(-600, 600), random.nextInt(256), random.nextLong()));
         assertThatThrownBy(() -> new StationStatus(1, 1, 256, 1)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aTimeComesBackToTheMillisecond() {
+        CodecProperties.checkAll(TimedReading.CODEC, random -> new TimedReading(
+                Instant.ofEpochSecond(random.nextLong(4_000_000_000L), random.nextInt(1_000_000_000)),
+                random.nextInt(-600, 600)));
+        assertThat(length(Codecs.VAR_LONG, Instant.parse("1969-12-31T00:00:00Z").toEpochMilli())).isEqualTo(10);
     }
 
     @Test

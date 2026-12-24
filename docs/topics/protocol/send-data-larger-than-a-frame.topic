@@ -5,8 +5,8 @@
        id="send-data-larger-than-a-frame" title="Send data larger than a frame">
     <link-summary id="summary">Transfer a file or another large value in parts, one packet each, with a total limit that the receiving end enforces, and an answer per part.</link-summary>
     <web-summary rel="summary"/>
-    <p>Cut the data into parts and send each part as a packet of its own. The receiving end joins them and refuses more than a total that it chose. Here, a
-        station sends a photo to the collector:</p>
+    <p>Connex has no function for this, so cut the data into parts and send each as a packet. The receiving end joins them and refuses more
+        than a total that it chose. Here, a station (client) sends a photo to the collector (server):</p>
     <code-block lang="java" src="regions/send-data-larger-than-a-frame-part.java"/>
     <p>A part has at most 1000 bytes. With its number, the flag, and the packet id it stays under a maximum frame length of 1024. If your largest
         packet has only a few thousand bytes, <a href="choose-limits.topic">raise that maximum</a> instead.</p>
@@ -15,29 +15,56 @@
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-answer.java"/>
         <p>This <tooltip term="listener">listener</tooltip> is the whole receiving side:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-receiver.java"/>
-        <p>The first check matters most. The maximum frame length protects you from one large packet, but only your code knows the sum. Without it, a
+        <p>The comparison with <code>MAX_PHOTO_BYTES</code> matters most. The maximum frame length protects you from one large packet, but only your code knows the sum. Without it, a
             peer could send parts until your memory is full.</p>
-        <p>The sender does not announce a total size, because you could not rely on it. Packets of one connection arrive in the order in which
+        <p>The total holds for one photo. The same station can send the next one at once, so count the photos if you store them.
+            <code>finished</code> runs on the event loop. Do not write the file there,
+            <a href="run-slow-work-off-the-event-loop.topic">hand it to another thread</a>.</p>
+        <p>Packets of one connection arrive in the order in which
             they were sent, so an unexpected number is a mistake of the peer. The connection then closes. An empty part is refused as well, so a photo needs at least one byte.</p>
     </chapter>
     <chapter title="Send the next part after an answer" id="send-the-next-part">
-        <p>The station waits for the answer to one part before it sends the next. This way, no more than one part is on its way at any time:</p>
+        <p>The station sends one part, waits for its answer, and only then sends the next. One part at most is on its way. This listener hands each
+            answer to the thread that waits:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-sender.java"/>
+        <p>The queue has two places. If more answers arrive than fit, the station closes the connection.</p>
         <p>The method <code>PhotoPart.of</code> copies the bytes of one part and marks the last one:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-cut.java"/>
         <p>A loop that sends all parts at once would also work, but <code>send</code> does not wait. If the network is slow, the whole photo
             then lies in memory a second time.</p>
-        <p>The photo is a byte array here. If you read it from a disk, do not do that in <code>onPartStored</code>, which runs on the event
-            loop. <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows how.</p>
     </chapter>
-    <chapter title="Start the upload and wait for its end" id="start-the-upload">
-        <p>Both ends use one protocol with two packets. A real protocol also has a login, and the upload belongs to a phase after
+    <chapter title="Start both ends" id="start-the-upload">
+        <p>Both ends use one protocol with two packets. <code>TO_ACCEPTOR</code> goes to the end that accepted the connection, the collector, and
+            <code>TO_INITIATOR</code> to the end that opened it, the station. A real protocol also has a login, and the upload belongs to a phase after
             it:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-protocol.java"/>
-        <p>The client sends the first part, and the answers do the rest:</p>
-        <code-block lang="java" src="regions/send-data-larger-than-a-frame-upload.java"/>
-        <p><code>done</code> has three endings: the last answer arrives, the connection closes, or 30 seconds pass. Connex has no time limit of its
-            own, so without the last one a silent collector would block this thread for good.</p>
+        <p>The factory of the server creates one receiver for each connection, so two stations never share a buffer. The client opens a connection
+            for one photo:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/send-data-larger-than-a-frame-collector.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/send-data-larger-than-a-frame-upload.java"/>
+            </tab>
+        </tabs>
+        <p><code>upload</code> blocks the thread that calls it, so never call it in a listener.</p>
+    </chapter>
+    <chapter title="Accept one answer for each part" id="check-the-answer">
+        <p>The station checks the collector as strictly as the collector checks the station. Only the number of the part that is on its way counts, and only
+            once:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-check.java"/>
+        <p>Another number is a mistake of the collector. A second answer to the same part is one, too. It stands in the queue when the station waits for the
+            next part. In both cases <code>upload</code> throws and closes the connection.</p>
+    </chapter>
+    <chapter title="Limit the wait on both ends" id="limit-the-wait">
+        <p>Connex has no time limit of its own, so without one a silent collector would block this thread for good. <code>upload</code> takes two. The first is for
+            one answer and notices silence. The second is for the whole photo, because a collector could answer each part at the last moment.</p>
+        <p>Work out the second limit from your largest photo and your slowest network. Each part costs one round trip, and a photo of 1 MiB has 1049
+            parts. With 30 milliseconds for each, that is more than 31 seconds. Five minutes allow 286 milliseconds for each.</p>
+        <p>A station can also stop in the middle and keep the connection open. The collector then holds the parts it has, up to the total for each
+            connection. <a href="detect-a-silent-peer.topic">Set a time limit</a> on the collector too, and multiply the total by the number of connections you
+            expect.</p>
     </chapter>
     <chapter title="If the connection breaks" id="if-the-connection-breaks">
         <p>The parts that arrived are lost, because the receiver belongs to its connection. The station has to start
@@ -47,8 +74,8 @@
             goes out after one part at most.</p>
     </chapter>
     <chapter title="Check the photo and the limit" id="check-the-photo">
-        <p>The first test compares a photo of 100,000 bytes after the transfer. The second sends one byte more than the total and expects a closed
-            connection and no photo:</p>
+        <p>The first test compares a photo of 100,000 bytes after the transfer. It allows ten seconds for each answer and five minutes for
+            the photo. The second sends one byte more than the total and expects a closed connection and no photo:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-test.java"/>
     </chapter>
     <seealso>

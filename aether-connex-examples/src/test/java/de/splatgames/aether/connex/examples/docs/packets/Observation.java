@@ -5,6 +5,7 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 import de.splatgames.aether.connex.codec.CodecCombinators;
 import de.splatgames.aether.connex.codec.CodecCombinators.UnionCase;
+import de.splatgames.aether.connex.examples.docs.packets.Measurement.Kind;
 
 import java.util.Map;
 
@@ -13,16 +14,18 @@ import java.util.Map;
 public record Observation(SensorInfo sensor, Measurement measurement)
         implements Packet<ObservationListener> {
 
+    private static final UnionCase<Temperature> TEMPERATURE =
+            new UnionCase<>(Temperature.class, one(Temperature.CODEC));
+    private static final UnionCase<Wind> WIND =
+            new UnionCase<>(Wind.class, Wind.CODEC);
+    private static final UnionCase<Outage> OUTAGE =
+            new UnionCase<>(Outage.class, one(Outage.CODEC));
+
     private static final Codec<Measurement> MEASUREMENT =
-            CodecCombinators.union(Measurement.Kind.class, Measurement::kind,
-                    Map.of(Measurement.Kind.TEMPERATURE,
-                            new UnionCase<>(Temperature.class, CodecCombinators
-                                    .declaring(Temperature.CODEC, 1)),
-                            Measurement.Kind.WIND,
-                            new UnionCase<>(Wind.class, Wind.CODEC),
-                            Measurement.Kind.OUTAGE,
-                            new UnionCase<>(Outage.class, CodecCombinators
-                                    .declaring(Outage.CODEC, 1))));
+            CodecCombinators.union(Kind.class, Measurement::kind, Map.of(
+                    Kind.TEMPERATURE, TEMPERATURE,
+                    Kind.WIND, WIND,
+                    Kind.OUTAGE, OUTAGE));
 
     public static final Codec<Observation> CODEC =
             Codec.decoding(Observation.class, in -> new Observation(
@@ -34,9 +37,13 @@ public record Observation(SensorInfo sensor, Measurement measurement)
         MEASUREMENT.encode(out, this.measurement);
     }
 
+    private static <T> Codec<T> one(Codec<T> codec) {
+        return CodecCombinators.declaring(codec, 1);
+    }
+    // @end
+
     @Override
     public void handle(ObservationListener listener) {
         listener.onObservation(this);
     }
 }
-// @end

@@ -6,7 +6,7 @@
     <link-summary id="summary">Work out the maximum frame length and the limits of text and lists from your own data, and see what a wrong number does on each end.</link-summary>
     <web-summary rel="summary"/>
     <p>Start with your data: decide how long each text and each list can get, and add up the bytes. The maximum frame length must be at least as
-        large as your largest packet. This is the sum for the login of a weather station:</p>
+        large as your largest packet. This is the sum for the login that a weather station (client) sends to the collector (server):</p>
     <table>
         <tr><td>Part</td><td>Largest value</td><td>Bytes</td></tr>
         <tr><td>packet id</td><td>0</td><td>1</td></tr>
@@ -16,6 +16,9 @@
     </table>
     <p>The length of the token takes two bytes, because it can be larger than 127. A login never needs more than 196 bytes, so a maximum
         of 1024 leaves room for the other packets.</p>
+    <p>A VarInt takes at most three bytes, a VarLong ten, an <code>int</code> four, and a <code>long</code> eight, see
+        <a href="choose-an-encoding-for-numbers.topic">encodings for numbers</a>. Add the length of each text and the count of each list, one to three
+        bytes.</p>
     <chapter title="Two kinds of limits" id="two-kinds">
         <p>The maximum frame length holds for the whole connection. It says how much a peer can make you store before you know what
             the bytes are. It counts the packet id and the fields, and you pass it to <code>Connex.server</code> and
@@ -23,11 +26,13 @@
         <p>The limits in the <tooltip term="codec">codec</tooltip> hold for one field: the bytes of a text or an array, or the number of
             elements. They say what your program is prepared to work with. A station name of 900 bytes fits into the
             frame, but not into your database column.</p>
-        <p>You need both. The maximum frame length alone would let a peer send a frame full of one-byte elements. The field limits alone would come too late,
+        <p>You need both. With the maximum frame length alone, a frame of 1024 bytes could hold a list of a thousand elements where you expect
+            ten. The field limits alone would come too late,
             because fields are read only after the frame is complete.</p>
     </chapter>
     <chapter title="Do the sum for lists" id="lists">
-        <p>Lists grow fast. A station that was offline sends its readings in batches of 150:</p>
+        <p>Lists grow fast. A station that was offline sends its readings in batches of 150. The class
+            <code>Reading</code> stands in <a href="station-example.topic">the station example</a>:</p>
         <code-block lang="java" src="regions/choose-limits-batch.java"/>
         <p>A reading is two numbers of at most three bytes each. The sum is 1 for the packet id, 2 for the count, and 150 times 6
             for the readings: 903 bytes. That fits into 1024. With 200 readings it would be 1203, and a full batch could never be
@@ -39,13 +44,14 @@
             frame.</p>
     </chapter>
     <chapter title="The same numbers on both ends" id="same-on-both-ends">
-        <p>The limits are not negotiated. Each end checks with its own, and both directions use the maximum frame length. Suppose one end
+        <p>The limits are not negotiated. Each end applies its own number to what it sends and to what it receives. Suppose one end
             allows 512 bytes, and the batch has 903:</p>
         <table>
             <tr><td>Who has 512</td><td>What happens</td></tr>
-            <tr><td>the sender</td><td>its own end refuses the packet, nothing is sent</td></tr>
+            <tr><td>the sender</td><td>its own end refuses the packet and nothing is sent</td></tr>
             <tr><td>the receiver</td><td>the connection closes with <a href="diagnostic-codes.topic" anchor="ac2011"><code>AC2011</code></a></td></tr>
         </table>
+        <p>If the sender called <code>send</code> from another thread than the event loop, its connection closes, too.</p>
         <p>Both ends name the two numbers. The first message is the text of an <code>IllegalArgumentException</code>, and <a href="send-packets.topic">Send packets</a> says where you see it:</p>
         <code-block lang="plain text">A frame carries at most 512 bytes on this connection, so a payload
 of 903 bytes is more than one frame can carry.
@@ -58,8 +64,8 @@ accepts 512 at most.</code-block>
     <chapter title="Too large and too small" id="too-large-and-too-small">
         <p>A limit that is too small shows itself, because honest packets are refused. A limit that is too large stays silent until somebody uses it. A
             peer can announce the largest frame, send all but the last byte, and wait. Connex keeps those bytes until the connection ends.</p>
-        <p>Multiply the maximum frame length by the number of connections that you expect. With 1024 bytes and 10,000 connections, that is
-            about 10 megabytes. With the largest possible value it is about 20 gigabytes.</p>
+        <p>Multiply the maximum frame length by the number of connections that you expect. With 1024 bytes and 10,000 connections, that is about 10
+            megabytes of waiting bytes. The buffers and objects of each connection come on top, so measure before you rely on the number.</p>
         <p>So choose the smallest number that fits your largest packet, with some room for a field that comes later. If a single packet
             forces the limit up, <a href="send-data-larger-than-a-frame.topic">send that data in parts</a>. This is also the way for
             anything over 2,097,151 bytes.</p>

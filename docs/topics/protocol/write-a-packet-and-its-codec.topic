@@ -6,10 +6,15 @@
     <link-summary id="summary">Write a packet as a record, with a write method, a codec that reads it back within limits, and a listener, and register it on both ends.</link-summary>
     <web-summary rel="summary"/>
     <p>A packet is a record that writes its own fields and knows which method of a listener receives it. Its
-        <tooltip term="codec">codec</tooltip> reads the same fields back, in the same order. Here, a weather station reports the wind:</p>
+        <tooltip term="codec">codec</tooltip> reads the same fields back, in the same order. Here, a weather station (client) reports the wind to a collector (server):</p>
     <code-block lang="java" src="regions/write-a-packet-and-its-codec-packet.java"/>
-    <p><code>read</code> and <code>write</code> name the fields in the same order, and both halves share one limit for the text.
-        The class has no packet id, because the id belongs to the protocol.</p>
+    <p><code>read</code> and <code>write</code> name the fields in the same order. The constructor and <code>read</code> use the same limit for the text, because
+        <code>write</code> checks nothing. The class has no packet id, because the id belongs to the protocol. The imports stand in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <p><code>Codec.decoding</code> joins the two halves: it writes with the <code>write</code> method of the class and reads with the function that you
+        pass. The codec serves all connections at the same time, so it must not keep anything in fields.</p>
+    <p>The numbers are VarInts, which hold 0 to 2,097,151. <a href="choose-an-encoding-for-numbers.topic">Other numbers need another
+        encoding</a>, for example a negative value or a time.</p>
     <chapter title="Receive it in a listener" id="listener">
         <p>The listener is an interface with one method for each packet. <code>handle</code> calls that method, so your code never asks what
             kind of packet arrived:</p>
@@ -35,15 +40,13 @@
             read a failure.</p>
     </chapter>
     <chapter title="Know what a limit does on each end" id="limits">
-        <p><code>readString(16)</code> compares the announced length with 16 before it reserves memory. A peer that sends a longer name
-            loses its connection with <code>AC2003</code>, and the listener is not called.</p>
-        <p><code>writeString</code> has no maximum. Without the check in the constructor, your own station would send a name that is too long
-            and lose the connection. With the check, the mistake is an exception in the line that made it.</p>
-        <p>A codec serves all connections at the same time, so it must not keep anything in fields.
-            <a href="choose-limits.topic">Choose limits for your data</a> helps with the numbers.</p>
+        <p>A peer that sends a name over 16 bytes loses its connection with <code>AC2003</code>, and the listener is not called. The constructor
+            stops your own station from sending one, see
+            <a href="send-text-bytes-and-enums.topic" anchor="check-before-sending">refuse a longer value before you send it</a>.</p>
+        <p><a href="choose-limits.topic">Choose limits for your data</a> helps with the numbers.</p>
     </chapter>
     <chapter title="Check that it arrives" id="check-that-it-arrives">
-        <p>This test starts both ends on a free port, sends one reading, and waits at most five seconds for it:</p>
+        <p>This test starts both ends on a free port, sends one reading, and waits at most five seconds for it. The speed 125 is 12.5 meters per second:</p>
         <code-block lang="java" src="regions/write-a-packet-and-its-codec-arrives.java"/>
         <p>The queue is needed because the listener runs on another thread than the test. If nothing arrives,
             <a href="find-out-why-a-packet-did-not-arrive.topic">find out why a packet did not arrive</a> lists the causes in order.</p>

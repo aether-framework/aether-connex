@@ -1,26 +1,20 @@
 public final class PhotoSender implements PhotoAnswerListener {
 
+    public static final int CLOSED = -1;
     private final Connection connection;
-    private final byte[] photo;
-    private final CompletableFuture<Void> done;
+    private final BlockingQueue<Integer> answers;
 
-    public PhotoSender(Connection connection, byte[] photo,
-                       CompletableFuture<Void> done) {
+    public PhotoSender(Connection connection,
+                       BlockingQueue<Integer> answers) {
         this.connection = connection;
-        this.photo = photo;
-        this.done = done;
-        connection.onClose(closed -> done.completeExceptionally(
-                new IllegalStateException("closed during the upload")));
+        this.answers = answers;
+        connection.onClose(closed -> answers.offer(CLOSED));
     }
 
     @Override
     public void onPartStored(PartStored answer) {
-        int next = (answer.index() + 1) * PhotoPart.MAX_BYTES;
-        if (next >= this.photo.length) {
-            this.done.complete(null);
-        } else {
-            this.connection.send(
-                    PhotoPart.of(this.photo, answer.index() + 1));
+        if (!this.answers.offer(answer.index())) {
+            this.connection.close();
         }
     }
 }
