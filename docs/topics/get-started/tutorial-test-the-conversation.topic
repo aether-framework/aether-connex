@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="tutorial-test-the-conversation" title="Test the conversation">
+    <link-summary id="summary">Tutorial, part 4: test the login, the readings, and two refusals without two running programs, and find a mistake in a packet.</link-summary>
+    <web-summary rel="summary"/>
+    <p>One JUnit test can play both ends. The station and the collector talk to each other inside it, without a network and
+        without a second window. Another test checks the packet that you annotated.</p>
+    <chapter title="Write a test for the login" id="write-the-test">
+        <p>The first test class uses the listeners from part 3 as they are. Create <path>ConversationTest.java</path> in
+            <path>src/test/java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-4-conversation-test.java"/>
+    </chapter>
+    <chapter title="Run the tests" id="run-the-tests">
+        <p>The testkit has been in your build since the quickstart. With Maven, run <code>mvn test</code>. Gradle also needs to know
+            which test engine to use, so add these lines to the build file and run <code>gradle test</code>:</p>
+        <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:%junit%")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:%junit%")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}]]></code-block>
+        <p>Three tests must pass. A warning about a closed connection in the output is correct, because two of them provoke a
+            refusal.</p>
+    </chapter>
+    <chapter title="How the test connects both ends" id="how-it-connects">
+        <p><code>connect</code> takes the same arguments as <code>Connex.server</code> and <code>Connex.client</code>, but no
+            address. Afterwards, <code>initiatorSide()</code> is the connection of the station, and <code>acceptorSide()</code> is
+            the connection of the collector.</p>
+        <p>The listeners only collect: readings, answers, and the end of the connection. All assertions stand in the test
+            methods, after <code>awaitUntil</code>. An assertion inside a listener would only close the connection, and the test
+            would not fail.</p>
+        <p>In <code>aReadingBeforeTheLoginIsNotStored</code>, the station plays the stranger from part 2. It enters
+            <code>reporting</code> without having logged in, so its own end lets the reading out. The collector is still in
+            <code>login</code> and closes the connection.</p>
+    </chapter>
+    <chapter title="Test the report with many values" id="test-the-report">
+        <p>You wrote <code>write</code> by hand, and the processor wrote the matching code that reads. A second test checks that both
+            agree. Create <path>ReportCodecTest.java</path> in the same folder:</p>
+        <code-block lang="java" src="regions/tutorial-4-report-codec-test.java"/>
+        <p>You only say how to make a random report. <code>checkAll</code> makes 1000 of them, writes each into a buffer, reads it back,
+            and compares. The values must be possible ones: no negative <code>firstNumber</code>, and at most 100
+            temperatures.</p>
+        <p>Run the tests again. Four must pass.</p>
+    </chapter>
+    <chapter title="See a test fail" id="see-a-test-fail">
+        <p>A test that has never failed proves little. In <code>write</code> of <code>Report</code>, swap the first two lines, so that
+            the size of the list comes before <code>firstNumber</code>. The project still compiles. Run the tests:</p>
+        <code-block lang="plain text">Codec property ROUND_TRIP falsified on trial 1 of 1000.</code-block>
+        <p>The lines after it show the report that was written and the reason why it did not come back.</p>
+        <p><code>ConversationTest</code> still passes. It sends a report that starts at number 2 and has two temperatures, so the
+            swap changes nothing. Values that you pick by hand can hide a mistake like this one. Undo the change.</p>
+    </chapter>
+    <seealso>
+        <category ref="next">
+            <a href="tutorial-store-readings.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="test-a-conversation-without-a-socket.topic"/>
+            <a href="test-that-a-packet-is-refused.topic"/>
+            <a href="test-a-codec-with-generated-values.topic"/>
+        </category>
+    </seealso>
+</topic>

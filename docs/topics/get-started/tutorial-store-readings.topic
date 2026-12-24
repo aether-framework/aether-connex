@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="tutorial-store-readings" title="Store readings without blocking">
+    <link-summary id="summary">Tutorial, part 5: write readings to a file on a separate thread, so that one slow store does not hold up the other stations.</link-summary>
+    <web-summary rel="summary"/>
+    <p>In the last part, the collector writes every reading to a file. Writing can be slow, so you move that work to
+        threads where it does not hold up other stations.</p>
+    <p>After one run of the station, the file <path>readings.csv</path> contains the five readings in order:</p>
+    <code-block lang="plain text" src="samples/tutorial/part5/readings.csv"/>
+    <chapter title="Write the readings to a file" id="write-to-a-file">
+        <p>In part 2, you gave the collector a <code>ReadingStore</code>. A second kind of store is therefore one new class. Create
+            <path>ReadingFile.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-5-reading-file.java"/>
+        <p>If the disk is full, the method throws an exception. The library then closes the connection, and the station gets no
+            <code>ReadingStored</code>. So the station knows that it has to send this reading again.</p>
+        <p>Pass the new store to the collector. Replace the content of <path>CollectorServer.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-5-collector-server.java"/>
+    </chapter>
+    <chapter title="Know which thread waits for the disk" id="which-thread-waits">
+        <p>The program works already, but it has a weakness. The library calls your listener on an event loop, a thread that
+            carries many connections. While <code>onReading</code> waits for the disk, every other station on that thread waits
+            too.</p>
+        <p>With one station you never notice. With a slow database and hundreds of stations, the collector seems to hang.</p>
+    </chapter>
+    <chapter title="Move the phase to other threads" id="move-the-phase">
+        <p>You decide for each phase where its listeners run. The login is quick and stays on the event loop. The readings move
+            away from it. Replace the content of <path>StationProtocol.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-5-station-protocol.java"/>
+        <p>Only the declaration of <code>REPORTING</code> has changed. <code>ORDERED_OFFLOAD</code> means that the listener runs on
+            a thread for slow work, and that the packets of one connection keep their order.</p>
+        <p>Two stations can be served at the same time, on two threads. Both call the same <code>ReadingFile</code>, which is why
+            its method is <code>synchronized</code>. <code>Collector</code> needs no such protection, because no two connections
+            share one.</p>
+        <p>The table belongs to both programs, so the station's listener runs on such a thread, too. For the station, this makes no
+            difference.</p>
+    </chapter>
+    <chapter title="Run it" id="run-it">
+        <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The station reports that all five readings are
+            stored. The collector prints nothing about them. Open <path>readings.csv</path> in the folder where the collector runs, usually the
+            project folder.</p>
+        <p>To see the thread, print <code>Thread.currentThread().getName()</code> in <code>store</code>. The name starts with
+            <code>connex-offload-</code>.</p>
+        <p>Press Enter to stop the collector. Readings that it has already received are still written, but their answers no
+            longer reach the station. A station that sends them again creates a second line with the same number, and the number
+            is how you recognize it.</p>
+    </chapter>
+    <chapter title="Let the test wait" id="let-the-test-wait">
+        <p>Run the tests from part 4. <code>aKnownStationReports</code> fails, and the message starts with:</p>
+        <code-block lang="plain text">The condition is false and nothing at this tier will make it true</code-block>
+        <p>The test had no threads to wait for, and since this part it has one.</p>
+        <p>The testkit has a second base class whose <code>awaitUntil</code> waits up to ten seconds. In
+            <path>ConversationTest.java</path>, change the class after <code>extends</code> and its import from
+            <code>EmbeddedProtocolTest</code> to <code>LocalProtocolTest</code>:</p>
+        <code-block lang="java" src="regions/tutorial-5-conversation-test.java" collapsible="true"
+                    collapsed-title="ConversationTest.java with LocalProtocolTest"/>
+        <p>Run the tests again. All four pass.</p>
+    </chapter>
+    <chapter title="Compare your files" id="compare-your-files">
+        <p>The program is complete. If something does not work, compare each file with the part that changed it last:</p>
+        <table>
+            <tr><td>Files</td><td>Last changed in</td></tr>
+            <tr><td><code>Reading</code>, <code>ReadingStored</code>, <code>ReadingAnswerListener</code></td>
+                <td><a href="tutorial-connect-a-station.topic">Part 1</a></td></tr>
+            <tr><td><code>Login</code>, <code>LoginListener</code>, <code>LoginAccepted</code>, <code>LoginAnswerListener</code>,
+                <code>ReadingStore</code>, <code>Station</code>, <code>Stranger</code></td>
+                <td><a href="tutorial-log-in-first.topic">Part 2</a></td></tr>
+            <tr><td><code>Report</code>, <code>ReadingListener</code>, <code>Collector</code>, <code>StationClient</code></td>
+                <td><a href="tutorial-send-readings.topic">Part 3</a></td></tr>
+            <tr><td><code>ReportCodecTest</code></td>
+                <td><a href="tutorial-test-the-conversation.topic">Part 4</a></td></tr>
+            <tr><td><code>StationProtocol</code>, <code>CollectorServer</code>, <code>ReadingFile</code>,
+                <code>ConversationTest</code></td><td>Part 5</td></tr>
+        </table>
+        <p>Before strangers can reach this collector, it still needs encryption and a limit on silent connections.
+            <a href="put-a-server-on-the-internet.topic">Put a server on the internet</a> has the list.</p>
+    </chapter>
+    <seealso>
+        <category ref="next">
+            <a href="choose-your-path.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="run-slow-work-off-the-event-loop.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="which-thread-runs-your-code.topic"/>
+        </category>
+    </seealso>
+</topic>
