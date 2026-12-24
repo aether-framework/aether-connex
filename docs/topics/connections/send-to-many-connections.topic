@@ -44,7 +44,7 @@
         <p>One packet object serves all connections. Each connection encodes it on its own thread, so the packet must not change after you
             send it. A record with numbers and texts is safe.</p>
         <p>With <a href="let-both-ends-agree-on-a-version.topic">several versions</a>, send the same object to all: each connection uses the codec of
-            its own phase. Register the packet in every phase after the login, because a phase without it closes the connection.</p>
+            its own phase. Register the packet in the reporting phase of every version, because sending it in a phase without it closes the connection.</p>
     </chapter>
     <chapter title="Check that it arrived" id="check">
         <p>Let two stations log in, connect a third client that sends nothing, and call

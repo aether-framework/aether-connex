@@ -109,7 +109,7 @@
             the table of this end with <code>EVENT_LOOP</code> and keep <code>enterPhase</code>. This is right for a client that waits for the
             answer to its login. If the listener has to wait, call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
         <p>The move then happens a moment later. So call <code>requestPhase</code> first and send your answer after it, as a packet of the
-            new phase. The peer enters that phase right after its last packet of the old one, and waits for the answer before it sends more.</p>
+            new phase. Register it in both phases with the same id. The peer calls <code>enterPhase</code> when it arrives, and sends nothing before.</p>
         <p>The connection is still open and in the old phase, so the next packet of the peer often ends in <code>AC4010</code>. Each
             end chooses the setting for its own table, so <a href="run-slow-work-off-the-event-loop.topic">offload only the end with the slow work</a>.</p>
     </chapter>

@@ -58,7 +58,7 @@
     <chapter title="Send more right after the answer" id="send-after-the-answer">
         <p>The collector can send packets of <code>reporting</code> directly after <code>LoginAccepted</code>, because the station
             keeps its <code>login</code> on the event loop. There, <code>enterPhase</code> takes effect before the next packet is read.</p>
-        <p>If its <code>login</code> were offloaded, the station would move too late. The next packet would close the connection with
+        <p>If its <code>login</code> were offloaded, the station could move too late. The next packet would then close the connection with
             <a href="runtime-problems-and-fixes.topic" anchor="ac4010"><code>AC4010</code></a>. So never offload the phase in which an end waits for the
             answer. If the station has slow work, offload only its <code>reporting</code>.</p>
         <p>The mode does not travel. The two tables fit together if phases, ids, and codecs are equal. Other threads can send to the station
