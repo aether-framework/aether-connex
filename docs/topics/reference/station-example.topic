@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="station-example" title="The station example">
+    <link-summary id="summary">The complete weather station and its collector: the protocol, one packet of each kind, both programs, what they print, and the tests.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A weather station logs in to a collector, sends its readings, and gets a confirmation for each. Most samples of this
+        documentation belong to this small system, and here is all of it.</p>
+    <p>The conversation has two phases:</p>
+    <table>
+        <tr><td>Phase</td><td>The station sends</td><td>The collector answers</td></tr>
+        <tr><td><code>login</code></td><td><code>Login</code>, id 0</td><td><code>LoginAccepted</code>, id 0</td></tr>
+        <tr><td><code>reporting</code></td><td><code>Reading</code>, id 1</td><td><code>ReadingStored</code>, id 1</td></tr>
+    </table>
+    <chapter title="Files" id="files">
+        <p>Both programs share the protocol, the packets, and the listener interfaces. The first column names the Java files:</p>
+        <table>
+            <tr><td>File</td><td>Used by</td><td>Contains</td></tr>
+            <tr><td><code>StationProtocol</code></td><td>both</td><td>phases, packet ids, and the frame length</td></tr>
+            <tr><td><code>Login</code>, <code>LoginAccepted</code></td><td>both</td><td>the packets of the first phase</td></tr>
+            <tr><td><code>Reading</code>, <code>ReadingStored</code></td><td>both</td><td>the packets of the second phase</td></tr>
+            <tr><td><code>LoginListener</code>, <code>ReadingListener</code></td><td>collector</td><td>one method for each packet of the station</td></tr>
+            <tr><td><code>LoginAnswerListener</code>, <code>ReadingAnswerListener</code></td><td>station</td><td>one method for each answer</td></tr>
+            <tr><td><code>Collector</code>, <code>CollectorProgram</code></td><td>collector</td><td>the listener and the server</td></tr>
+            <tr><td><code>Station</code>, <code>StationProgram</code></td><td>station</td><td>the listener and the client</td></tr>
+        </table>
+        <p>In a real project, the shared files are a module of their own, which both programs depend on. The samples leave out the imports.
+            <a href="packages-for-imports.topic">Packages for imports</a> lists them.</p>
+    </chapter>
+    <chapter title="The protocol" id="protocol">
+        <p>The phases and the frame length are constants, because the listeners and both programs need them:</p>
+        <code-block lang="java" src="regions/station-phases.java"/>
+        <p>The table names every packet with its phase, direction, and id:</p>
+        <code-block lang="java" src="regions/station-protocol.java"/>
+        <p>Both ends build the same table. A frame length of 1024 bytes is enough. The longest packet is a <code>Login</code>, with 64 bytes
+            for the name and 128 for the token.</p>
+    </chapter>
+    <chapter title="The packets" id="packets">
+        <p>Each packet is a record with its codec, its <code>write</code> method, and the call of its listener. This is the first one:</p>
+        <code-block lang="java" src="regions/station-login.java"/>
+        <p>A reading has a number, counted by the station, and the temperature in tenths of a degree Celsius. The value -125 means -12.5
+            degrees. Because it can be negative, it is written as a zigzag number:</p>
+        <code-block lang="java" src="regions/station-reading.java"/>
+        <p>The two answers have the same shape with one number each:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="LoginAccepted.java" src="regions/station-login-accepted.java"/>
+        <p>The confirmation repeats the number of the reading, so the station knows which one is safe:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="ReadingStored.java" src="regions/station-reading-stored.java"/>
+        <p>Every packet has a listener interface with one method. The other three look like this one, with <code>onLoginAccepted</code>,
+            <code>onReading</code>, and <code>onReadingStored</code>:</p>
+        <code-block lang="java" src="regions/station-login-listener.java"/>
+    </chapter>
+    <chapter title="The collector" id="collector">
+        <p>A <code>Collector</code> is the listener of one connection. It closes the connection of an unknown station and answers a known one. Then it
+            enters the second phase:</p>
+        <code-block lang="java" src="regions/station-collector.java"/>
+        <p>The program opens port 4100, knows the station <code>north-pier</code> with the token <code>secret</code>, and prints each reading. The
+            listener factory runs once for each phase. It can return a new <code>Collector</code> each time, because that object keeps no data
+            between the phases:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="CollectorProgram.java" src="regions/station-example-collector-program.java"/>
+        <p>A real collector looks up the token in a store of its own. It also needs <a href="encrypt-a-server-with-tls.topic">TLS</a>, because here
+            anybody on the network path can read the token.</p>
+    </chapter>
+    <chapter title="The station" id="station">
+        <p>The station enters the second phase when the answer to its login arrives. Then it completes <code>ready</code>, so the program knows
+            that it can send readings:</p>
+        <code-block lang="java" src="regions/station-station.java"/>
+        <p>The program waits at most five seconds for each answer and closes the connection in every case. If the token is wrong, it stops with
+            a <code>TimeoutException</code>:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="StationProgram.java" src="regions/station-example-station-program.java"/>
+        <p>The waits are in the program and not in the listener. A listener that waits for an answer blocks the thread that has to read it.</p>
+    </chapter>
+    <chapter title="Run both programs" id="run">
+        <p>Start <code>CollectorProgram</code> first and then <code>StationProgram</code>. Each prints one line:</p>
+        <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
+            <code-block lang="plain text" src="samples/reference/collector-prints.txt"/>
+            <code-block lang="plain text" src="samples/reference/station-prints.txt"/>
+        </compare>
+        <p>The station ends by itself. The collector runs until you stop it. The bytes of this conversation are listed in the
+            <a href="wire-format.topic" anchor="frame-vectors">wire format</a>.</p>
+    </chapter>
+    <chapter title="What the tests check" id="tests">
+        <p>The example has a test for each promise it makes:</p>
+        <list>
+            <li><p>A known station logs in, and its reading arrives at the collector with the same values.</p></li>
+            <li><p>The station gets the confirmation with the number of its reading.</p></li>
+            <li><p>A station with a wrong token is disconnected, and its login never succeeds.</p></li>
+        </list>
+        <p>Each test opens a server on port 0 of the local machine, which gives it a free port. <a href="test-over-a-real-connection.topic">Test over a
+            real connection</a> shows how to write such a test for your protocol.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="write-a-packet-and-its-codec.topic"/>
+            <a href="move-to-the-next-phase.topic"/>
+        </category>
+    </seealso>
+</topic>

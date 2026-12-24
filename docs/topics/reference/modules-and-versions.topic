@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="modules-and-versions" title="Modules and supported versions">
+    <link-summary id="summary">Which artifact does what, what each one brings along, and the versions of Java, Netty, and Zstandard that the library works with.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Most applications need one module, <code>%core%</code>, and <code>%testkit%</code> for their tests. All modules have the group
+        <code>%group%</code> and the version %version%.</p>
+    <chapter title="Modules" id="modules">
+        <p>Add a module when you do what the second column says:</p>
+        <table>
+            <tr><td>Module</td><td>For</td><td>Package</td></tr>
+            <tr><td><code>%core%</code></td><td>Servers, clients, and connections in your own Netty bootstrap</td><td><code>connex</code>, <code>connex.transport</code></td></tr>
+            <tr><td><code>%testkit%</code></td><td>Tests of a protocol and its codecs</td><td><code>connex.testkit</code></td></tr>
+            <tr><td><code>%apt%</code></td><td>Codecs from annotations or a schema file, at build time</td><td><code>connex.apt</code></td></tr>
+            <tr><td><code>%crypto%</code></td><td>Encryption with TLS</td><td><code>connex.crypto</code></td></tr>
+            <tr><td><code>%compression%</code></td><td>Compression with Zstandard</td><td><code>connex.compression</code></td></tr>
+            <tr><td><code>%transport%</code></td><td>The transports epoll, io_uring, and kqueue</td><td><code>connex.transport.platform</code></td></tr>
+            <tr><td><code>%migration%</code></td><td>Packets of an older protocol version</td><td><code>connex.migration</code></td></tr>
+            <tr><td><code>%migration-datafixers%</code></td><td>The same with the rules of Aether Datafixers</td><td><code>connex.migration.datafixers</code></td></tr>
+            <tr><td><code>%bom%</code></td><td>One version for all modules</td><td>none</td></tr>
+        </table>
+        <p>Every package starts with <code>de.splatgames.aether.</code>. Two more modules come with <code>%core%</code>: <code>%api-module%</code>
+            has the types that you program against, and <code>%codec%</code> has the built-in codecs. A module that only defines packets and a
+            protocol can depend on <code>%api-module%</code> alone.</p>
+        <p>The modules are released together. Do not mix versions. <a href="install.topic">Add Connex to a project</a> has the blocks for
+            Maven and Gradle.</p>
+    </chapter>
+    <chapter title="What a module brings along" id="dependencies">
+        <p>These dependencies arrive with a module, so your build does not name them:</p>
+        <table>
+            <tr><td>Module</td><td>Own modules</td><td>Other libraries</td></tr>
+            <tr><td><code>%api-module%</code></td><td>none</td><td>Netty buffer</td></tr>
+            <tr><td><code>%codec%</code></td><td>API</td><td>Netty buffer</td></tr>
+            <tr><td><code>%core%</code></td><td>API, codec</td><td>Netty transport, codec, and handler; SLF4J API</td></tr>
+            <tr><td><code>%testkit%</code></td><td>API, core</td><td>JUnit Jupiter API, Netty</td></tr>
+            <tr><td><code>%crypto%</code></td><td>API, core</td><td>Netty transport and handler</td></tr>
+            <tr><td><code>%compression%</code></td><td>API</td><td>zstd-jni</td></tr>
+            <tr><td><code>%transport%</code></td><td>core</td><td>Netty classes for each transport, without the native files</td></tr>
+            <tr><td><code>%migration%</code></td><td>API</td><td>none</td></tr>
+            <tr><td><code>%migration-datafixers%</code></td><td>migration</td><td>Aether Datafixers core</td></tr>
+            <tr><td><code>%apt%</code></td><td>none, name the API as well</td><td>none</td></tr>
+        </table>
+        <p>Three things stay with you. Add an SLF4J provider to see log messages. Put both <code>%apt%</code> and <code>%api-module%</code> on the
+            <a href="set-up-the-annotation-processor.topic">processor path</a>. A native transport also needs the <a href="use-a-native-transport.topic">file for your
+            platform</a> from Netty.</p>
+    </chapter>
+    <chapter title="Supported versions" id="versions">
+        <p>The library is built and tested with these versions:</p>
+        <table>
+            <tr><td>Software</td><td>Version</td></tr>
+            <tr><td>Java</td><td>%java% or later</td></tr>
+            <tr><td>Netty</td><td>%netty%, at least 4.2.17.Final</td></tr>
+            <tr><td>zstd-jni, for compression</td><td>%zstd%</td></tr>
+            <tr><td>Aether Datafixers, for its bridge</td><td>%datafixers%</td></tr>
+            <tr><td>Maven, to build the library itself</td><td>%maven% or later</td></tr>
+        </table>
+        <p>Before 4.2.17.Final, Netty with OpenSSL could skip the check of the host name in TLS. The library logs a warning at the start if your build
+            ends up with such a version. The BOM does not set the version of Netty. If another dependency pulls in a different
+            one, import <code>netty-bom</code>.</p>
+        <p>The library has no <code>module-info.java</code>. Do not use packages with <code>internal</code> in their name, because they change without
+            notice.</p>
+    </chapter>
+    <chapter title="Signatures and support" id="signatures">
+        <p>Every file on Maven Central has a signature beside it that ends in <code>.asc</code>. Import the file <path>KEYS</path> from the root of
+            the repository into GnuPG, then check a download:</p>
+        <code-block lang="shell" ignore-vars="false">gpg --verify %core%-%version%.jar.asc %core%-%version%.jar</code-block>
+        <p>The fingerprint of the key is <code>C6BE 25BF 2A46 39A6 7A49 1EBD 37B5 9B93 DC75 6EE8</code>.</p>
+        <p>Security fixes are made for the latest minor version only, so update before you report a problem. Report a weakness
+            privately, as the file <path>SECURITY.md</path> in the repository describes, and never in a public issue.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="packages-for-imports.topic"/>
+            <a href="limits-and-defaults.topic"/>
+        </category>
+    </seealso>
+</topic>

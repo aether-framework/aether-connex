@@ -3,18 +3,110 @@
 <instance-profile id="connex" name="Aether Connex" start-page="home.topic">
     <toc-element topic="home.topic" toc-title="Get started">
         <toc-element topic="exchange-your-first-packet.topic"/>
+        <toc-element toc-title="Tutorial">
+            <toc-element topic="tutorial-connect-a-station.topic"/>
+            <toc-element topic="tutorial-log-in-first.topic"/>
+            <toc-element topic="tutorial-send-readings.topic"/>
+            <toc-element topic="tutorial-test-the-conversation.topic"/>
+            <toc-element topic="tutorial-store-readings.topic"/>
+        </toc-element>
     </toc-element>
-    <toc-element toc-title="Define a protocol">
+    <toc-element topic="protocol.topic">
         <toc-element toc-title="Phases">
+            <toc-element topic="phases-and-directions.topic"/>
+            <toc-element topic="split-a-protocol-into-phases.topic"/>
+            <toc-element topic="build-the-protocol-table.topic"/>
             <toc-element topic="move-to-the-next-phase.topic"/>
             <toc-element topic="packets-that-do-not-belong.topic"/>
+            <toc-element topic="let-only-known-peers-in.topic"/>
         </toc-element>
+        <toc-element toc-title="Packets and codecs">
+            <toc-element topic="what-goes-over-the-wire.topic"/>
+            <toc-element topic="write-a-packet-and-its-codec.topic"/>
+            <toc-element topic="choose-how-to-declare-packets.topic"/>
+            <toc-element topic="choose-an-encoding-for-numbers.topic"/>
+            <toc-element topic="send-text-bytes-and-enums.topic"/>
+            <toc-element topic="send-lists-maps-and-optional-values.topic"/>
+            <toc-element topic="send-nested-and-alternative-values.topic"/>
+            <toc-element topic="choose-limits.topic"/>
+            <toc-element topic="send-data-larger-than-a-frame.topic"/>
+        </toc-element>
+        <toc-element toc-title="Generated codecs">
+            <toc-element topic="how-generated-codecs-work.topic"/>
+            <toc-element topic="set-up-the-annotation-processor.topic"/>
+            <toc-element topic="generate-a-codec-from-a-record.topic"/>
+            <toc-element topic="generate-lists-with-limits.topic"/>
+            <toc-element topic="handle-only-some-packets.topic"/>
+        </toc-element>
+    </toc-element>
+    <toc-element topic="connections.topic">
+        <toc-element toc-title="Servers and clients">
+            <toc-element topic="start-and-stop-a-server.topic"/>
+            <toc-element topic="connect-a-client.topic"/>
+            <toc-element topic="write-listeners-with-state.topic"/>
+        </toc-element>
+        <toc-element toc-title="Sending and closing">
+            <toc-element topic="send-packets.topic"/>
+            <toc-element topic="wait-for-an-answer.topic"/>
+            <toc-element topic="send-to-many-connections.topic"/>
+            <toc-element topic="close-and-notice-a-close.topic"/>
+            <toc-element topic="detect-a-silent-peer.topic"/>
+            <toc-element topic="reconnect-after-a-lost-connection.topic"/>
+        </toc-element>
+        <toc-element toc-title="Threads">
+            <toc-element topic="which-thread-runs-your-code.topic"/>
+            <toc-element topic="run-slow-work-off-the-event-loop.topic"/>
+            <toc-element topic="when-packets-arrive-too-fast.topic"/>
+        </toc-element>
+        <toc-element topic="connection-problems.topic"/>
+    </toc-element>
+    <toc-element toc-title="Secure and change a protocol">
+        <toc-element toc-title="Encryption and compression">
+            <toc-element topic="how-encryption-fits-in.topic"/>
+            <toc-element topic="encrypt-a-server-with-tls.topic"/>
+            <toc-element topic="connect-a-client-with-tls.topic"/>
+        </toc-element>
+        <toc-element toc-title="Versions">
+            <toc-element topic="change-a-protocol-safely.topic"/>
+            <toc-element topic="let-both-ends-agree-on-a-version.topic"/>
+            <toc-element topic="accept-packets-of-an-older-version.topic"/>
+            <toc-element topic="migrate-packets-with-datafixers.topic"/>
+            <toc-element topic="roll-out-a-new-protocol-version.topic"/>
+        </toc-element>
+    </toc-element>
+    <toc-element topic="test.topic">
+        <toc-element toc-title="Test">
+            <toc-element topic="what-to-test-in-a-protocol.topic"/>
+            <toc-element topic="test-a-conversation-without-a-socket.topic"/>
+            <toc-element topic="test-over-a-real-connection.topic"/>
+            <toc-element topic="test-that-a-packet-is-refused.topic"/>
+            <toc-element topic="test-a-codec-with-generated-values.topic"/>
+            <toc-element topic="find-a-buffer-leak.topic"/>
+        </toc-element>
+        <toc-element toc-title="Diagnose">
+            <toc-element topic="find-out-why-a-packet-did-not-arrive.topic"/>
+            <toc-element topic="print-a-protocol-and-a-connection.topic"/>
+            <toc-element topic="log-refusals-and-blocked-threads.topic"/>
+            <toc-element topic="handle-errors-in-listeners.topic"/>
+            <toc-element topic="measure-a-server.topic"/>
+        </toc-element>
+        <toc-element topic="runtime-problems-and-fixes.topic"/>
     </toc-element>
     <toc-element topic="reference.topic">
         <toc-element toc-title="Library">
             <toc-element topic="diagnostic-codes.topic"/>
+            <toc-element topic="buffer-reads-and-writes.topic"/>
+            <toc-element topic="built-in-codecs.topic"/>
+            <toc-element topic="annotations.topic"/>
+            <toc-element topic="schema-file-format.topic"/>
+            <toc-element topic="limits-and-defaults.topic"/>
+            <toc-element topic="wire-format.topic"/>
+            <toc-element topic="system-properties-and-loggers.topic"/>
         </toc-element>
         <toc-element toc-title="Project">
+            <toc-element topic="modules-and-versions.topic"/>
+            <toc-element topic="packages-for-imports.topic"/>
+            <toc-element topic="station-example.topic"/>
             <toc-element topic="glossary.topic"/>
         </toc-element>
     </toc-element>
