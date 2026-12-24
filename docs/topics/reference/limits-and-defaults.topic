@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="limits-and-defaults" title="Limits and defaults">
+    <link-summary id="summary">All numbers of the library in one place: frame length, packet ids, pending packets, nesting, threads, and waiting times.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Every limit for data from a peer is stated by you, because the library has no default for it. The other numbers are fixed. Where
+        you can use a constant for one, the table names it.</p>
+    <chapter title="Limits that you state" id="your-limits">
+        <p>Each of these arguments is required. The last column names the code that a peer causes when it exceeds your value:</p>
+        <table>
+            <tr><td>Limit</td><td>Where</td><td>Range</td><td>Code</td></tr>
+            <tr><td>Bytes in a frame</td><td><code>maxFrameLength</code></td><td>1 to 2,097,151</td><td><a href="diagnostic-codes.topic" anchor="ac2011">AC2011</a></td></tr>
+            <tr><td>Bytes in a string</td><td><code>readString</code>, <code>string</code>, <code>maxBytes</code></td><td>1 to 2,097,151</td><td><a href="diagnostic-codes.topic" anchor="ac2003">AC2003</a></td></tr>
+            <tr><td>Bytes in an array</td><td><code>readByteArray</code>, <code>byteArray</code>, <code>maxLength</code></td><td>1 to 2,097,151</td><td><a href="diagnostic-codes.topic" anchor="ac2003">AC2003</a></td></tr>
+            <tr><td>Elements in a list or map</td><td><code>list</code>, <code>map</code>, <code>maxElements</code></td><td>1 to 65,536 in a combinator, 1 to 2,097,151 in an annotation</td><td><a href="diagnostic-codes.topic" anchor="ac2007">AC2007</a></td></tr>
+            <tr><td>Bytes in a compressed packet, before compression</td><td><code>CompressionStage</code></td><td>the threshold to 2,088,988</td><td><a href="diagnostic-codes.topic" anchor="ac3000">AC3000</a></td></tr>
+        </table>
+        <p>A frame has to hold the packet id and all fields, so the frame length limits the strings and lists as well.
+            <a href="choose-limits.topic">Choose limits for your data</a> shows how to work out both.</p>
+        <p>If a packet of your own exceeds your frame length, <code>send</code> throws an <code>IllegalArgumentException</code> on the event
+            loop. From another thread, the failure is logged and closes your connection.</p>
+    </chapter>
+    <chapter title="Limits of a protocol" id="protocol-limits">
+        <p>These are checked when the protocol or a codec is built, before any connection exists:</p>
+        <table>
+            <tr><td>What</td><td>Value</td><td>Code</td></tr>
+            <tr><td>Highest packet id</td><td>2,097,150</td><td><a href="diagnostic-codes.topic" anchor="ac1010">AC1010</a></td></tr>
+            <tr><td>Reserved packet id, <code>RESERVED_PACKET_ID</code></td><td>2,097,151</td><td><a href="diagnostic-codes.topic" anchor="ac1020">AC1020</a></td></tr>
+            <tr><td>Highest id plus 1, added up over all phases and directions</td><td>2,097,151</td><td><a href="diagnostic-codes.topic" anchor="ac1011">AC1011</a></td></tr>
+            <tr><td>Elements of a composed codec, <code>MAX_COMPOSED_ELEMENTS</code></td><td>65,536</td><td><a href="diagnostic-codes.topic" anchor="ac2009">AC2009</a></td></tr>
+            <tr><td>Levels of a composed codec, <code>MAX_DECODE_DEPTH</code></td><td>64</td><td><a href="diagnostic-codes.topic" anchor="ac2013">AC2013</a></td></tr>
+            <tr><td>Phases, transitions, and packets</td><td>no limit of their own</td><td>none</td></tr>
+        </table>
+        <p>Number your packets from 0 or 1 in each phase, and no protocol comes near the limits of the ids.</p>
+    </chapter>
+    <chapter title="Limits of a connection" id="connection-limits">
+        <p>You cannot change these values. Exceeding one closes the connection:</p>
+        <table>
+            <tr><td>What</td><td>Value</td><td>Code</td></tr>
+            <tr><td>Packets that wait for a listener in an offloaded phase</td><td>8,192</td><td><a href="diagnostic-codes.topic" anchor="ac4013">AC4013</a></td></tr>
+            <tr><td>Levels of nested data while a packet is read</td><td>64</td><td><a href="diagnostic-codes.topic" anchor="ac2012">AC2012</a></td></tr>
+            <tr><td>Levels of the tree of a migrated packet, <code>MAX_TREE_DEPTH</code></td><td>64</td><td><a href="diagnostic-codes.topic" anchor="ac6000">AC6000</a></td></tr>
+            <tr><td>Largest value for the limit of compression, <code>LARGEST_UNCOMPRESSED_LENGTH</code></td><td>2,088,988</td><td>an <code>IllegalArgumentException</code></td></tr>
+        </table>
+        <p>The waiting packets are counted and not measured. A small frame length keeps their memory small, as
+            <a href="when-packets-arrive-too-fast.topic">when packets arrive faster than you handle them</a> explains.</p>
+    </chapter>
+    <chapter title="Threads and waiting times" id="threads-and-times">
+        <p>These are the values of <code>Connex.server</code> and <code>Connex.client</code>. With your own Netty bootstrap, you choose the event
+            loop threads:</p>
+        <table>
+            <tr><td>What</td><td>Value</td></tr>
+            <tr><td>Event loop threads of a server</td><td>twice the processors, the default of Netty</td></tr>
+            <tr><td>Event loop threads of a client</td><td>1 for each connection</td></tr>
+            <tr><td>Threads of a server for offloaded phases</td><td>twice the processors</td></tr>
+            <tr><td>Wait for the connection of a client</td><td>30 seconds, the default of Netty</td></tr>
+            <tr><td>Wait of <code>close()</code> for packets already sent</td><td>up to 2 seconds</td></tr>
+            <tr><td>Compression</td><td>Zstandard, level 3</td></tr>
+        </table>
+        <p>Nothing else has a time limit. The library does not close a silent connection, does not limit the number of connections, and
+            does not reconnect. <a href="detect-a-silent-peer.topic">Detect a silent peer</a> shows how a protocol does the first of these.</p>
+    </chapter>
+    <chapter title="Defaults of a phase" id="phase-defaults">
+        <p>A phase that you declare by its name only has these attributes:</p>
+        <table>
+            <tr><td>Attribute</td><td>Default</td></tr>
+            <tr><td>Unexpected packet</td><td>the connection closes with <code>AC4010</code></td></tr>
+            <tr><td>Dispatch</td><td>on the event loop, <code>EVENT_LOOP</code></td></tr>
+            <tr><td>Encryption</td><td><code>PLAINTEXT</code>, encryption is not required</td></tr>
+        </table>
+        <p>Pass <code>PhaseAttributes</code> to <code>declarePhase</code> to change one of them.</p>
+    </chapter>
+    <chapter title="Diagnosis and tests" id="diagnosis-and-tests">
+        <p>The output of the diagnostic loggers is limited, so a hostile peer cannot fill a disk with it:</p>
+        <table>
+            <tr><td>What</td><td>Value</td></tr>
+            <tr><td>Logged refusals of one connection</td><td>8</td></tr>
+            <tr><td>Logged refusals of the process</td><td>100 in a second</td></tr>
+            <tr><td>An event loop counts as blocked after</td><td>1 second</td></tr>
+            <tr><td>Wait of a protocol test for a packet</td><td>10 seconds</td></tr>
+            <tr><td>Values in a codec test, <code>DEFAULT_TRIALS</code></td><td>1,000</td></tr>
+            <tr><td>Largest number of values, <code>MAX_TRIALS</code></td><td>1,000,000</td></tr>
+        </table>
+        <p>A test class changes its wait by overriding <code>awaitBoundSeconds()</code>.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="diagnostic-codes.topic"/>
+            <a href="system-properties-and-loggers.topic"/>
+        </category>
+    </seealso>
+</topic>

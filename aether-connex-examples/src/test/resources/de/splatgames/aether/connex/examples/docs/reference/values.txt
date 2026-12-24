@@ -1,0 +1,27 @@
+boolean true                   01
+byte -1                        ff
+short -2                       ff fe
+int 258                        00 00 01 02
+long -2                        ff ff ff ff ff ff ff fe
+float 1.0                      3f 80 00 00
+double -2.5                    c0 04 00 00 00 00 00 00
+VarInt 0                       00
+VarInt 127                     7f
+VarInt 128                     80 01
+VarInt 300                     ac 02
+VarInt 2097151                 ff ff 7f
+zigzag VarInt -1               01
+zigzag VarInt 1                02
+zigzag VarInt -125             f9 01
+zigzag VarInt -1048576         ff ff 7f
+VarLong 4294967296             80 80 80 80 10
+VarLong -1                     ff ff ff ff ff ff ff ff ff 01
+zigzag VarLong -1              01
+string "h\u00e9"               03 68 c3 a9
+string ""                      00
+byte array 0a 0b               02 0a 0b
+enum, third constant           02
+list of strings "a", "bc"      02 01 61 02 62 63
+map "a" to VarInt 5            01 01 61 05
+optional VarInt 300            01 ac 02
+optional without a value       00

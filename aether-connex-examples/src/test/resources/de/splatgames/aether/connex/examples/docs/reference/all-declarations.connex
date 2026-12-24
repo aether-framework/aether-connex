@@ -1,0 +1,15 @@
+connex schema 1
+# Every form of a declaration.
+package com.example.weather
+
+packet StationStatus reporting TO_ACCEPTOR
+  scalar uptime VAR_LONG
+  scalar power ENUM_ORDINAL com.example.weather.Power
+  text note 256
+  bytes signature 64
+  repeated scalar readings 288 VAR_INT_ZIG_ZAG
+  repeated scalar outages 8 ENUM_ORDINAL com.example.weather.Power
+  repeated text warnings 16 128
+  repeated bytes images 4 1024
+
+packet Goodbye reporting TO_ACCEPTOR

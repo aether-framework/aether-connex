@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="annotations" title="Annotations">
+    <link-summary id="summary">Which annotation fits which Java type, what its attributes limit, and which diagnostic code the annotation processor reports.</link-summary>
+    <web-summary rel="summary"/>
+    <p>The annotation processor reads these annotations at compile time and writes one codec for each packet. They stand in the package
+        <code>de.splatgames.aether.connex.api.annotation</code> and leave nothing behind at run time.</p>
+    <chapter title="On a type" id="types">
+        <p>Two annotations stand on a type and not on a component:</p>
+        <table>
+            <tr><td>Annotation</td><td>On</td><td>Attributes</td><td>Generated class</td></tr>
+            <tr><td><a href="%api%/de/splatgames/aether/connex/api/annotation/PacketType.html"><code>@PacketType</code></a></td>
+                <td>a record that implements <code>Packet</code></td><td><code>phase</code>, <code>direction</code></td><td><code>LoginCodec</code> for <code>Login</code></td></tr>
+            <tr><td><code>@ListenerAdapter</code></td>
+                <td>a listener interface</td><td>none</td><td><code>LoginListenerAdapter</code> for <code>LoginListener</code></td></tr>
+        </table>
+        <p>For a record <code>Login</code> inside a class <code>Messages</code>, the generated class is <code>Messages_LoginCodec</code>. It has
+            the static methods <code>phase()</code>, <code>direction()</code>, and <code>codec()</code>, which you pass to <code>register</code>.
+            The packet id is not in the annotation.</p>
+    </chapter>
+    <chapter title="On a component of the record" id="components">
+        <p>Every component needs exactly one of these annotations. No attribute has a default, so a missing limit does not compile:</p>
+        <table>
+            <tr><td>Annotation</td><td>Java type</td><td>Attributes</td></tr>
+            <tr><td><code>@Wire</code></td><td>a number, a <code>boolean</code>, or an enum</td><td>the encoding</td></tr>
+            <tr><td><code>@Wire.Text</code></td><td><code>String</code></td><td><code>maxBytes</code></td></tr>
+            <tr><td><code>@Wire.Bytes</code></td><td><code>byte[]</code></td><td><code>maxLength</code></td></tr>
+            <tr><td><code>@Element</code></td><td><code>List</code> of a type that <code>@Wire</code> takes</td><td><code>maxElements</code>, <code>of</code></td></tr>
+            <tr><td><code>@Element.Texts</code></td><td><code>List&lt;String&gt;</code></td><td><code>maxElements</code>, <code>maxBytes</code></td></tr>
+            <tr><td><code>@Element.ByteArrays</code></td><td><code>List&lt;byte[]&gt;</code></td><td><code>maxElements</code>, <code>maxLength</code></td></tr>
+        </table>
+        <p>Every maximum goes from 1 to 2,097,151. <code>maxBytes</code> counts UTF-8 bytes, not characters. The generated codec checks
+            a maximum when it reads. It does not see your <code>write</code> method, so check long values in the constructor of the
+            record.</p>
+        <p>A list must have the type <code>java.util.List</code> and cannot contain another list. For maps, optional values, and nested
+            records, <a href="send-lists-maps-and-optional-values.topic">write the codec by hand</a>.</p>
+    </chapter>
+    <chapter title="Encodings" id="encodings">
+        <p>The attribute of <code>@Wire</code> and the attribute <code>of</code> of <code>@Element</code> take a constant of
+            <code>Wire.Encoding</code>. Both the primitive type and its wrapper fit:</p>
+        <table>
+            <tr><td>Constant</td><td>Java type</td><td>Bytes</td><td>Values</td></tr>
+            <tr><td><code>BOOLEAN</code></td><td><code>boolean</code></td><td>1</td><td>all</td></tr>
+            <tr><td><code>BYTE</code></td><td><code>byte</code></td><td>1</td><td>all</td></tr>
+            <tr><td><code>SHORT</code></td><td><code>short</code></td><td>2</td><td>all</td></tr>
+            <tr><td><code>INT</code></td><td><code>int</code></td><td>4</td><td>all</td></tr>
+            <tr><td><code>LONG</code></td><td><code>long</code></td><td>8</td><td>all</td></tr>
+            <tr><td><code>FLOAT</code></td><td><code>float</code></td><td>4</td><td>all</td></tr>
+            <tr><td><code>DOUBLE</code></td><td><code>double</code></td><td>8</td><td>all</td></tr>
+            <tr><td><code>VAR_INT</code></td><td><code>int</code></td><td>1 to 3</td><td>0 to 2,097,151</td></tr>
+            <tr><td><code>VAR_INT_ZIG_ZAG</code></td><td><code>int</code></td><td>1 to 3</td><td>-1,048,576 to 1,048,575</td></tr>
+            <tr><td><code>VAR_LONG</code></td><td><code>long</code></td><td>1 to 10</td><td>all</td></tr>
+            <tr><td><code>VAR_LONG_ZIG_ZAG</code></td><td><code>long</code></td><td>1 to 10</td><td>all</td></tr>
+            <tr><td><code>ENUM_ORDINAL</code></td><td>an enum</td><td>1 to 3</td><td>its constants, by position</td></tr>
+        </table>
+        <p>Each constant calls the read of the same name, so <code>write</code> must call the matching
+            <a href="buffer-reads-and-writes.topic">write of the packet buffer</a>.</p>
+    </chapter>
+    <chapter title="What the compiler refuses" id="refusals">
+        <p>The processor reports every mistake of a packet in one run, with the file and the line:</p>
+        <table>
+            <tr><td>Code</td><td>Mistake</td><td>Cure</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac1006">AC1006</a></td><td>The type is no packet</td><td>Implement <code>Packet</code></td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac1014">AC1014</a></td><td>The type is abstract, an interface, or an enum</td><td>Annotate the record</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5000">AC5000</a></td><td>The encoding gives another Java type</td><td>Change the encoding or the type</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5001">AC5001</a></td><td>Two annotations on one component</td><td>Keep one</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5002">AC5002</a></td><td>A maximum outside 1 to 2,097,151</td><td>Correct the number</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5003">AC5003</a></td><td>A list annotation on another type, such as <code>Set</code></td><td>Use <code>java.util.List</code></td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5004">AC5004</a></td><td>The packet is a class and no record</td><td>Make it a record</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5005">AC5005</a></td><td>The generated code needs the component name</td><td>Rename the component</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5006">AC5006</a></td><td>The phase name is empty or has a space</td><td>Use the name of the declared phase</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5025">AC5025</a></td><td>The type of a component is private</td><td>Make it at least package-private</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5026">AC5026</a></td><td><code>@ListenerAdapter</code> on something other than an interface</td><td>Put it on the interface</td></tr>
+        </table>
+        <p>A component without an annotation is no error. The processor prints a note and writes no codec for that packet, and the
+            compiler then reports <code>cannot find symbol</code> where you use it. A phase that no protocol declares is found when
+            the protocol is built.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="generate-a-codec-from-a-record.topic"/>
+            <a href="set-up-the-annotation-processor.topic"/>
+        </category>
+    </seealso>
+</topic>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="buffer-reads-and-writes" title="Reads and writes of the packet buffer">
+    <link-summary id="summary">Every read and write of PacketBuffer with the bytes on the wire, the range of values, and the diagnostic code of a refusal.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Each read of <a href="%api%/de/splatgames/aether/connex/api/buffer/PacketBuffer.html"><code>PacketBuffer</code></a>
+        has a write that produces the same bytes. A codec must call them in the same order on both sides.</p>
+    <chapter title="Numbers and booleans" id="numbers">
+        <p>Numbers of fixed width have the most significant byte first. Every read that runs out of bytes is refused with
+            <code>AC2004</code>, so the last column names only the other codes:</p>
+        <table>
+            <tr><td>Read</td><td>Write</td><td>Bytes</td><td>Values</td><td>Refused</td></tr>
+            <tr><td><code>readBoolean()</code></td><td><code>writeBoolean</code></td><td>1</td><td><code>true</code>, <code>false</code></td><td><code>AC2010</code></td></tr>
+            <tr><td><code>readByte()</code></td><td><code>writeByte</code></td><td>1</td><td>all of <code>byte</code></td><td>none</td></tr>
+            <tr><td><code>readShort()</code></td><td><code>writeShort</code></td><td>2</td><td>all of <code>short</code></td><td>none</td></tr>
+            <tr><td><code>readInt()</code></td><td><code>writeInt</code></td><td>4</td><td>all of <code>int</code></td><td>none</td></tr>
+            <tr><td><code>readLong()</code></td><td><code>writeLong</code></td><td>8</td><td>all of <code>long</code></td><td>none</td></tr>
+            <tr><td><code>readFloat()</code></td><td><code>writeFloat</code></td><td>4</td><td>all of <code>float</code></td><td>none</td></tr>
+            <tr><td><code>readDouble()</code></td><td><code>writeDouble</code></td><td>8</td><td>all of <code>double</code></td><td>none</td></tr>
+            <tr><td><code>readVarInt()</code></td><td><code>writeVarInt</code></td><td>1 to 3</td><td>0 to 2,097,151</td><td><code>AC2000</code>, <code>AC2001</code></td></tr>
+            <tr><td><code>readVarIntZigZag()</code></td><td><code>writeVarIntZigZag</code></td><td>1 to 3</td><td>-1,048,576 to 1,048,575</td><td><code>AC2000</code>, <code>AC2001</code></td></tr>
+            <tr><td><code>readVarLong()</code></td><td><code>writeVarLong</code></td><td>1 to 10</td><td>all of <code>long</code>, negative ones take 10 bytes</td><td><code>AC2000</code>, <code>AC2001</code>, <code>AC2002</code></td></tr>
+            <tr><td><code>readVarLongZigZag()</code></td><td><code>writeVarLongZigZag</code></td><td>1 to 10</td><td>all of <code>long</code>, small negative ones stay short</td><td><code>AC2000</code>, <code>AC2001</code>, <code>AC2002</code></td></tr>
+        </table>
+        <p><code>writeVarInt</code> does not cover the range of an <code>int</code>. It throws an <code>IllegalArgumentException</code> for
+            a negative number and for a number over 2,097,151. Which of the four suits a field is explained in
+            <a href="choose-an-encoding-for-numbers.topic">choose an encoding for numbers</a>.</p>
+    </chapter>
+    <chapter title="Text, bytes, and enum constants" id="text-and-bytes">
+        <p>The maximum is an argument of the read and counts bytes. It is compared with the length that the peer declares, before
+            memory is reserved:</p>
+        <table>
+            <tr><td>Read</td><td>Write</td><td>Bytes</td><td>Refused</td></tr>
+            <tr><td><code>readString(maxBytes)</code></td><td><code>writeString</code></td><td>VarInt length, then UTF-8</td><td><code>AC2003</code>, <code>AC2005</code></td></tr>
+            <tr><td><code>readByteArray(maxLength)</code></td><td><code>writeByteArray</code></td><td>VarInt length, then the bytes</td><td><code>AC2003</code></td></tr>
+            <tr><td><code>readEnum(Type.class)</code></td><td><code>writeEnum</code></td><td>VarInt position of the constant</td><td><code>AC2006</code></td></tr>
+        </table>
+        <p>The length and the position are VarInts, so the codes of <code>readVarInt()</code> apply to them as well. A maximum of 0 or less is
+            an <code>IllegalArgumentException</code>.</p>
+        <p>The writes know no maximum. A string that is longer than the peer accepts leaves this end without an error and closes the connection
+            at the other. Check the length in the constructor of the packet, as in
+            <a href="send-text-bytes-and-enums.topic">send text, bytes, and enum values</a>.</p>
+    </chapter>
+    <chapter title="What a refusal is" id="refusals">
+        <p>A read throws a <code>ProtocolViolationException</code> with the code. Let it pass through your codec, because it closes
+            the connection of the peer that sent the bytes. A write throws an <code>IllegalArgumentException</code> or a
+            <code>NullPointerException</code>, because the mistake is in your own program.</p>
+        <p>These are the codes of the reads:</p>
+        <table>
+            <tr><td>Code</td><td>Cause</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2000">AC2000</a></td><td>A variable-length number has too many bytes</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2001">AC2001</a></td><td>It has more bytes than its value needs</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2002">AC2002</a></td><td>A <code>VarLong</code> is wider than 64 bits</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2003">AC2003</a></td><td>A string or byte array is longer than the maximum</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2004">AC2004</a></td><td>The packet ends before the value does</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2005">AC2005</a></td><td>The bytes of a string are not valid UTF-8</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2006">AC2006</a></td><td>The enum has no constant at that position</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac2010">AC2010</a></td><td>A boolean is neither 0 nor 1</td></tr>
+        </table>
+    </chapter>
+    <chapter title="Methods outside a codec" id="other-methods">
+        <p>These members serve tests and code that works on frames. A codec does not need them:</p>
+        <deflist type="medium">
+            <def id="wrapping"><title><code>wrapping(ByteBuf)</code></title>
+                <p>Creates a packet buffer over a Netty buffer, for example in a test. It does not take ownership, so release the Netty buffer
+                    yourself.</p></def>
+            <def id="readable-bytes"><title><code>readableBytes()</code></title>
+                <p>Returns how many bytes are left in the packet. A codec that leaves some is refused with <a href="diagnostic-codes.topic" anchor="ac4011">AC4011</a>.</p></def>
+            <def id="incomplete"><title><code>readVarIntIfComplete()</code></title>
+                <p>Returns <code>VAR_INT_INCOMPLETE</code>, which is -1, if the last byte of the number has not arrived. The bytes
+                    stay unread.</p></def>
+        </deflist>
+        <p>A packet buffer belongs to one thread. Do not keep it after <code>write</code> or <code>decode</code> returns.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="wire-format.topic"/>
+            <a href="built-in-codecs.topic"/>
+        </category>
+    </seealso>
+</topic>

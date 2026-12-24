@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="built-in-codecs" title="Built-in codecs and combinators">
+    <link-summary id="summary">The codecs of Codecs and the combinators of CodecCombinators, with the bytes they write, their limits, and the codes of a refusal.</link-summary>
+    <web-summary rel="summary"/>
+    <p><a href="%api%/de/splatgames/aether/connex/codec/Codecs.html"><code>Codecs</code></a> has a codec for each single value.
+        The class
+        <a href="%api%/de/splatgames/aether/connex/codec/CodecCombinators.html"><code>CodecCombinators</code></a> puts them together to lists,
+        maps, and records. Both come with <code>%core%</code>.</p>
+    <chapter title="Codecs for single values" id="single-values">
+        <p>Each constant calls one read and one write of the packet buffer. It has the same bytes, range, and codes:</p>
+        <table>
+            <tr><td>Member of Codecs</td><td>Java type</td><td>Read it calls</td></tr>
+            <tr><td><code>BOOLEAN</code></td><td><code>Boolean</code></td><td><code>readBoolean</code></td></tr>
+            <tr><td><code>BYTE</code></td><td><code>Byte</code></td><td><code>readByte</code></td></tr>
+            <tr><td><code>SHORT</code></td><td><code>Short</code></td><td><code>readShort</code></td></tr>
+            <tr><td><code>INT</code></td><td><code>Integer</code></td><td><code>readInt</code></td></tr>
+            <tr><td><code>LONG</code></td><td><code>Long</code></td><td><code>readLong</code></td></tr>
+            <tr><td><code>FLOAT</code></td><td><code>Float</code></td><td><code>readFloat</code></td></tr>
+            <tr><td><code>DOUBLE</code></td><td><code>Double</code></td><td><code>readDouble</code></td></tr>
+            <tr><td><code>VAR_INT</code></td><td><code>Integer</code></td><td><code>readVarInt</code></td></tr>
+            <tr><td><code>VAR_INT_ZIG_ZAG</code></td><td><code>Integer</code></td><td><code>readVarIntZigZag</code></td></tr>
+            <tr><td><code>VAR_LONG</code></td><td><code>Long</code></td><td><code>readVarLong</code></td></tr>
+            <tr><td><code>VAR_LONG_ZIG_ZAG</code></td><td><code>Long</code></td><td><code>readVarLongZigZag</code></td></tr>
+            <tr><td><code>string(maxBytes)</code></td><td><code>String</code></td><td><code>readString</code></td></tr>
+            <tr><td><code>byteArray(maxLength)</code></td><td><code>byte[]</code></td><td><code>readByteArray</code></td></tr>
+            <tr><td><code>enumConstant(Type.class)</code></td><td>the enum</td><td><code>readEnum</code></td></tr>
+        </table>
+        <p>The bytes and ranges stand in <a href="buffer-reads-and-writes.topic">reads and writes of the packet buffer</a>. The two maximums
+            go from 1 to 2,097,151.</p>
+        <p>When it writes, <code>byteArray</code> refuses an array over its maximum. <code>string</code> refuses only a text with more
+            characters than <code>maxBytes</code>. Four umlauts take eight bytes, so <code>string(4)</code> writes them and the peer refuses
+            them with <code>AC2003</code>.</p>
+    </chapter>
+    <chapter title="Combinators" id="combinators">
+        <p>A combinator takes finished codecs and returns a new one:</p>
+        <table>
+            <tr><td>Method of CodecCombinators</td><td>Java type</td><td>Bytes</td></tr>
+            <tr><td><code>list(element, max)</code></td><td><code>List</code></td><td>VarInt count, then the elements</td></tr>
+            <tr><td><code>map(key, value, max)</code></td><td><code>Map</code></td><td>VarInt count, then key and value in turn</td></tr>
+            <tr><td><code>optional(element)</code></td><td><code>Optional</code></td><td><code>00</code>, or <code>01</code> and the element</td></tr>
+            <tr><td><code>union(...)</code></td><td>a common supertype</td><td>VarInt position of the enum constant, then that case</td></tr>
+            <tr><td><code>record2(...)</code></td><td>your type with 2 fields</td><td>the fields one after another</td></tr>
+            <tr><td><code>record3(...)</code></td><td>your type with 3 fields</td><td>the fields one after another</td></tr>
+            <tr><td><code>declaring(codec, max)</code></td><td>as before</td><td>as before</td></tr>
+        </table>
+        <p><code>union</code> takes an enum, a function that names the constant for a value, and a <code>UnionCase</code> for every constant. Two
+            cases cannot have the same Java type. A type with more than three fields needs a codec by hand or nested records.</p>
+        <p>A list or a map over its maximum is an <code>IllegalArgumentException</code> when you write it. The peer refuses it with
+            <code>AC2007</code> when it reads it, and a map with the same key twice with <code>AC2008</code>. A map is read into a
+            <code>LinkedHashMap</code>, so the order of the sender is kept.</p>
+    </chapter>
+    <chapter title="The number of elements" id="element-count">
+        <p>A combinator must know how many elements one read of an inner codec can yield. The codecs of <code>Codecs</code> and your own
+            do not say it, so wrap them in <code>declaring(codec, 1)</code>. Codecs from another combinator know it already.</p>
+        <p>The counts of one composed codec are worked out when you build it:</p>
+        <table>
+            <tr><td>Codec</td><td>Elements it can yield</td></tr>
+            <tr><td><code>declaring</code></td><td>the number you state</td></tr>
+            <tr><td><code>list</code></td><td>maximum times the element</td></tr>
+            <tr><td><code>map</code></td><td>maximum times key plus value</td></tr>
+            <tr><td><code>optional</code></td><td>the same as the element</td></tr>
+            <tr><td><code>union</code></td><td>the largest case</td></tr>
+            <tr><td><code>record2</code> and <code>record3</code></td><td>the sum of the fields</td></tr>
+        </table>
+        <p>A byte array and a string are one element each. The result can be at most 65,536
+            (<code>MAX_COMPOSED_ELEMENTS</code>), or the codec is refused with <code>AC2009</code> before any packet is read.</p>
+        <p>Composed codecs can nest 64 levels (<code>MAX_DECODE_DEPTH</code>), and <code>declaring</code> counts as one. More is <code>AC2013</code> when
+            you build the codec. For a codec that contains itself, it is <code>AC2012</code> when a packet is read.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="send-lists-maps-and-optional-values.topic"/>
+            <a href="send-nested-and-alternative-values.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="diagnostic-codes.topic"/>
+        </category>
+    </seealso>
+</topic>

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="wire-format" title="Wire format">
+    <link-summary id="summary">The exact bytes of every frame, number, text, and collection, with test vectors for a client in C, Python, or another language.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A client that follows these rules can talk to a server that uses the library, in any language. All bytes are written in hexadecimal.
+        Each vector is checked against the library by a test.</p>
+    <chapter title="Frame" id="frame">
+        <p>One frame carries one packet. It has three parts, in this order:</p>
+        <table>
+            <tr><td>Part</td><td>Encoding</td><td>Rule</td></tr>
+            <tr><td>Length</td><td>VarInt</td><td>Number of bytes in the packet id and the fields together, from 1 to the maximum of the receiver</td></tr>
+            <tr><td>Packet id</td><td>VarInt</td><td>0 to 2,097,150, counted within the phase and the direction</td></tr>
+            <tr><td>Fields</td><td>as the packet defines</td><td>One after another, without names, types, or padding</td></tr>
+        </table>
+        <p>The length does not count its own bytes. A length of 0 is refused with <code>AC2004</code>, and a length over the maximum with
+            <code>AC2011</code>.</p>
+        <p>The fields must use up the frame exactly. A receiver refuses a frame with bytes left over with <code>AC4011</code>, so a sender cannot
+            append a new field for newer receivers. How a protocol can still grow is explained in
+            <a href="change-a-protocol-safely.topic">change a protocol that is in use</a>.</p>
+        <p>Frames can arrive in pieces or several at once, because TCP keeps no borders. Collect bytes until the length is complete, and then until
+            the frame is complete.</p>
+    </chapter>
+    <chapter title="Connection" id="connection">
+        <p>A connection is a stream of frames in both directions over TCP. There is no greeting, no version number, and no
+            checksum. After connecting, both ends are in the initial phase, and each can send at once what that phase allows.</p>
+        <p>The bytes contain no names. These facts are not on the wire, so both ends must have them from the protocol:</p>
+        <list>
+            <li><p>the phases, and which packet ends a phase</p></li>
+            <li><p>the packet ids of each phase and direction</p></li>
+            <li><p>the order and encoding of the fields</p></li>
+            <li><p>the order of the constants of every enum</p></li>
+            <li><p>the largest frame, string, and list</p></li>
+        </list>
+        <p>A change of phase is not announced either. Each end changes when it sends or receives the packet that the protocol defines for it. An end
+            that refuses a frame closes the connection and sends no reason.</p>
+    </chapter>
+    <chapter title="Numbers of variable length" id="variable-length">
+        <p>A VarInt or VarLong holds seven bits of the value in each byte, the lowest bits first. The highest bit of a byte is 1 if another byte
+            follows and 0 in the last byte. These four encodings use it:</p>
+        <table>
+            <tr><td>Encoding</td><td>Bytes</td><td>Values</td><td>Number that is written</td></tr>
+            <tr><td>VarInt</td><td>1 to 3</td><td>0 to 2,097,151</td><td><code>n</code></td></tr>
+            <tr><td>Zigzag VarInt</td><td>1 to 3</td><td>-1,048,576 to 1,048,575</td><td><code>(n &lt;&lt; 1) ^ (n &gt;&gt; 31)</code></td></tr>
+            <tr><td>VarLong</td><td>1 to 10</td><td>signed 64 bits</td><td><code>n</code> as unsigned 64 bits</td></tr>
+            <tr><td>Zigzag VarLong</td><td>1 to 10</td><td>signed 64 bits</td><td><code>(n &lt;&lt; 1) ^ (n &gt;&gt; 63)</code></td></tr>
+        </table>
+        <p>The shift to the right keeps the sign. To read a zigzag number <code>u</code>, compute <code>(u &gt;&gt;&gt; 1) ^ -(u &amp; 1)</code>, where
+            <code>&gt;&gt;&gt;</code> fills with zeros.</p>
+        <p>A receiver must refuse three spellings, and a sender must not produce them:</p>
+        <list>
+            <li><p>More bytes than the value needs: <code>81 00</code> for 1 is <code>AC2001</code>.</p></li>
+            <li><p>A VarInt whose third byte, or a VarLong whose tenth byte, announces another one: <code>AC2000</code>.</p></li>
+            <li><p>A VarLong whose tenth byte is greater than <code>01</code>: <code>AC2002</code>.</p></li>
+        </list>
+        <p>A protocol that needs the full range of 32 bits uses the fixed width of four bytes instead.</p>
+    </chapter>
+    <chapter title="Single values" id="single-values">
+        <p>Numbers of fixed width have the most significant byte first:</p>
+        <table>
+            <tr><td>Value</td><td>Bytes</td><td>Refused</td></tr>
+            <tr><td>Boolean</td><td><code>00</code> for false, <code>01</code> for true</td><td>any other byte, <code>AC2010</code></td></tr>
+            <tr><td>8, 16, 32, or 64 bits</td><td>1, 2, 4, or 8 bytes, signed, two's complement</td><td>nothing</td></tr>
+            <tr><td>Float, double</td><td>4 or 8 bytes, the formats <code>binary32</code> and <code>binary64</code></td><td>nothing, not even NaN</td></tr>
+            <tr><td>String</td><td>VarInt number of bytes, then UTF-8</td><td>too long, <code>AC2003</code>; malformed UTF-8, <code>AC2005</code></td></tr>
+            <tr><td>Byte array</td><td>VarInt number of bytes, then the bytes</td><td>too long, <code>AC2003</code></td></tr>
+            <tr><td>Enum constant</td><td>VarInt position, counted from 0</td><td>unknown position, <code>AC2006</code></td></tr>
+        </table>
+        <p>The length of a string counts bytes and not characters. No zero byte ends it, and there is no byte order mark. A value that needs more bytes than the
+            frame has left is refused with <code>AC2004</code>.</p>
+    </chapter>
+    <chapter title="Values made of others" id="composed-values">
+        <p>These encodings contain other values, which follow their own rules:</p>
+        <table>
+            <tr><td>Kind</td><td>Bytes</td><td>Refused</td></tr>
+            <tr><td>List</td><td>VarInt count, then each element</td><td>too many, <code>AC2007</code></td></tr>
+            <tr><td>Map</td><td>VarInt count, then key and value of each entry</td><td>too many, <code>AC2007</code>; a key twice, <code>AC2008</code></td></tr>
+            <tr><td>Optional</td><td><code>00</code>, or <code>01</code> and the value</td><td>any other first byte, <code>AC2010</code></td></tr>
+            <tr><td>Union</td><td>VarInt position of the case, then its value</td><td>unknown position, <code>AC2006</code></td></tr>
+            <tr><td>Record</td><td>its fields one after another</td><td>nothing of its own</td></tr>
+        </table>
+        <p>Neither a list nor a record says how many bytes it has. A reader therefore cannot skip a value that it does not know. The
+            entries of a map can come in any order.</p>
+    </chapter>
+    <chapter title="Compressed frames" id="compressed-frames">
+        <p>Compression is part of a protocol only if both ends turn it on behind the same packet. From then on, the length of the frame is
+            followed by a second VarInt:</p>
+        <table>
+            <tr><td>Second VarInt</td><td>What follows it</td><td>When</td></tr>
+            <tr><td>0</td><td>Packet id and fields as they are</td><td>They are shorter than the threshold</td></tr>
+            <tr><td>Their length without compression</td><td>Packet id and fields as one Zstandard frame (RFC 8878), without a dictionary</td><td>They have at least as many bytes as the threshold</td></tr>
+        </table>
+        <p>The threshold is a number of the protocol, and both ends must use the same one. The form that does not fit it is refused with
+            <code>AC3002</code>. A length over the limit of the receiver is <code>AC3000</code>, and one that differs from the result is
+            <code>AC3001</code>.</p>
+        <p>The length at the start of the frame counts the bytes that are sent, with the second VarInt. The level of
+            the compression is free, because a receiver accepts every valid Zstandard frame.</p>
+    </chapter>
+    <chapter title="Encrypted connections" id="encryption">
+        <p>With TLS, the same frames are the content of the TLS connection. TLS can start with the first byte or after an agreed packet, as
+            <a href="how-encryption-fits-in.topic">how encryption fits into a connection</a> explains.</p>
+    </chapter>
+    <chapter title="Vectors for values" id="value-vectors">
+        <p>Write each value on the left and compare the bytes on the right. Then read the bytes back:</p>
+        <code-block lang="plain text" src="samples/reference/values.txt"/>
+        <p>A reader must refuse all of these. The last column has the code that the library reports:</p>
+        <code-block lang="plain text" src="samples/reference/refused-values.txt"/>
+    </chapter>
+    <chapter title="Vectors for frames" id="frame-vectors">
+        <p>This is a complete conversation of the <a href="station-example.topic">station example</a>. The station logs in as <code>north-pier</code>
+            with the token <code>secret</code>, and the collector asks for a reading every 60 seconds. Then the station sends
+            reading 1 with -125, and the collector confirms it:</p>
+        <code-block lang="plain text" src="samples/reference/frames.txt"/>
+        <p>The first frame has 19 bytes (<code>13</code>): packet id 0, a string of 10 bytes, and a string of 6 bytes. In the second phase, the id is
+            1 in both directions.</p>
+        <p>With compression from 64 bytes on, the content of a frame looks like this. The length at the start of the frame is left out:</p>
+        <code-block lang="plain text" src="samples/reference/compressed.txt"/>
+        <p>The first packet consists of 100 times the byte <code>61</code>, and <code>64</code> is its length. Your own compressor can produce other
+            bytes behind it. Check that the result has 100 bytes.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="what-goes-over-the-wire.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="diagnostic-codes.topic"/>
+        </category>
+    </seealso>
+</topic>

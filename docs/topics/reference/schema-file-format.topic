@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="schema-file-format" title="Schema file format">
+    <link-summary id="summary">Every declaration of a schema file, the words it takes, the limits of names and numbers, and the diagnostic code of each mistake.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A schema file is a text file in UTF-8 that names packets and the encoding of each component. This one has every form of a
+        declaration:</p>
+    <code-block lang="plain text" src="samples/reference/all-declarations.connex"/>
+    <chapter title="Declarations" id="declarations">
+        <p>The first line must be <code>connex schema 1</code>, with nothing before or after it. Every other line is empty, a comment, or one
+            of these declarations:</p>
+        <table>
+            <tr><td>First word</td><td>Words after it</td><td>Java type</td></tr>
+            <tr><td><code>package</code></td><td>package name</td><td>none, applies to the packets after it</td></tr>
+            <tr><td><code>packet</code></td><td>name, phase, direction</td><td>your record</td></tr>
+            <tr><td><code>scalar</code></td><td>name, encoding</td><td>as the encoding says</td></tr>
+            <tr><td><code>scalar</code> with <code>ENUM_ORDINAL</code></td><td>name, encoding, enum type</td><td>the enum</td></tr>
+            <tr><td><code>text</code></td><td>name, maximum of bytes</td><td><code>String</code></td></tr>
+            <tr><td><code>bytes</code></td><td>name, maximum length</td><td><code>byte[]</code></td></tr>
+            <tr><td><code>repeated scalar</code></td><td>name, maximum of elements, encoding, and the type of an enum</td><td><code>List</code></td></tr>
+            <tr><td><code>repeated text</code></td><td>name, maximum of elements, maximum of bytes</td><td><code>List&lt;String&gt;</code></td></tr>
+            <tr><td><code>repeated bytes</code></td><td>name, maximum of elements, maximum length</td><td><code>List&lt;byte[]&gt;</code></td></tr>
+        </table>
+        <p>Spaces or tabs separate the words, and indentation has no meaning. The encodings are the
+            <a href="annotations.topic" anchor="encodings">constants of <code>Wire.Encoding</code></a>. A direction is <code>TO_ACCEPTOR</code>
+            or <code>TO_INITIATOR</code>.</p>
+        <p>The order of the components is their order on the wire and in the constructor of your record. If two components of the same
+            type stand in another order in the record, nothing reports it.</p>
+    </chapter>
+    <chapter title="Comments, names, and numbers" id="words">
+        <p>These rules hold for the single words of a line:</p>
+        <deflist type="medium">
+            <def title="Comments" id="comments"><p>A comment is a line of its own that starts with <code>#</code>. It cannot stand on the first line or
+                behind a declaration.</p></def>
+            <def title="Numbers" id="numbers"><p>A maximum is a decimal number from 1 to 2,097,151, without a sign or a separator.</p></def>
+            <def title="Packet names" id="packet-names"><p>A Java identifier that is unique in its package. The words <code>var</code>, <code>yield</code>,
+                <code>record</code>, <code>sealed</code>, and <code>permits</code> are refused.</p></def>
+            <def title="Component names" id="component-names"><p>A Java identifier that is unique in its packet. <code>$buffer</code> is reserved, and so
+                are <code>ids$count</code> and <code>ids$index</code> beside a list <code>ids</code>.</p></def>
+            <def title="Enum types" id="enum-types"><p>The full name with its package. Write a nested enum with a dot as well:
+                <code>com.example.Door.State</code>.</p></def>
+        </deflist>
+        <p>A packet id, a listener, a map, an optional value, and a nested packet cannot be declared in a schema file. One file
+            cannot include another.</p>
+    </chapter>
+    <chapter title="Limits of a file" id="limits">
+        <p>The program that calls <code>Parser.parse</code> states both limits of the file. There is no default:</p>
+        <table>
+            <tr><td>Limit</td><td>Largest value</td><td>Code</td></tr>
+            <tr><td><code>maxLines</code></td><td>1,000,000</td><td><a href="diagnostic-codes.topic" anchor="ac5021">AC5021</a></td></tr>
+            <tr><td><code>maxLineCharacters</code></td><td>65,536</td><td><a href="diagnostic-codes.topic" anchor="ac5022">AC5022</a></td></tr>
+        </table>
+        <p>All mistakes of a file are reported together, each with its line and column. After 199 mistakes the parser stops with
+            <code>AC5023</code>.</p>
+    </chapter>
+    <chapter title="Mistakes in a file" id="mistakes">
+        <p>The other codes belong to single lines:</p>
+        <table>
+            <tr><td>Code</td><td>Mistake</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5007">AC5007</a></td><td>The first line is not <code>connex schema 1</code></td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5008">AC5008</a></td><td>The first line names another version</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5009">AC5009</a></td><td>Unknown first word, such as <code>string</code></td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5010">AC5010</a></td><td>Too few or too many words, such as a missing maximum</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5011">AC5011</a></td><td>A name is no Java identifier</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5012">AC5012</a></td><td>A packet has a reserved name</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5013">AC5013</a></td><td>A component has a reserved name</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5014">AC5014</a></td><td>A maximum is no plain number, such as <code>1k</code></td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5015">AC5015</a></td><td>A maximum is outside 1 to 2,097,151</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5016">AC5016</a></td><td>Unknown encoding or direction, often in lower case</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5017">AC5017</a></td><td>The phase name is not allowed</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5018">AC5018</a></td><td>The enum type is missing or stands behind another encoding</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5019">AC5019</a></td><td>A component before any packet, or a packet before any package</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5020">AC5020</a></td><td>A packet or component is declared twice</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5024">AC5024</a></td><td>The line <code>connex schema 1</code> stands in the file twice</td></tr>
+        </table>
+        <p>If a file has a mistake, the parser returns the problems and no schema, so no code is generated from it.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="write-a-schema-file.topic"/>
+            <a href="generate-code-from-a-schema-file.topic"/>
+        </category>
+    </seealso>
+</topic>
