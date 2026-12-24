@@ -3,12 +3,6 @@ private final EventLoopGroup group =
         new MultiThreadIoEventLoopGroup(this.transport.ioHandlerFactory());
 private final ChannelFuture listening;
 
-public SecureCollector(InetSocketAddress address, CryptoStage tls,
-                       ListenerFactory listeners, Consumer<Throwable> failures)
-        throws IOException {
-    this(address, new CollectorChannel(tls, listeners, failures));
-}
-
 public SecureCollector(InetSocketAddress address,
                        ChannelInitializer<Channel> connections)
         throws IOException {

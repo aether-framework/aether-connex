@@ -6,7 +6,8 @@ public record ServerKey(PrivateKey key, X509Certificate[] chain) {
         try (InputStream in = Files.newInputStream(file)) {
             store.load(in, password);
         }
-        X509Certificate[] chain = Arrays.stream(store.getCertificateChain(alias))
+        X509Certificate[] chain = Arrays
+                .stream(store.getCertificateChain(alias))
                 .map(X509Certificate.class::cast)
                 .toArray(X509Certificate[]::new);
         return new ServerKey((PrivateKey) store.getKey(alias, password), chain);

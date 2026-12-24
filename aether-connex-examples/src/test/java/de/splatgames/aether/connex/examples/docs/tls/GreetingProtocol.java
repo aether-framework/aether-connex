@@ -22,8 +22,8 @@ public final class GreetingProtocol {
     private GreetingProtocol() {
     }
 
-    // @start region="start-tls-after-a-first-packet-protocol"
-    public static Protocol create() {
+    // @start region="start-tls-after-a-first-packet-phases"
+    private static PacketRegistry phases() {
         PhaseAttributes encrypted = PhaseAttributes.defaults()
                 .withSecurityLevel(SecurityLevel.ENCRYPTED);
         return new PacketRegistry()
@@ -32,7 +32,12 @@ public final class GreetingProtocol {
                 .declarePhase(LOGIN, encrypted)
                 .declareInitialPhase(GREETING)
                 .declareTransition(GREETING, CONFIRMING)
-                .declareTransition(CONFIRMING, LOGIN)
+                .declareTransition(CONFIRMING, LOGIN);
+    }
+    // @end
+
+    public static Protocol create() {
+        return phases()
                 .register(GREETING, PacketDirection.TO_ACCEPTOR, 0,
                         StartTls.class, StartTlsListener.class, StartTls.CODEC)
                 .register(GREETING, PacketDirection.TO_INITIATOR, 0,
@@ -50,5 +55,4 @@ public final class GreetingProtocol {
                         LoginAccepted.CODEC)
                 .build();
     }
-    // @end
 }

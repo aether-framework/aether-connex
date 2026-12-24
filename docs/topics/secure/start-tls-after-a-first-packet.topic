@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="start-tls-after-a-first-packet" title="Start TLS later or with client certificates">
+    <link-summary id="summary">Write a crypto stage of your own to ask clients for a certificate, or to encrypt a connection after its first packets.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Write a <code>CryptoStage</code> of your own if the server asks clients for a certificate, or if a connection starts in the clear.
+        <code>TlsCryptoStage</code> does neither.</p>
+    <p>With this stage, a collector accepts only weather stations with a certificate:</p>
+    <code-block lang="java" src="regions/start-tls-after-a-first-packet-collector-stage.java"/>
+    <p>A stage is a function that is asked wherever encryption can begin. It returns a Netty handler to begin, or <code>null</code>
+        to go on without. At the start of a connection there is no phase to leave, so <code>leaving()</code> is <code>null</code>
+        there.</p>
+    <p>Use the
+        stage wherever <a href="encrypt-a-server-with-tls.topic">the server</a> takes one. The rest of the server stays the same.</p>
+    <chapter title="Present a certificate from the client" id="present-a-client-certificate">
+        <p>The station loads its key like a server does. Its stage also sets two things that <code>TlsCryptoStage</code> sets for
+            you, the check of the server's name and the name itself:</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-station-stage.java"/>
+        <p>Keep <code>endpointIdentificationAlgorithm("HTTPS")</code> and the host in <code>newHandler</code>. Without them, the client
+            accepts the certificate of any server that its authority has signed.</p>
+        <p>A listener does not see the certificate. After the handshake, code on the
+            <a href="which-thread-runs-your-code.topic">event loop</a> can read the name of the station from the channel:</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-name.java"/>
+        <p>For the certificate <a href="create-certificates-for-tests.topic" anchor="certificate-for-a-client">created for</a>
+            <code>north-pier</code>, it returns <code>CN=north-pier</code>.</p>
+        <p>To check the refusal, connect a station without a certificate. The server reports this text, and the connection closes:</p>
+        <code-block lang="plain text">(certificate_required) Empty client certificate chain</code-block>
+        <p>In TLS 1.3, the client finishes its handshake before the server has looked at the certificate. So a successful handshake
+            does not prove to the station that it was accepted. The first answer of the collector does.</p>
+    </chapter>
+    <chapter title="Start in the clear and encrypt later" id="start-in-the-clear">
+        <p>Do this only if an existing protocol requires it. Everything before the switch is readable, so keep it to one harmless packet
+            for each end.</p>
+        <p>Here, the station asks with <code>StartTls</code>, and the collector answers <code>TlsReady</code>. The first phase has no
+            security level. All others require encryption:</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-phases.java"/>
+        <p>Both stages answer when the connection enters <code>confirming</code>, and return <code>null</code> at every other point:</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-late-stages.java" collapsible="true" collapsed-title="LateTls.java"/>
+        <p>Each end switches in the listener of the last clear packet. The channel is handed to TLS first, and then the connection enters
+            the phase that requires it:</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-switch.java"/>
+        <p>In the other order, <code>enterPhase</code> is refused with <code>AC3004</code>. After <code>StartTls</code>, the
+            station sends nothing until it has the answer. Clear bytes behind the switch end the connection, for example with
+            <a href="diagnostic-codes.topic" anchor="ac3006"><code>AC3006</code></a>.</p>
+    </chapter>
+    <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
+        <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A
+            <code>TranscriptBinding</code> finds that out: each end computes a value from its TLS session and from
+            the clear bytes that it saw.</p>
+        <code-block lang="java" src="regions/start-tls-after-a-first-packet-binding.java"/>
+        <p>Read the digest only after the switch, because reading it ends the recording. Then both ends exchange their values in the
+            encrypted phase, before the login:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/start-tls-after-a-first-packet-late-collector.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/start-tls-after-a-first-packet-late-station.java" collapsible="true" collapsed-title="GreetingStation.java"/>
+            </tab>
+        </tabs>
+        <p>If the values differ, <code>verify</code> throws, and the connection closes with <code>AC3005</code>. To check it, change
+            one byte of the first packet on its way in a test. The login must not be accepted.</p>
+        <p>This does not replace the certificate. It does not notice somebody who runs one TLS connection to each end. The client's
+            check of the server's certificate stops that.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="how-encryption-fits-in.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="let-only-known-peers-in.topic"/>
+            <a href="use-your-own-netty-bootstrap.topic"/>
+        </category>
+    </seealso>
+</topic>

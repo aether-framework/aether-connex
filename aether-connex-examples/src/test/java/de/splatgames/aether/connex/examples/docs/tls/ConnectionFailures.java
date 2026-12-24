@@ -16,7 +16,8 @@ public final class ConnectionFailures extends ChannelInboundHandlerAdapter {
     }
 
     @Override
-    public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
+    public void exceptionCaught(ChannelHandlerContext context,
+                                Throwable cause) {
         this.report.accept(cause);
         context.close();
     }

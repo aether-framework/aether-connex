@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="compress-packets" title="Compress packets">
+    <link-summary id="summary">Make long packets smaller with a Netty handler around CompressionStage, with the same threshold and limits on both ends.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put a handler around <code>CompressionStage</code> into the pipeline of both ends. The stage compresses
+        one packet at a time, but Connex does not install it.</p>
+    <p>This half of the handler compresses what one end sends, from the call of <code>begin</code> on:</p>
+    <code-block lang="java" src="regions/compress-packets-write.java"/>
+    <p>Compression pays off for long text and lists, for example when a weather station sends the report of a whole day in one packet.
+        The algorithm is Zstandard. Each packet is compressed alone, so many short packets that look alike do not
+        get smaller.</p>
+    <chapter title="Read compressed packets" id="read-compressed-packets">
+        <p>The other half decompresses what arrives. A peer can send broken data on purpose, and the stage then only throws. Closing the
+            connection is the job of the handler:</p>
+        <code-block lang="java" src="regions/compress-packets-read.java"/>
+        <p>Keep all three parts of the refusal. One read from the network can contain several packets, and without the field
+            <code>refused</code> those behind the broken one would still reach your listener.</p>
+    </chapter>
+    <chapter title="Choose the threshold and the limits" id="choose-the-limits">
+        <p>Three numbers belong together:</p>
+        <code-block lang="java" src="regions/compress-packets-limits.java"/>
+        <p>The first must be equal on both ends. The other two protect the end that receives:</p>
+        <deflist type="medium">
+            <def title="THRESHOLD" id="threshold"><p>Packets with fewer bytes travel uncompressed. If the ends differ, a packet
+                with a length between the two values closes the connection with
+                <a href="diagnostic-codes.topic" anchor="ac3002"><code>AC3002</code></a>.</p></def>
+            <def title="MAX_PACKET_LENGTH" id="max-packet-length"><p>The largest packet after decompression. A few bytes from a peer can make
+                your program reserve this much memory, so set it to the size of your largest real packet.</p></def>
+            <def title="MAX_FRAME_LENGTH" id="max-frame-length"><p>The largest packet on the wire, which you pass to
+                <code>ConnexChannel</code>. Data that cannot be compressed gets a little longer, so this limit must be higher.</p></def>
+        </deflist>
+        <p>A packet beyond the second limit is refused with <code>AC3000</code>, before any memory is reserved for it. The highest value
+            that the stage takes is 2,088,988 bytes. Your own end refuses to send a longer packet and closes the connection. For more data, <a href="send-data-larger-than-a-frame.topic">send several packets</a>.</p>
+    </chapter>
+    <chapter title="Install the handler" id="install-the-handler">
+        <p>Compression needs a bootstrap of your own, because <code>Connex.server</code> and <code>Connex.client</code> have no parameter for
+            it. First add the module <code>%compression%</code>, which brings the Zstandard library for the common systems.</p>
+        <p>Then install the protocol, and put the handler into the slot for your own handlers:</p>
+        <code-block lang="java" src="regions/compress-packets-install.java"/>
+        <p>Call it on both ends where <a href="use-your-own-netty-bootstrap.topic">your bootstrap</a> would call
+            <code>install</code>. The class <code>ConnectionFailures</code> reports a refusal and comes from
+            <a href="encrypt-a-server-with-tls.topic" anchor="open-the-port">the server with TLS</a>.</p>
+        <p>With TLS, hand the connection over first, as always. This slot lies inside the encryption, so packets are compressed first and
+            encrypted afterwards.</p>
+    </chapter>
+    <chapter title="Begin at the same packet" id="begin-at-the-same-packet">
+        <p>Both ends must begin behind the same packet, and a phase change marks such a place. The collector begins after its
+            last uncompressed packet, and the station begins when it receives it:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/compress-packets-collector.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/compress-packets-station.java"/>
+            </tab>
+        </tabs>
+        <p>Begin after the login, not before it. Suppose one packet contains a secret and also text that a stranger chose. Its compressed
+            length then tells something about the secret, even under TLS.</p>
+    </chapter>
+    <chapter title="Check that packets get smaller" id="check-the-size">
+        <p>This test sends 4,000 bytes through the handler and back. The assertions come from AssertJ, and <code>EmbeddedChannel</code> is
+            Netty's channel for tests:</p>
+        <code-block lang="java" src="regions/compress-packets-check.java"/>
+        <p>Create one <code>CompressionStage</code> when your program starts. The Zstandard library unpacks itself into the temporary
+            directory. In a container without a writable one, the first stage fails. You want to see that at the start, not at the
+            first client.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="add-your-own-netty-handler.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="choose-limits.topic"/>
+            <a href="encryption-problems.topic"/>
+        </category>
+    </seealso>
+</topic>

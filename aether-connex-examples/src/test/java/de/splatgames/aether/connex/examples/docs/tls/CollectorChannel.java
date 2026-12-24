@@ -18,8 +18,9 @@ import java.util.function.Consumer;
 final class CollectorChannel extends ChannelInitializer<Channel> {
 
     private final Protocol protocol = SecureProtocol.create();
-    private final ConnexChannel connex = ConnexChannel.forProtocol(this.protocol,
-            PacketDirection.TO_ACCEPTOR, StationProtocol.MAX_FRAME_LENGTH);
+    private final ConnexChannel connex = ConnexChannel.forProtocol(
+            this.protocol, PacketDirection.TO_ACCEPTOR,
+            StationProtocol.MAX_FRAME_LENGTH);
     private final CryptoStage tls;
     private final ListenerFactory listeners;
     private final Consumer<Throwable> failures;

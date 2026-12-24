@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="encryption-problems" title="Encryption and compression problems">
+    <link-summary id="summary">Failed TLS handshakes, refused certificates, and the codes AC3000 to AC3006, each with its cause, a check, and the correction.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Look for the message of the <code>SSLHandshakeException</code> or for the diagnostic code. The end that refuses has the useful
+        message, and the other end often sees only that the connection closed.</p>
+    <chapter title="The connection closes and nothing says why" id="closes-without-a-reason">
+        <p><code>Connection.onClose</code> carries no reason. The reason arrives as an exception at the end of the Netty pipeline.</p>
+        <p>Put <a href="encrypt-a-server-with-tls.topic" anchor="open-the-port">a handler that reports it</a> behind the protocol, on both
+            ends. The exception from TLS is a <code>DecoderException</code>, and its cause is the
+            <code>SSLHandshakeException</code> with the messages that follow.</p>
+        <p>No exception and a close after ten seconds means that the peer connected but never finished the handshake. Health checks
+            of a load balancer do that.</p>
+    </chapter>
+    <chapter title="not an SSL/TLS record: 050003616461" id="not-a-tls-record">
+        <p>The server expects TLS, and the client sent something else. The digits are the first bytes that arrived.</p>
+        <p>If they look like your own packets, the client has no TLS. A client from <code>Connex.client</code> never has it, so give
+            the client <a href="connect-a-client-with-tls.topic">a bootstrap with TLS</a>. If they start with
+            <code>474554</code>, a browser or a health check sent the text <code>GET</code>.</p>
+    </chapter>
+    <chapter title="unable to find valid certification path to requested target" id="unknown-authority">
+        <p>The client does not trust the authority that signed the server's certificate. The server sees
+            <code>Received fatal alert: certificate_unknown</code>.</p>
+        <p>Compare what the server sends with what the client trusts. This command prints the chain of the server with its
+            issuers:</p>
+        <code-block lang="shell">openssl s_client -connect localhost:4711 -showcerts</code-block>
+        <p>And this one prints the authorities in the trust store:</p>
+        <code-block lang="shell">keytool -list -v -keystore trust.p12</code-block>
+        <p>If the issuer is missing from the trust store, <a href="connect-a-client-with-tls.topic" anchor="choose-whom-to-trust">trust that authority</a>.
+            If the authority did not sign the server's certificate directly, the server must send the certificates in between.
+            Put the complete chain into its key store.</p>
+    </chapter>
+    <chapter title="No subject alternative DNS name matching localhost found." id="other-name">
+        <p>The certificate is valid, but for another name. With an IP address the message is
+            <code>No subject alternative names matching IP address 127.0.0.1 found</code>.</p>
+        <p>Look at the names in the certificate:</p>
+        <code-block lang="shell">keytool -printcert -sslserver localhost:4711</code-block>
+        <p>Connect to one of the names under <code>SubjectAlternativeName</code>, or
+            <a href="create-certificates-for-tests.topic" anchor="sign-a-server-certificate">issue a certificate</a> that lists the
+            name you use. The check cannot be turned off.</p>
+    </chapter>
+    <chapter title="PKIX path validation failed: ... validity check failed" id="expired">
+        <p>The certificate has expired or is not valid yet. The message starts with <code>(certificate_expired)</code>, and the server sees
+            the same word in an alert.</p>
+        <p>Compare the dates that <code>keytool -printcert</code> prints with the clock of the client. If only the clock is wrong, correct
+            it. Otherwise renew the certificate, and restart the server so that it reads the new file.</p>
+    </chapter>
+    <chapter title="(certificate_required) Empty client certificate chain" id="certificate-required">
+        <p>The server asks clients for a certificate, and this one sent none. The client sees
+            <code>Received fatal alert: certificate_required</code>, after its own handshake has succeeded.</p>
+        <p>If the client has no key, give its stage <a href="start-tls-after-a-first-packet.topic" anchor="present-a-client-certificate">a key and a certificate</a>.
+            If it has one, compare the issuer with the authorities that the server accepts. Java sends no certificate that the server would not
+            accept, so both causes have the same message.</p>
+    </chapter>
+    <chapter title="Client requested protocol TLSv1.2 is not enabled or supported in server context" id="old-tls-version">
+        <p>The client offers TLS 1.2 at most, and the server accepts only TLS 1.3. The full message starts with
+            <code>(protocol_version)</code>. Update the TLS library of the client.</p>
+    </chapter>
+    <chapter title="is not a javax.net.ssl.X509ExtendedTrustManager" id="trust-manager">
+        <p><code>TlsCryptoStage.forInitiator</code> refuses a trust manager of the simple kind, because such a class is not told which
+            server it should check. Use one from a <code>TrustManagerFactory</code> and none of your own.</p>
+    </chapter>
+    <chapter title="AC3004: phase &quot;login&quot; requires a channel that is ENCRYPTED" id="ac3004">
+        <p>The phase requires encryption, and the connection has none at this moment. There are three causes:</p>
+        <list>
+            <li><p>The end uses <code>Connex.server</code> or <code>Connex.client</code>, which have no TLS. It needs a bootstrap of its own.</p></li>
+            <li><p><code>install</code> runs before the connection is handed to TLS. Swap the two calls.</p></li>
+            <li><p>The connection starts in the clear, and the stage answers <code>null</code> for this phase. <code>TlsCryptoStage</code> does
+                that for every phase but the first.</p></li>
+        </list>
+        <p>To tell the last two apart, look at the result of the call that hands the connection over. It returns <code>false</code> if the
+            stage did not answer.</p>
+    </chapter>
+    <chapter title="AC1018: Phase &quot;login&quot; requires ENCRYPTED and is declared to be followed by phase &quot;reporting&quot;" id="ac1018">
+        <p>The protocol cannot be built, because the second phase accepts a connection in the clear.
+            <a href="how-encryption-fits-in.topic" anchor="security-level">Set the level</a> <code>ENCRYPTED</code> for
+            the second phase too.</p>
+    </chapter>
+    <chapter title="AC3006: The peer sent 1 further packet(s) in the same read" id="ac3006">
+        <p>The connection starts in the clear, and the peer sent more after the packet that starts the encryption. The message can also
+            count bytes instead of packets. In your own client,
+            look for a <code>send</code> between that packet and the answer to it. If your client has none, treat the peer as hostile and
+            leave the connection closed.</p>
+    </chapter>
+    <chapter title="AC3005: The peer's confirmation of the plaintext prologue is not the one" id="ac3005">
+        <p>Both ends compared what they said before the encryption, and it differs. Somebody on the way changed it, or one end
+            computes the value at another point.</p>
+        <p>Repeat it on one machine, with nothing between the ends. If it fails there too, compare
+            <a href="start-tls-after-a-first-packet.topic" anchor="confirm-the-clear-part">where both ends read the digest</a>. If it works
+            there, something on the way changes your packets.</p>
+    </chapter>
+    <chapter title="AC3002: The peer compressed a frame declaring 200 bytes" id="ac3002">
+        <p>The two ends have different thresholds. The message goes on with the threshold of the end that refuses:</p>
+        <code-block lang="plain text">and this connection compresses from 256 bytes upwards</code-block>
+        <p>Give both ends <a href="compress-packets.topic" anchor="threshold">the same constant</a>, for example in the class of the protocol
+            that they share.</p>
+    </chapter>
+    <chapter title="AC3000: The peer sent a frame declaring 2000000 bytes of packet, and this connection accepts 65536 at most." id="ac3000">
+        <p>A packet is longer than the receiver allows after decompression. Look up the length of the largest packet that your sender
+            writes. If it is longer than the limit, raise the limit on both ends or split the packet. If not, the peer is not your sender.</p>
+    </chapter>
+    <chapter title="AC3001 or AC3003 for a compressed packet" id="ac3001-ac3003">
+        <p>With <code>AC3003</code>, the data is not Zstandard. With <code>AC3001</code>, it has another length than it states. Connex never
+            sends either, so the sender is another program, or a handler of yours changes the bytes.</p>
+        <p>Also compare where both ends call <code>begin</code>. If only one of them compresses, the other reads its packets as
+            something else. The first bytes then decide which code you see.</p>
+    </chapter>
+    <chapter title="A payload of 70000 bytes is longer than the 65536 bytes this connection carries in one packet." id="payload-too-long">
+        <p>Your own end tried to send a packet beyond its limit. The packet was not sent, and the
+            connection closed. Split the data, or
+            <a href="compress-packets.topic" anchor="choose-the-limits">raise the limits</a> on both ends.</p>
+    </chapter>
+    <chapter title="java.lang.ExceptionInInitializerError: Cannot unpack libzstd-jni" id="cannot-unpack">
+        <p>The Zstandard library writes itself into the temporary directory of Java, and that is missing or read-only. This is common in
+            containers. Give the container a writable directory, and name it with <code>-Djava.io.tmpdir</code>.</p>
+    </chapter>
+</topic>

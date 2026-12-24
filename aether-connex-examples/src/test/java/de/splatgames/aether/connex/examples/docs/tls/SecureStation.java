@@ -28,9 +28,6 @@ import java.util.function.Consumer;
 /** A client that speaks TLS from the first byte. */
 public final class SecureStation implements AutoCloseable {
 
-    private final TransportDriver transport = Transports.select();
-    private final EventLoopGroup group =
-            new MultiThreadIoEventLoopGroup(1, this.transport.ioHandlerFactory());
     private final Protocol protocol = SecureProtocol.create();
     private final ConnexChannel connex = ConnexChannel.forProtocol(this.protocol,
             PacketDirection.TO_INITIATOR, StationProtocol.MAX_FRAME_LENGTH);
@@ -39,6 +36,19 @@ public final class SecureStation implements AutoCloseable {
     public SecureStation(final CryptoStage tls) {
         this.tls = tls;
     }
+
+    // @start region="connect-a-client-with-tls-fields"
+    private final TransportDriver transport = Transports.select();
+    private final EventLoopGroup group =
+            new MultiThreadIoEventLoopGroup(1,
+                    this.transport.ioHandlerFactory());
+
+    @Override
+    public void close() {
+        this.group.shutdownGracefully(0, 5, TimeUnit.SECONDS)
+                .awaitUninterruptibly();
+    }
+    // @end
 
     // @start region="connect-a-client-with-tls-install"
     public Connection connect(String host, int port, ListenerFactory listeners,
@@ -73,9 +83,4 @@ public final class SecureStation implements AutoCloseable {
         return connected.channel();
     }
     // @end
-
-    @Override
-    public void close() {
-        this.group.shutdownGracefully(0, 5, TimeUnit.SECONDS).awaitUninterruptibly();
-    }
 }

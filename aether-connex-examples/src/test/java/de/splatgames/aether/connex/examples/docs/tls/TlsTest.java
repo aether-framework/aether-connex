@@ -15,6 +15,7 @@ import de.splatgames.aether.connex.examples.docs.station.LoginAccepted;
 import de.splatgames.aether.connex.examples.docs.station.LoginListener;
 import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
+import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 import io.netty.handler.ssl.NotSslRecordException;
@@ -53,12 +54,15 @@ class TlsTest {
                 SecureStation station = new SecureStation(clientTls())) {
             for (final String host : new String[] {"localhost", "127.0.0.1"}) {
                 final CompletableFuture<LoginAccepted> ready = new CompletableFuture<>();
+                final CompletableFuture<ReadingStored> stored = new CompletableFuture<>();
                 final Connection connection = station.connect(host, collector.port(),
-                        (phase, established) -> new Station(established, ready, answer -> { }), this.atClient::add);
+                        (phase, established) -> new Station(established, ready, stored::complete), this.atClient::add);
                 connection.send(new Login("north-pier", "secret"));
                 assertThat(ready.get(5, TimeUnit.SECONDS)).isEqualTo(new LoginAccepted(60));
                 connection.send(new Reading(1, -125));
                 assertThat(this.readings.poll(5, TimeUnit.SECONDS)).isEqualTo(new Reading(1, -125));
+                // A close with an unread answer resets the TCP connection, which the server reports as a failure.
+                assertThat(stored.get(5, TimeUnit.SECONDS)).isEqualTo(new ReadingStored(1));
                 connection.close();
             }
         }
