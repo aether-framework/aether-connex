@@ -1,0 +1,4 @@
+id	section	group	order	file	kind	title	stage	state	commit	min_words	max_words	label	sources	depends
+GS-home	get-started	-	0	get-started/home.topic	hub	Aether Connex	A01	todo	-	0	150	Get started	-	-
+RF-reference	reference	-	0	reference/reference.topic	hub	Reference	A01	todo	-	0	150	-	-	-
+RF-glossary	reference	-	10	reference/glossary.topic	reference	Glossary	A00	generated	-	-	-	-	-	-

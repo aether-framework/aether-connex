@@ -1,0 +1,12 @@
+term	type
+acceptor	api.protocol.PacketDirection
+codec	api.codec.Codec
+diagnostic code	api.diagnostic.DiagnosticCode
+direction	api.protocol.PacketDirection
+initiator	api.protocol.PacketDirection
+listener	api.packet.PacketListener
+packet	api.packet.Packet
+packet id	api.registry.PacketRegistry
+phase	api.protocol.PhaseId
+protocol	api.registry.Protocol
+transition	api.registry.PacketRegistry
