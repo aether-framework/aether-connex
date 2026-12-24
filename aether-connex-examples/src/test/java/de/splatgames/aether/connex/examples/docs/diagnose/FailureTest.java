@@ -16,16 +16,21 @@ import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.DecoderException;
+import io.netty.handler.ssl.NotSslRecordException;
 import io.netty.handler.ssl.SslHandler;
 import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -98,6 +103,29 @@ class FailureTest {
         channel.writeInbound(Unpooled.copiedBuffer("GET / HTTP/1.1\r\n\r\n", StandardCharsets.US_ASCII));
         assertThat(this.log.poll()).isEqualTo("TLS refused Connection[peer=embedded, phase=login]");
         assertThat(channel.isOpen()).isFalse();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void theTokenOfAStationWithoutTlsIsNotInTheLog() throws Exception {
+        final byte[] login = "\0\nnorth-pier\6secret".getBytes(StandardCharsets.US_ASCII);
+        final NotSslRecordException raw = new NotSslRecordException(
+                "not an SSL/TLS record: " + HexFormat.of().formatHex(login));
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        final Connection connection = ConnexChannel.forProtocol(this.protocol, PacketDirection.TO_ACCEPTOR,
+                StationProtocol.MAX_FRAME_LENGTH).install(channel,
+                (phase, installing) -> new Collector(installing, known -> true, reading -> { }));
+        channel.pipeline().addLast(new FailureLog(connection, (line, failure) -> {
+            final StringWriter printed = new StringWriter().append(line);
+            if (failure != null) {
+                failure.printStackTrace(new PrintWriter(printed));
+            }
+            this.log.add(printed.toString());
+        }));
+        channel.pipeline().fireExceptionCaught(new DecoderException(raw));
+        channel.pipeline().fireExceptionCaught(raw);
+        assertThat(this.log).hasSize(2).allSatisfy(line -> assertThat(line).startsWith("TLS refused ")
+                .doesNotContain("secret", HexFormat.of().formatHex("secret".getBytes(StandardCharsets.US_ASCII))));
         channel.finishAndReleaseAll();
     }
 

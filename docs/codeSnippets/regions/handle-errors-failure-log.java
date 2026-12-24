@@ -13,11 +13,13 @@ final class FailureLog extends ChannelInboundHandlerAdapter {
         switch (cause) {
             case ProtocolViolationException refused -> this.log.accept(
                     refused.getMessage() + " " + this.connection, null);
-            case IOException lost -> this.log.accept(
-                    "Lost " + this.connection + ": " + lost.getMessage(), null);
             case DecoderException tls
                     when tls.getCause() instanceof SSLException ->
                     this.log.accept("TLS refused " + this.connection, null);
+            case SSLException tls ->
+                    this.log.accept("TLS refused " + this.connection, null);
+            case IOException lost -> this.log.accept(
+                    "Lost " + this.connection + ": " + lost.getMessage(), null);
             default -> this.log.accept(
                     "Failure in our own code, " + this.connection, cause);
         }

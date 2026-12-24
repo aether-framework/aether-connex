@@ -54,6 +54,9 @@
                 <td>TLS failed: no TLS at the other end, or a refused certificate.</td></tr>
             <tr><td>anything else</td><td>you</td><td>Your listener, codec, or policy threw it.</td></tr>
         </table>
+        <warning><p>Never log the text of a failed TLS connection. If the peer sent no TLS, the text contains the bytes that arrived, and these can be a
+            login with its token.</p></warning>
+        <p>For the same reason, keep the content of packets out of the messages of your own exceptions, because this handler logs them.</p>
         <p>Log a <code>ProtocolViolationException</code> and a failure of TLS in one line without a stack trace. On a public port they are part of every day, and a
             stranger must not be able to fill your disk. If your own two programs cause it, one of them has a mistake: the codes are
             in <a href="runtime-problems-and-fixes.topic">runtime problems and fixes</a>.</p>
