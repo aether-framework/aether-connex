@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="test-that-a-packet-is-refused" title="Test that a packet is refused">
+    <link-summary id="summary">Prove in a JUnit test that a peer without a login, with a wrong token, or with too much data is disconnected before it reaches your code.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Let the client break the rule. Then assert that the connection closed and that your code stored
+        nothing. Here, a weather station sends a reading to the collector without a login:</p>
+    <code-block lang="java" src="regions/test-that-a-packet-is-refused-phase.java"/>
+    <p>Check both, because a connection can also close after the damage is done.</p>
+    <p>An honest client cannot send this packet, because its own end refuses it in the phase <code>login</code>. The call of
+        <code>enterPhase</code> moves only the station on. The collector still waits for a login, and
+        <a href="packets-that-do-not-belong.topic">the reading does not belong there</a>.</p>
+    <chapter title="Record the close and the calls" id="record-the-close-and-the-calls">
+        <p>The class records every login, every stored reading, and the end of the connection. Register <code>onClose</code> before
+            the first packet:</p>
+        <code-block lang="java" src="regions/test-that-a-packet-is-refused-connect.java"/>
+        <p>If the collector does not close the connection, <code>awaitUntil</code> fails. The test cannot hang.</p>
+    </chapter>
+    <chapter title="Send a wrong token" id="send-a-wrong-token">
+        <p>A wrong token is different: the packet is valid, so it reaches your listener, and your code closes the connection. The
+            test expects one recorded login and no answer:</p>
+        <code-block lang="java" src="regions/test-that-a-packet-is-refused-token.java"/>
+        <p>The future <code>ready</code> completes when the station receives <code>LoginAccepted</code>. It must stay open here.</p>
+    </chapter>
+    <chapter title="Send more than the limit" id="send-more-than-the-limit">
+        <p>The codec of <code>Login</code> reads a name with <code>readString(64)</code>. A name of 65 bytes closes the connection before
+            a <code>Login</code> object exists, so the list of logins stays empty:</p>
+        <code-block lang="java" src="regions/test-that-a-packet-is-refused-long-name.java"/>
+        <p>The connection does not tell your code why it closed. To check the reason, call the codec without a connection. The exception
+            carries the <tooltip term="diagnostic code">diagnostic code</tooltip>, here <a href="diagnostic-codes.topic" anchor="ac2003"><code>AC2003</code></a>:</p>
+        <code-block lang="java" src="regions/test-that-a-packet-is-refused-code.java"/>
+        <p>The method <code>write</code> does not check the limit. That is why the test can build the name that is too long.</p>
+    </chapter>
+    <chapter title="Check that the rule is the reason" id="check-that-the-rule-is-the-reason">
+        <p>A refusal test also passes if the connection closes for another reason, for example because the codec is broken. Send the same
+            packet once when it is allowed:</p>
+        <code-block lang="java" src="regions/test-that-a-packet-is-refused-counterpart.java"/>
+        <p>If both tests pass, the missing login makes the difference. Keep the two next to each other, and add such a pair for each packet
+            that only a known peer can send.</p>
+    </chapter>
+    <chapter title="Say nothing at all" id="say-nothing-at-all">
+        <p>A peer that connects and stays silent breaks no rule of the protocol, so the connection stays open. If you close such
+            connections with <a href="detect-a-silent-peer.topic">a timer of your own</a>, test it with
+            <code>LocalProtocolTest</code>, where timers and event loops are real.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="let-only-known-peers-in.topic"/>
+            <a href="log-refusals-and-blocked-threads.topic"/>
+        </category>
+    </seealso>
+</topic>

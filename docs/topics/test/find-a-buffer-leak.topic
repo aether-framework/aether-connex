@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="find-a-buffer-leak" title="Find a buffer leak">
+    <link-summary id="summary">When you have to release a Netty buffer and when you do not, how to test that your handler releases it, and how to read a leak report.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Packets, codecs, and listeners never release a buffer. A Netty handler of yours must, and a test can check it. This handler
+        receives one frame at a time and discards it while a collector is paused:</p>
+    <code-block lang="java" src="regions/find-a-buffer-leak-handler.java"/>
+    <p>The call of <code>release</code> is the line that people forget. The test sends a buffer through the handler alone. A count of 0 means that the memory is free again:</p>
+    <code-block lang="java" src="regions/find-a-buffer-leak-test.java"/>
+    <p>Without the release, the count stays 1 and the test fails, each time and without a special setting.</p>
+    <chapter title="Know which buffers are yours" id="which-buffers-are-yours">
+        <p>Whoever receives a buffer last releases it. These are the places where that can be your code:</p>
+        <table>
+            <tr><td>Your code</td><td>What to do</td></tr>
+            <tr><td>Codec, <code>write</code>, listener</td>
+                <td>nothing</td></tr>
+            <tr><td><a href="add-your-own-netty-handler.topic">Netty handler</a></td>
+                <td>pass the message on or release it, once, on every path</td></tr>
+            <tr><td><a href="compress-packets.topic"><code>CompressionStage</code></a></td>
+                <td>pass on or release the buffer that it returns</td></tr>
+            <tr><td>Test with <code>Unpooled.buffer()</code></td>
+                <td>release it in <code>finally</code></td></tr>
+        </table>
+        <p>The stage takes over the buffer that you give it, also if it throws. A codec must not keep its <code>PacketBuffer</code> after it
+            returns, because Netty can use the memory again.</p>
+        <p>After you have passed a buffer on, do not touch it. A second release throws an
+            <code>IllegalReferenceCountException</code>, or takes the buffer away from the code that still uses it.</p>
+    </chapter>
+    <chapter title="Watch all tests for leaks" id="watch-all-tests-for-leaks">
+        <p>Netty can watch every buffer that it takes from a pool or from direct memory. By default it checks only a small sample. Set the
+            level <code>PARANOID</code> for the test process:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml"><![CDATA[<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <systemPropertyVariables>
+            <io.netty.leakDetection.level>PARANOID</io.netty.leakDetection.level>
+        </systemPropertyVariables>
+    </configuration>
+</plugin>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin">tasks.test {
+    systemProperty("io.netty.leakDetection.level", "PARANOID")
+}</code-block>
+            </tab>
+        </tabs>
+        <p>A leak does not fail a test. Netty logs an error that starts with <code>LEAK:</code>, and only after the garbage collector has
+            found the lost buffer. Search the output of the whole build for this word:</p>
+        <code-block lang="shell">mvn test > build.log
+grep "LEAK:" build.log</code-block>
+        <p>No match is a good sign but no proof, because the process can end before the garbage collector runs. The test with the
+            reference count has no such gap.</p>
+    </chapter>
+    <chapter title="Read a leak report" id="read-a-leak-report">
+        <p>Assume that a handler named <code>ForgetfulPauseHandler</code> ignores the message and does nothing else:</p>
+        <code-block lang="java" src="regions/find-a-buffer-leak-mistake.java"/>
+        <p>The report lists who touched the buffer, the last one first. It names the handler that received it and never gave it
+            back:</p>
+        <code-block lang="plain text" src="samples/testing/leak-report.txt"/>
+        <p>A stack trace follows each entry, and the entry <code>Created at</code> shows where the buffer came from. Start with the handler
+            in the first hint. If it passes everything on, the mistake is in the code it calls or in the handler after it.</p>
+    </chapter>
+</topic>

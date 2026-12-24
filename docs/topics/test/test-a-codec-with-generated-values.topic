@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="test-a-codec-with-generated-values" title="Test a codec with generated values">
+    <link-summary id="summary">Find swapped or forgotten fields in a packet with one line of test code that writes and reads a thousand generated values.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Give the codec and a source of random values to
+        <a href="%api%/de/splatgames/aether/connex/testkit/codec/CodecProperties.html"><code>CodecProperties.checkAll</code></a>. It writes each value, reads it back,
+        and fails if anything differs.</p>
+    <p>This class tests two packets of a weather station:</p>
+    <code-block lang="java" src="regions/test-a-codec-with-generated-values-test.java"/>
+    <p>Write one such method for each packet, also if <a href="generate-a-codec-from-a-record.topic">the codec is generated</a>. The
+        annotation processor writes the reading half only, and nothing compares it with your <code>write</code> before a test
+        does.</p>
+    <chapter title="See it find a mistake" id="see-it-find-a-mistake">
+        <p>This packet compiles, and it is wrong. It reads the direction of the wind first and writes the speed first:</p>
+        <code-block lang="java" src="regions/test-a-codec-with-generated-values-wrong.java"/>
+        <p>Both fields have the same type and the same encoding, so the receiver gets two valid numbers in the wrong places. No
+            exception reports it. The test does:</p>
+        <code-block lang="java" src="regions/test-a-codec-with-generated-values-wind.java"/>
+        <p>It fails with the value that broke the codec:</p>
+        <code-block lang="plain text" src="samples/testing/swapped-fields.txt"/>
+        <p>The line <code>input</code> shows what was written, and the line <code>failure</code> what came back. Put the two lines of
+            <code>write</code> into the order in which the codec reads, and the test passes.</p>
+    </chapter>
+    <chapter title="Choose the values" id="choose-the-values">
+        <p>A value source is a function from a random generator to one value. Three rules keep it useful:</p>
+        <list>
+            <li><p>Draw every field at random. Two fields that always hold the same number hide a swap.</p></li>
+            <li><p>Use the whole range that the encoding can carry. <code>writeVarInt</code> takes 0 to 2,097,151, and a value
+                outside throws an <code>IllegalArgumentException</code> in the test.</p></li>
+            <li><p>Stay within the limits of the codec. A name of 65 bytes fails the check, because <code>readString(64)</code>
+                refuses it.</p></li>
+        </list>
+        <p>A record compares an array by identity. If a packet has a <code>byte[]</code>, write <code>equals</code> and
+            <code>hashCode</code> with <code>Arrays</code>, or a correct codec fails.</p>
+    </chapter>
+    <chapter title="Read the name of the property" id="read-the-name-of-the-property">
+        <p>The first line of a failure names one of four properties:</p>
+        <table>
+            <tr><td>Property</td><td>What must hold</td><td>Usual mistake</td></tr>
+            <tr><td><code>ROUND_TRIP</code></td><td>reading returns the value and uses all its bytes</td>
+                <td>swapped or forgotten field</td></tr>
+            <tr><td><code>CANONICITY</code></td><td>bytes that can be read are written the same way again</td>
+                <td>the codec accepts two spellings of one value</td></tr>
+            <tr><td><code>SPLIT_INVARIANCE</code></td><td>a buffer made of several parts gives the same value</td>
+                <td>code that expects one block of memory</td></tr>
+            <tr><td><code>PROGRESS</code></td><td>reading uses at least one byte or refuses</td>
+                <td>a loop that reads nothing</td></tr>
+        </table>
+        <p>A packet without fields fails <code>PROGRESS</code>, because it has no byte to read. For such a packet call
+            <code>roundTrip</code>, <code>canonicity</code>, and <code>splitInvariance</code> one by one.</p>
+    </chapter>
+    <chapter title="Try other values" id="try-other-values">
+        <p>Every run checks the same 1,000 values, so a failure on the build server also appears on your machine. Two system
+            properties of the test process change that:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="shell">mvn test -Daether.connex.testkit.seed=random \
+    -Daether.connex.testkit.trials=100000</code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin">tasks.test {
+    systemProperty("aether.connex.testkit.seed", "random")
+    systemProperty("aether.connex.testkit.trials", "100000")
+}</code-block>
+            </tab>
+        </tabs>
+        <p>The last line of a failure contains the seed that was used. Set it instead of <code>random</code> to get the same failure
+            again.</p>
+    </chapter>
+    <chapter title="Notice a changed wire format" id="notice-a-changed-wire-format">
+        <p>Generated values compare the two halves of one codec. If you change both halves together, the test passes, and a station
+            with the old version no longer understands you. For a protocol in use, also compare one value with its bytes:</p>
+        <code-block lang="java" src="regions/test-a-codec-with-generated-values-bytes.java"/>
+        <p>The packet id is not part of these bytes. If this test fails after a change, the change needs
+            <a href="change-a-protocol-safely.topic">a plan for old and new clients</a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="read-untrusted-data-in-a-codec.topic"/>
+        </category>
+    </seealso>
+</topic>

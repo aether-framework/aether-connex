@@ -1,0 +1,4 @@
+Codec property ROUND_TRIP falsified on trial 1 of 1000.
+  input:   Wind[degrees=211, speed=12]
+  failure: java.lang.AssertionError: a decode returned Wind[degrees=12, speed=211] from an encoding of Wind[degrees=211, speed=12]
+  reproduce with -Daether.connex.testkit.seed=20260101 -Daether.connex.testkit.trials=1000
