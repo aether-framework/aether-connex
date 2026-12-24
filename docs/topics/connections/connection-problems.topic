@@ -25,7 +25,8 @@
         </table>
         <p>If neither log has an entry, one of the programs called <code>close()</code> on purpose, or it ended. A wrong token is the
             usual case.</p>
-        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> explains each of these messages. <a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> goes through the
+        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> explains each of these messages.</p>
+        <p><a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> goes through the
             steps in order.</p>
     </chapter>
     <chapter title="It connects, and then nothing happens" id="nothing-happens">
