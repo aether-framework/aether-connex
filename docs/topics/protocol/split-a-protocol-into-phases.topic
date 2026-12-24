@@ -47,7 +47,7 @@
         <p>Let the end that is still sending finish the phase. The collector asks with <code>StartService</code> and stays where it is.
             The station answers with <code>ServiceReady</code>, its last packet of <code>reporting</code>, and both
             ends move at that packet.</p>
-        <p>The table gets a new phase, one new packet for each direction, and <code>ReadingStored</code> in both phases:</p>
+        <p>The table gets a new phase, one new packet for each direction, and <code>ReadingStored</code> in the new phase, too. These lines are added to the table:</p>
         <code-block lang="java" src="regions/split-a-protocol-into-phases-table.java"/>
         <p>The collector starts with
             <code>connection.send(new StartService())</code>. <code>enterPhase</code> moves only the end that calls it, and

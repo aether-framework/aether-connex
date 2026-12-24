@@ -35,7 +35,7 @@ class LoginTest {
 
     private static final Duration LONG = Duration.ofSeconds(30);
 
-    private final StationTokens tokens = new StationTokens(Map.of("north-pier", "secret"));
+    private static final Map<String, String> TOKENS = Map.of("north-pier", "secret");
 
     private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1);
 
@@ -77,7 +77,7 @@ class LoginTest {
     @Test
     void aStationThatLoggedInInTimeStays() throws Exception {
         final Protocol protocol = StationProtocol.create();
-        try (Connex.Server server = open(protocol, Duration.ofMillis(300))) {
+        try (Connex.Server server = open(Duration.ofMillis(300))) {
             final Connection connection = Connex.client(protocol, server.localAddress(),
                     StationProtocol.MAX_FRAME_LENGTH, this::station);
             connection.onClose(ended -> this.answers.add("closed"));
@@ -94,7 +94,7 @@ class LoginTest {
         final BlockingQueue<String> asked = new LinkedBlockingQueue<>();
         final Predicate<Login> known = login -> {
             asked.add(login.token());
-            return this.tokens.isKnown(login);
+            return new StationTokens(TOKENS).isKnown(login);
         };
         try (Connex.Server server = Connex.server(StationProtocol.create(), ANY_PORT,
                 StationProtocol.MAX_FRAME_LENGTH, new LoginDeadline(known, this.log::add, this.timer, LONG));
@@ -112,7 +112,7 @@ class LoginTest {
     /** Logs in, or stays silent for {@code null}, and tells what came first. */
     private String logIn(final Login login, final Duration limit) throws Exception {
         final Protocol protocol = StationProtocol.create();
-        try (Connex.Server server = open(protocol, limit)) {
+        try (Connex.Server server = open(limit)) {
             final Connection connection = Connex.client(protocol, server.localAddress(),
                     StationProtocol.MAX_FRAME_LENGTH, this::station);
             connection.onClose(ended -> this.answers.add("closed"));
@@ -129,9 +129,8 @@ class LoginTest {
         }
     }
 
-    private Connex.Server open(final Protocol protocol, final Duration limit) throws IOException {
-        return Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
-                new LoginDeadline(this.tokens::isKnown, this.log::add, this.timer, limit));
+    private Connex.Server open(final Duration limit) throws IOException {
+        return LoginServer.start(ANY_PORT, TOKENS, this.log::add, this.timer, limit);
     }
 
     private PacketListener station(final PhaseId phase, final Connection connection) {
