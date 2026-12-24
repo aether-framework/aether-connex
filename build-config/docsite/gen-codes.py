@@ -13,6 +13,8 @@ in the source fails here. The TSV may leave out the end of a long message. ' || 
 
 Meaning and cure are XML text with <code> as the only element. Together they have at most 40 words.
 
+SYMPTOMS names the page and chapter that tell the causes of a code apart. The page check looks up these links.
+
 The command exits with 0 on success, 1 when --check finds drift, and 2 for malformed inputs.
 """
 from __future__ import annotations
@@ -54,13 +56,32 @@ REPORTERS = {
     "Parser": "the schema parser",
     "PacketTree": "the packet tree",
 }
+# A code from the bytes of a packet says at which end to look, not which part of the library noticed it.
+RECEIVED_BANDS = {2, 4}
+RECEIVER = "the end that receives the packet"
+ENDS = {
+    2009: "a codec that you compose",
+    2013: "a codec that you compose",
+    4012: "the end whose listener made the call",
+}
+# Where a page explains the causes of a code: the topic, and the id of the chapter if it is not the code itself.
+RUNTIME, SECURITY, DEFINITION = "runtime-problems-and-fixes", "encryption-problems", "protocol-definition-problems"
+SYMPTOMS = {
+    **{number: (DEFINITION, f"ac{number}") for number in (1000, 1001, 1003, 1008, 1016, 1019, 5000, 5003, 5004, 5007, 5010, 5016)},
+    **{number: (SECURITY, f"ac{number}") for number in (1018, 3000, 3002, 3004, 3005, 3006)},
+    **{number: (SECURITY, "ac3001-ac3003") for number in (3001, 3003)},
+    **{number: (RUNTIME, f"ac{number}") for number in (2003, 2011, 4010, 4012, 4013)},
+    **{number: (RUNTIME, "ac2004-ac4011") for number in (2004, 4011)},
+}
 BANDS = {
     1: ("Define a protocol", "These codes name mistakes in your own definition. Most of them arrive together in one "
         "<code>ProtocolDefinitionException</code> when you call <code>build()</code>."),
     2: ("Frames, buffers, and codecs", "The bytes of a packet are not what the codec expects. Only <code>AC2009</code> and "
-        "<code>AC2013</code> are different: they name a mistake in a codec that you compose."),
+        "<code>AC2013</code> are different: they name a mistake in a codec that you compose. For all others, the end that receives "
+        "the packet reports the code and closes the connection. The cause is often at the sender."),
     3: ("Compression and encryption", "These codes belong to phases that compress or encrypt."),
-    4: ("Packets that reach your code", "The frame is complete, but the packet cannot be handed to a listener as it is."),
+    4: ("Packets that reach your code", "The frame is complete, but the packet cannot be handed to a listener as it is. "
+        "The end that receives the packet reports the code and closes the connection. Only <code>AC4012</code> leaves it open."),
     5: ("Annotations and schema files", "These codes appear while you build your project or parse a schema file."),
     6: ("Migration", "This code belongs to packets that are converted from one version to another."),
 }
@@ -230,9 +251,21 @@ def title(code: Code) -> str:
     return f"AC{code.number}: {words}"
 
 
-def reported_by(reporters: tuple[str, ...]) -> str:
-    """Say who reports a code."""
-    return "Reported by " + " and ".join(reporters) + "."
+def reported_by(code: Code) -> str:
+    """Say who reports a code: the end of the connection if a packet caused it, and the part of the library otherwise."""
+    if code.number in ENDS:
+        return f"Reported by {ENDS[code.number]}."
+    if code.number // 1000 in RECEIVED_BANDS:
+        return f"Reported by {RECEIVER}."
+    return "Reported by " + " and ".join(code.reporters) + "."
+
+
+def symptom_link(number: int) -> list[str]:
+    """Return the line that leads from a code to the chapter about its causes, or nothing."""
+    if number not in SYMPTOMS:
+        return []
+    page, chapter = SYMPTOMS[number]
+    return [f'            <p><a href="{page}.topic" anchor="{chapter}">Find the cause of AC{number}</a>.</p>']
 
 
 def render(codes: list[Code]) -> str:
@@ -248,9 +281,10 @@ def render(codes: list[Code]) -> str:
         '    <link-summary id="summary">Look up a diagnostic code of Aether Connex, from AC1000 to AC6000: the message, what it '
         "means, and what to change.</link-summary>",
         '    <web-summary rel="summary"/>',
-        "    <p>Aether Connex names most mistakes with a code. A code keeps its meaning in later versions. Search this page for "
-        "the number from your log or build output.</p>",
-        "    <p>A name in braces stands for a value of your program. Messages are wrapped here, and long ones are cut.</p>",
+        "    <p>Aether Connex names most mistakes with a code. A code keeps its meaning in later versions. Search for "
+        "the code, not for the whole message: messages are wrapped here, and long ones are cut.</p>",
+        "    <p>A name in braces stands for a value of your program. Messages without a code are in "
+        '<a href="runtime-problems-and-fixes.topic">runtime problems and fixes</a>.</p>',
     ]
     for band, (name, introduction) in BANDS.items():
         members = [code for code in codes if code.number // 1000 == band]
@@ -262,9 +296,10 @@ def render(codes: list[Code]) -> str:
             message = "\n\n".join(textwrap.fill(text, MESSAGE_WIDTH, break_long_words=False, break_on_hyphens=False) for text in code.messages)
             lines.extend((
                 f'        <chapter title={quoteattr(title(code))} id="ac{code.number}">',
-                f"            <p>{code.meaning} {reported_by(code.reporters)}</p>",
+                f"            <p>{code.meaning} {reported_by(code)}</p>",
                 f'            <code-block lang="plain text">{escape(message)}</code-block>',
                 f"            <p>{code.cure}</p>",
+                *symptom_link(code.number),
                 "        </chapter>",
             ))
         lines.append("    </chapter>")
@@ -314,11 +349,20 @@ def self_test() -> int:
         content = render(read_codes(root))
         for fragment in (
             'title="AC2005: string not valid UTF-8" id="ac2005"', 'The "name" has {count} bytes, and {maximum} fit.</code-block>',
-            "No text &lt;here&gt;.\n\nEmpty.", "Too long. Reported by the packet buffer.", 'depth="1"',
+            "No text &lt;here&gt;.\n\nEmpty.", "Too long. Reported by the end that receives the packet.", 'depth="1"',
+            '<p><a href="runtime-problems-and-fixes.topic" anchor="ac2003">Find the cause of AC2003</a>.</p>',
         ):
             if fragment not in content:
                 raise AssertionError(f"missing generated fragment: {fragment}")
-        if content.index("ac2003") > content.index("ac2005") or "ac1xxx" in content:
+        if "cause of AC2005" in content:
+            raise AssertionError("a code without a chapter about its causes got a link")
+        sample = {number: Code(number, "X", ("the parser", "the tree"), (), "", "") for number in (2005, 2009, 4012, 5000)}
+        if [reported_by(sample[number]) for number in sorted(sample)] != [
+            "Reported by the end that receives the packet.", "Reported by a codec that you compose.",
+            "Reported by the end whose listener made the call.", "Reported by the parser and the tree.",
+        ]:
+            raise AssertionError("the wrong end or part of the library was named")
+        if content.index('id="ac2003"') > content.index('id="ac2005"') or "ac1xxx" in content:
             raise AssertionError("codes are not in order, or an empty band was written")
         if write_or_check(root, content, True) != 1 or write_or_check(root, content, False) or write_or_check(root, content, True):
             raise AssertionError("drift of the page was judged wrongly")
