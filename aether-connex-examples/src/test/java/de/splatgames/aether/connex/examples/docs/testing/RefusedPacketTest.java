@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 // @start region="test-that-a-packet-is-refused-connect"
 class RefusedPacketTest extends EmbeddedProtocolTest {
@@ -50,6 +51,17 @@ class RefusedPacketTest extends EmbeddedProtocolTest {
         initiatorSide().send(new Reading(1, -125));
 
         awaitUntil(this.closed::isDone);
+        assertEquals(List.of(), this.stored);
+    }
+    // @end
+
+    // @start region="test-that-a-packet-is-refused-no-id"
+    @Test
+    void aReadingHasNoIdBeforeTheLogin() {
+        connectStation();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> initiatorSide().send(new Reading(1, -125)));
         assertEquals(List.of(), this.stored);
     }
     // @end

@@ -3,6 +3,7 @@ interface StationConversation {
     void connect(Protocol protocol, ListenerFactory acceptor,
                  ListenerFactory initiator, int maxFrameLength);
 
+    Connection acceptorSide();
     Connection initiatorSide();
 
     void awaitUntil(BooleanSupplier condition);
@@ -20,6 +21,8 @@ interface StationConversation {
 
         initiatorSide().send(new Login("north-pier", "secret"));
         awaitUntil(ready::isDone);
+        awaitUntil(() -> acceptorSide().phase()
+                .equals(StationProtocol.REPORTING));
         initiatorSide().send(new Reading(1, -125));
         awaitUntil(() -> stored.size() == 1);
         assertEquals(new Reading(1, -125), stored.getFirst());

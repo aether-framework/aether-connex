@@ -17,23 +17,23 @@
                 <td>values arrive swapped, or the connection closes</td>
                 <td><a href="test-a-codec-with-generated-values.topic">generated values</a></td></tr>
             <tr><td>One end does not move to the next phase</td>
-                <td>the next packet closes the connection</td>
+                <td>the next packet is refused, and the connection usually closes</td>
                 <td><a href="test-a-conversation-without-a-socket.topic">a conversation</a></td></tr>
-            <tr><td>A packet is registered in <code>login</code> that needs a login first</td>
+            <tr><td>A packet that needs a login is already registered in the phase <code>login</code></td>
                 <td>strangers reach your code</td>
                 <td><a href="test-that-a-packet-is-refused.topic">a refusal</a></td></tr>
             <tr><td>A listener shares data with another thread without care</td>
                 <td>wrong results in some runs</td>
-                <td><a href="test-over-a-real-connection.topic">real threads</a></td></tr>
+                <td>real threads can find it, but a passing test is no proof</td></tr>
             <tr><td>Your own Netty handler does not release a buffer</td>
                 <td>memory use grows until the process fails</td>
                 <td><a href="find-a-buffer-leak.topic">a reference count</a></td></tr>
         </table>
-        <p>Begin with the codecs, because a wrong codec breaks every other test as well. Then write one conversation for each phase, and
+        <p>Begin with the codecs, because a wrong codec breaks every other test as well. Then write one conversation that goes through every phase, and
             one refusal for each packet that only a known peer can send.</p>
     </chapter>
     <chapter title="Why a refusal needs its own test" id="why-a-refusal-needs-its-own-test">
-        <p>A weather station logs in at a collector and then sends readings. The test of this conversation passes, and it still
+        <p>A weather station (client) logs in at a collector (server) and then sends readings. The test of this conversation passes, and it still
             says nothing about a peer that skips the login. If somebody registers <code>Reading</code> in the phase
             <code>login</code> by mistake, the good conversation goes on as before.</p>
         <p>Only a test that sends the reading too early notices the difference. It expects two things: the connection closes, and
@@ -41,7 +41,8 @@
             change.</p>
     </chapter>
     <chapter title="Which of the three tiers to use" id="which-tier">
-        <p>The testkit has three base classes with the same four methods for tests. They differ in what lies between the two ends. Each of them is
+        <p>The testkit has three base classes with the same four methods: <code>connect</code>, <code>acceptorSide</code>, <code>initiatorSide</code>, and
+            <code>awaitUntil</code>. They differ in what lies between the two ends. Each of them is
             called a tier:</p>
         <table>
             <tr><td>Base class</td><td>Between the ends</td><td>Threads</td><td>Use it for</td></tr>
@@ -55,21 +56,23 @@
                 <td>TCP on the loopback address</td><td>event loops of Netty</td>
                 <td>one or two complete conversations</td></tr>
         </table>
-        <p>Start with the embedded tier. When <code>send</code> returns, the peer's listener has already run, so a failing test
-            fails at once and in the same way each time. This holds for every phase that is not
-            <a href="run-slow-work-off-the-event-loop.topic">offloaded to other threads</a>.</p>
+        <p>An event loop is the thread on which Netty runs the listeners of a connection. An
+            <a href="run-slow-work-off-the-event-loop.topic">offloaded phase</a> runs them on other threads.</p>
+        <p>Start with the embedded tier. When <code>send</code> returns in the test method, the peer's listener has already run. A
+            failing test therefore fails at once and in the same way each time. This holds for every phase that is not offloaded.</p>
         <p>The embedded tier hides everything that needs a second thread. Two listeners never run at the same time there, a frame
-            always arrives whole, and every thread counts as the right one. A test for such a case passes on the embedded tier
-            without testing anything. Use <code>LocalProtocolTest</code> for it.</p>
+            always arrives whole, and a call from the wrong thread is not noticed. A test for such a case can pass there without
+            testing anything, or fail although the protocol is right. Use <code>LocalProtocolTest</code> for it.</p>
     </chapter>
     <chapter title="What a tier does not contain" id="what-a-tier-does-not-contain">
         <p>A tier connects one acceptor, the end that accepts, with one initiator, the end that opens the connection. It uses your
             protocol table, your packets, and your listeners. It does not run your start-up code: the address, the choice of the
             transport, and the encryption are missing.</p>
         <p>For those parts, start your real server on port 0 in a test and connect to it. The same goes for a rule that concerns several
-            connections, such as a limit for each address.</p>
+            connections, such as a limit for each address. <a href="test-over-a-real-connection.topic" anchor="connect-two-clients">A
+            test with a real server</a> shows how.</p>
         <p>A conversation can also stop in the middle. Connex has no time limit for a silent peer, so a rule such as "log in within ten
-            seconds" is code of yours. <a href="detect-a-silent-peer.topic">The timer for it</a> needs a test in which the station sends
+            seconds" is code of yours. <a href="let-only-known-peers-in.topic" anchor="deadline">The timer for it</a> needs a test in which the station sends
             nothing.</p>
     </chapter>
     <chapter title="Predict the result" id="predict-the-result">
@@ -79,7 +82,7 @@
             <tr><td>Change</td><td>Generated values</td><td>Full conversation</td><td>Reading without a login</td></tr>
             <tr><td>The collector no longer calls <code>enterPhase</code></td>
                 <td>passes</td><td>fails</td><td>passes</td></tr>
-            <tr><td><code>Reading</code> is registered in <code>login</code> too</td>
+            <tr><td><code>Reading</code> is registered in <code>login</code> too, with the same id</td>
                 <td>passes</td><td>passes</td><td>fails</td></tr>
             <tr><td><code>Reading.write</code> forgets the temperature</td>
                 <td>fails</td><td>fails</td><td>passes</td></tr>

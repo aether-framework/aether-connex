@@ -17,8 +17,8 @@
             <a href="what-to-test-in-a-protocol.topic" summary="Which test finds which mistake."/>
             <a href="test-that-a-packet-is-refused.topic" summary="Prove that a peer without a login is disconnected."/>
             <a href="test-a-codec-with-generated-values.topic" summary="Find swapped or forgotten fields."/>
-            <a href="test-over-a-real-connection.topic" summary="Real threads, a socket, frames in pieces, two clients."/>
-            <a href="find-a-buffer-leak.topic" summary="For your own Netty handlers."/>
+            <a href="test-over-a-real-connection.topic" summary="When threads or the network matter."/>
+            <a href="find-a-buffer-leak.topic" summary="Check that your own Netty handler releases its memory."/>
         </primary>
         <secondary>
             <title>Diagnose</title>

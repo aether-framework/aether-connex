@@ -3,12 +3,13 @@
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
        id="test-a-codec-with-generated-values" title="Test a codec with generated values">
-    <link-summary id="summary">Find swapped or forgotten fields in a packet with one line of test code that writes and reads a thousand generated values.</link-summary>
+    <link-summary id="summary">Find swapped or forgotten fields in a packet with one call that writes and reads a thousand generated values.</link-summary>
     <web-summary rel="summary"/>
     <p>Give the codec and a source of random values to
         <a href="%api%/de/splatgames/aether/connex/testkit/codec/CodecProperties.html"><code>CodecProperties.checkAll</code></a>. It writes each value, reads it back,
         and fails if anything differs.</p>
-    <p>This class tests two packets of a weather station:</p>
+    <p>This class tests two packets that a weather station (client) sends, from
+        <a href="station-example.topic">the station example</a>:</p>
     <code-block lang="java" src="regions/test-a-codec-with-generated-values-test.java"/>
     <p>Write one such method for each packet, also if <a href="generate-a-codec-from-a-record.topic">the codec is generated</a>. The
         annotation processor writes the reading half only, and nothing compares it with your <code>write</code> before a test
@@ -25,11 +26,12 @@
             <code>write</code> into the order in which the codec reads, and the test passes.</p>
     </chapter>
     <chapter title="Choose the values" id="choose-the-values">
-        <p>A value source is a function from a random generator to one value. Three rules keep it useful:</p>
+        <p>A value source is a function from a random generator to one value. The upper bound of <code>nextInt</code> is not a
+            possible result, so the sample names a number that is one higher. Three rules keep the values useful:</p>
         <list>
             <li><p>Draw every field at random. Two fields that always hold the same number hide a swap.</p></li>
             <li><p>Use the whole range that the encoding can carry. <code>writeVarInt</code> takes 0 to 2,097,151, and a value
-                outside throws an <code>IllegalArgumentException</code> in the test.</p></li>
+                outside throws an <code>IllegalArgumentException</code> in the test. </p></li>
             <li><p>Stay within the limits of the codec. A name of 65 bytes fails the check, because <code>readString(64)</code>
                 refuses it.</p></li>
         </list>
@@ -67,14 +69,17 @@
 }</code-block>
             </tab>
         </tabs>
-        <p>The last line of a failure contains the seed that was used. Set it instead of <code>random</code> to get the same failure
-            again.</p>
+        <p>The last line of a failure contains the seed and the number of values. Set both to get the same failure again.</p>
     </chapter>
     <chapter title="Notice a changed wire format" id="notice-a-changed-wire-format">
         <p>Generated values compare the two halves of one codec. If you change both halves together, the test passes, and a station
             with the old version no longer understands you. For a protocol in use, also compare one value with its bytes:</p>
         <code-block lang="java" src="regions/test-a-codec-with-generated-values-bytes.java"/>
-        <p>The packet id is not part of these bytes. If this test fails after a change, the change needs
+        <p>To get the expected text, run the test once with the version that is in use, and copy the value from the failure. Here,
+            <code>01</code> is the number and <code>f901</code> the temperature. The packet id is not part of these bytes.</p>
+        <p><code>Unpooled.buffer()</code> creates a byte buffer of Netty. The test created it, so the test gives the memory back with
+            <code>release</code>.</p>
+        <p>If this test fails after a change, the change needs
             <a href="change-a-protocol-safely.topic">a plan for old and new clients</a>.</p>
     </chapter>
     <seealso>

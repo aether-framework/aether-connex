@@ -36,7 +36,8 @@ class StationLoginTest extends EmbeddedProtocolTest {
 
         initiatorSide().send(new Login("north-pier", "secret"));
         awaitUntil(this.ready::isDone);
-        assertEquals(StationProtocol.REPORTING, acceptorSide().phase());
+        awaitUntil(() -> acceptorSide().phase()
+                .equals(StationProtocol.REPORTING));
         assertEquals(StationProtocol.REPORTING, initiatorSide().phase());
 
         initiatorSide().send(new Reading(1, -125));
