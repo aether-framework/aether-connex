@@ -14,7 +14,7 @@
         <step><p>Close clients that fall silent after the login. Connex never closes a silent connection by itself: <a href="detect-a-silent-peer.topic">Detect a silent peer</a>.</p></step>
         <step><p>Limit how many packets a client can send. <a href="what-a-hostile-peer-can-try.topic" anchor="correct-packets-with-bad-intent">Correct packets with bad intent</a> has a class for it.</p></step>
         <step><p>Search your <tooltip term="listener">listeners</tooltip> for calls that wait, such as a database or a file. <a href="run-slow-work-off-the-event-loop.topic">Run them off the event loop</a>.</p></step>
-        <step><p>Add a log provider and limit the size of the log files, because strangers scan for open ports all the time. A refused connection must appear as a line in <a href="log-refusals-and-blocked-threads.topic">the log</a>.</p></step>
+        <step><p>Add a logging library and limit the size of the log files, because strangers scan for open ports all the time. A refused connection must appear as a line in <a href="log-refusals-and-blocked-threads.topic">the log</a>.</p></step>
         <step><p>Set <a href="put-a-server-on-the-internet.topic" anchor="limit-the-process">limits for the process</a>, and run it as a user without special rights. Open only this one port in the firewall. Ports for administration, metrics, and debugging stay closed.</p></step>
         <step><p>Update Connex, Netty, and the JDK to their latest patch releases, and test the server from outside.</p></step>
     </procedure>
@@ -54,10 +54,10 @@ WantedBy=multi-user.target</code-block>
     </chapter>
     <chapter title="Test it from outside" id="test-it-from-outside">
         <p>Run these commands from another network, with the address of your server. The first connects and says nothing. It must end by itself after the time for the login:</p>
-        <code-block lang="shell">time nc -d collector.example.com 7000</code-block>
-        <p>With <code>-d</code>, <code>nc</code> does not wait for your keyboard. If your <code>nc</code> does not know the option, use Bash instead: <code>time bash -c 'cat &lt; /dev/tcp/collector.example.com/7000'</code>.</p>
+        <code-block lang="shell">time nc -d collector.example.com 4100</code-block>
+        <p>With <code>-d</code>, <code>nc</code> does not wait for your keyboard. If your <code>nc</code> does not know the option, use Bash instead: <code>time bash -c 'cat &lt; /dev/tcp/collector.example.com/4100'</code>.</p>
         <p>The second sends something that is not your protocol. It must fail at once, with an empty reply, a reset connection, or a TLS error:</p>
-        <code-block lang="shell">curl --max-time 5 collector.example.com:7000</code-block>
+        <code-block lang="shell">curl --max-time 5 collector.example.com:4100</code-block>
         <p>Then connect a real station and check that its reading arrives. Keep the limits in your tests, too. In this one, <code>collector</code> starts the server with a short time for the login:</p>
         <code-block lang="java" src="regions/put-server-test-silent.java"/>
         <p>After the release, look at the log on the first day. Many refusals from strangers are normal. A refusal with the name of one of your stations is not, and <a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> helps with it.</p>

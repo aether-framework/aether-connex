@@ -16,6 +16,7 @@ public final class VersionedCollector
     private final Predicate<Login> known;
     private final StationVersions versions;
     private final Consumer<Reading> store;
+    private boolean decided;
 
     public VersionedCollector(Connection connection, Predicate<Login> known,
                               StationVersions versions, Consumer<Reading> store) {
@@ -41,6 +42,10 @@ public final class VersionedCollector
 
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;

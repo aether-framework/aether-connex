@@ -17,7 +17,7 @@
     <chapter title="Get the address of the station" id="get-the-address-of-the-station">
         <p><code>remoteAddress()</code> returns the address of the balancer. A limit per address then counts all stations as one, so set it on the balancer, or the <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">doorkeeper</a> refuses the 21st station. To recognize a station, use the name from its login.</p>
         <p>If you need the real address, the balancer can send it in front of the first packet with the <code>PROXY</code> protocol. Set the balancer to version 1, the text form. It is one line:</p>
-        <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 7000</code-block>
+        <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 4100</code-block>
         <p>Connex does not know this line. It takes the letter P for a frame of 80 bytes and waits for them, or closes the connection with <code>AC4010</code>. So a Netty handler has to read the line before TLS and the protocol start:</p>
         <code-block lang="java" src="regions/load-balancer-proxy-line.java" collapsible="true" collapsed-title="ProxyLine.java"/>
         <p>It closes a connection that starts with anything else, also with the binary version 2. In the <code>ChannelInitializer</code> of <a href="encrypt-a-server-with-tls.topic">your server with TLS</a>, it takes the place of the two calls that start TLS and install the protocol. They move into a method that runs when the line has arrived:</p>
@@ -39,7 +39,7 @@
         <p>A connection stays on its server for its whole life. After you add a second server, only new connections go there.</p>
     </chapter>
     <chapter title="In a container" id="in-a-container">
-        <p>Three things differ from a program on your own machine. Listen on all addresses with <code>new InetSocketAddress(7000)</code>, because <code>localhost</code> inside the container is not reachable from outside. Give the container more memory than the Java heap and Netty's buffers together, because threads and classes need memory, too.</p>
+        <p>Three things differ from a program on your own machine. Listen on all addresses with <code>new InetSocketAddress(4100)</code>, because <code>localhost</code> inside the container is not reachable from outside. Give the container more memory than the Java heap and Netty's buffers together, because threads and classes need memory, too.</p>
         <p>The third is the end. The container sends a signal to its first process, so that process must be Java and not a shell:</p>
         <code-block lang="plain text">ENTRYPOINT ["java", "-Xmx512m",
     "-XX:MaxDirectMemorySize=256m", "-jar", "/app/collector.jar"]</code-block>

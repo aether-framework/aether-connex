@@ -15,6 +15,7 @@ public final class JoinedLaterCollector
     private final Connection connection;
     private final Predicate<Login> known;
     private final Consumer<Reading> store;
+    private boolean decided;
 
     public JoinedLaterCollector(Connection connection, Predicate<Login> known, Consumer<Reading> store) {
         this.connection = connection;
@@ -36,6 +37,10 @@ public final class JoinedLaterCollector
     // @start region="agree-version-added-later-login"
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;

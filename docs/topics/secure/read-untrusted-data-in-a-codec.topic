@@ -36,7 +36,7 @@
     <chapter title="Test it with hostile bytes" id="test-it-with-hostile-bytes">
         <p>Write down what an attacker would send, and check the code of each refusal. A test that only expects some exception also passes when the codec fails for the wrong reason:</p>
         <code-block lang="java" src="regions/untrusted-data-hostile.java"/>
-        <p>Then let the test kit look for cases that you did not think of. It checks that values come back unchanged, and it reads damaged input:</p>
+        <p>Then let the testkit look for cases that you did not think of. It checks that values come back unchanged, and it reads damaged input:</p>
         <code-block lang="java" src="regions/untrusted-data-properties.java"/>
         <p>This check also fails if <code>decode</code> throws anything but a <code>ProtocolViolationException</code>. <a href="test-a-codec-with-generated-values.topic">Test a codec with generated values</a> explains how to read a failure.</p>
     </chapter>

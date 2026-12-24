@@ -41,7 +41,7 @@ class LoadBalancerTest {
     private static final byte[] LOGIN =
             HexFormat.of().parseHex("13" + "00" + "0a6e6f7274682d70696572" + "06736563726574");
     private static final Login KNOWN = new Login("north-pier", "secret");
-    private static final String LINE = "PROXY TCP4 192.0.2.7 192.0.2.1 50000 7000\r\n";
+    private static final String LINE = "PROXY TCP4 192.0.2.7 192.0.2.1 50000 4100\r\n";
 
     private final ConnexChannel connex = ConnexChannel.forProtocol(StationProtocol.create(),
             PacketDirection.TO_ACCEPTOR, StationProtocol.MAX_FRAME_LENGTH);
@@ -109,9 +109,9 @@ class LoadBalancerTest {
             for (final String start : new String[] {
                 "GET / HTTP/1.1\r\n",
                 "x".repeat(107),
-                "PROXY TCP4 localhost 192.0.2.1 50000 7000\r\n",
-                "PROXY TCP4 300.1.1.1 192.0.2.1 50000 7000\r\n",
-                "PROXY UNKNOWN 192.0.2.7 192.0.2.1 50000 7000\r\n",
+                "PROXY TCP4 localhost 192.0.2.1 50000 4100\r\n",
+                "PROXY TCP4 300.1.1.1 192.0.2.1 50000 4100\r\n",
+                "PROXY UNKNOWN 192.0.2.7 192.0.2.1 50000 4100\r\n",
                 "PROXY UNKNOWN\r\n",
                 "\r\n\r\n\0\r\nQUIT\n"}) {
                 assertThat(answerTo(server, bytes(start))).as(start).isEqualTo(-1);

@@ -32,7 +32,7 @@
                 <code-block lang="java" src="regions/agree-version-station.java"/>
             </tab>
         </tabs>
-        <p><code>versions</code> remembers who uses which version, for <a href="roll-out-a-new-protocol-version.topic" anchor="know-who-speaks-the-old-version">the day you remove the old one</a>. Leave the line out if you do not need it.</p>
+        <p>The field <code>decided</code> allows one login for each connection. <code>versions</code> remembers who uses which version, for <a href="roll-out-a-new-protocol-version.topic" anchor="know-who-speaks-the-old-version">the day you remove the old one</a>. Leave the line out if you do not need it.</p>
         <p>After connecting, the station says hello and waits for the future <code>ready</code>. The time limit is necessary, because a collector that never answers looks like a slow one:</p>
         <code-block lang="java" src="regions/agree-version-start.java"/>
         <p>On the collector, a station that connects and says nothing stays in <code>hello</code>. Close it after some seconds with <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">the <code>Doorkeeper</code></a>, and give it <code>Set.of(REPORTING_1, REPORTING_2)</code> as the phases after the login.</p>

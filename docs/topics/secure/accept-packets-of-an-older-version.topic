@@ -29,7 +29,7 @@
     <chapter title="With many versions, describe each step" id="migrate-step-by-step">
         <p>For one or two changed packets, the codecs shown so far are the shortest way. With many versions, a codec for each old version repeats every change.</p>
         <p>A migrator describes only the step from one version to the next. Connex does not join steps. For version 1 to 3, call the migrators one after the other, or let <a href="migrate-packets-with-datafixers.topic">Aether Datafixers</a> do it.</p>
-        <p>The migrator is in a module of its own. The bill of materials that <a href="install.topic">your build imports</a> sets the version:</p>
+        <p>The migrator is in a module of its own. The BOM that <a href="install.topic">your build imports</a> sets the version:</p>
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
                 <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>

@@ -10,7 +10,7 @@
     <p>The fix names the version that it starts from and the one that it leads to, here versions of your protocol. <code>set</code> adds a field, and <code>reading.ops()</code> says that the data is a packet. If you have fixes for files, they run here only if they keep to <a href="migrate-packets-with-datafixers.topic" anchor="what-a-fix-cannot-do-here">the rules for packets</a>.</p>
     <p>With many versions, the library runs all steps in between by itself, but only forward, from old to new. If you do not use it yet, start with <a href="accept-packets-of-an-older-version.topic">a <tooltip term="codec">codec</tooltip> for the old bytes</a>. That is shorter for a few changed packets.</p>
     <chapter title="Add the module" id="add-the-module">
-        <p>The bridge between both libraries is a module of its own and brings Aether Datafixers %datafixers% with it. The bill of materials that <a href="install.topic">your build imports</a> sets its version:</p>
+        <p>The bridge between both libraries is a module of its own and brings Aether Datafixers %datafixers% with it. The BOM that <a href="install.topic">your build imports</a> sets its version:</p>
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
                 <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>

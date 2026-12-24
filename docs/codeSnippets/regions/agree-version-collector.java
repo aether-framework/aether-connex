@@ -13,6 +13,10 @@ public void onHello(Hello hello) {
 
 @Override
 public void onLogin(Login login) {
+    if (this.decided) {
+        return;
+    }
+    this.decided = true;
     if (!this.known.test(login)) {
         this.connection.close();
         return;
