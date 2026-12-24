@@ -31,7 +31,7 @@
         <p>The bytes and ranges stand in <a href="buffer-reads-and-writes.topic">reads and writes of the packet buffer</a>. The two maximums
             go from 1 to 2,097,151.</p>
         <p>When it writes, <code>byteArray</code> refuses an array over its maximum. <code>string</code> refuses only a text with more
-            characters than <code>maxBytes</code>. Four umlauts take eight bytes, so <code>string(4)</code> writes them and the peer refuses
+            characters than <code>maxBytes</code>. Four letters such as &#233; take eight bytes, so <code>string(4)</code> writes them and the peer refuses
             them with <code>AC2003</code>.</p>
     </chapter>
     <chapter title="Combinators" id="combinators">
@@ -46,15 +46,28 @@
             <tr><td><code>record3(...)</code></td><td>your type with 3 fields</td><td>the fields one after another</td></tr>
             <tr><td><code>declaring(codec, max)</code></td><td>as before</td><td>as before</td></tr>
         </table>
-        <p><code>union</code> takes an enum, a function that names the constant for a value, and a <code>UnionCase</code> for every constant. Two
-            cases cannot have the same Java type. A type with more than three fields needs a codec by hand or nested records.</p>
+        <p>Before a codec of <code>Codecs</code> goes into <code>list</code> or <code>map</code>, it must be wrapped:
+            <code>list(declaring(Codecs.INT, 1), 10)</code>. Without it, the combinator throws a <code>ProtocolDefinitionException</code>. The same holds
+            for the other combinators and for a <a href="built-in-codecs.topic" anchor="element-count">codec of your own</a>.</p>
+        <p>These methods take their arguments in an order that the table leaves out:</p>
+        <deflist type="medium">
+            <def id="records"><title><code>record2</code> and <code>record3</code></title>
+                <p>A codec and a getter for each field in turn, and the constructor last:
+                    <code>record2(codec1, getter1, codec2, getter2, constructor)</code>. A type with more fields needs a codec by hand or nested
+                    records.</p></def>
+            <def id="union"><title><code>union(Type.class, caseOf, cases)</code></title>
+                <p>An enum, a function that names the constant for a value, and a map with a <code>UnionCase</code> for every constant.
+                    Two cases cannot have the same Java type.</p></def>
+        </deflist>
         <p>A list or a map over its maximum is an <code>IllegalArgumentException</code> when you write it. The peer refuses it with
             <code>AC2007</code> when it reads it, and a map with the same key twice with <code>AC2008</code>. A map is read into a
             <code>LinkedHashMap</code>, so the order of the sender is kept.</p>
     </chapter>
     <chapter title="The number of elements" id="element-count">
-        <p>A combinator must know how many elements one read of an inner codec can yield. The codecs of <code>Codecs</code> and your own
-            do not say it, so wrap them in <code>declaring(codec, 1)</code>. Codecs from another combinator know it already.</p>
+        <p>A combinator must know how many elements one read of an inner codec can yield. The codecs of <code>Codecs</code> read one
+            value and do not say so, so wrap them in <code>declaring(codec, 1)</code>. Codecs from another combinator know it already.</p>
+        <p>For a codec of your own, state the largest number of elements that one read can yield. The library trusts this number. If a codec
+            reads up to 50 numbers and you state 1, the limit on the elements of a packet does not hold.</p>
         <p>The counts of one composed codec are worked out when you build it:</p>
         <table>
             <tr><td>Codec</td><td>Elements it can yield</td></tr>
@@ -67,8 +80,9 @@
         </table>
         <p>A byte array and a string are one element each. The result can be at most 65,536
             (<code>MAX_COMPOSED_ELEMENTS</code>), or the codec is refused with <code>AC2009</code> before any packet is read.</p>
-        <p>Composed codecs can nest 64 levels (<code>MAX_DECODE_DEPTH</code>), and <code>declaring</code> counts as one. More is <code>AC2013</code> when
-            you build the codec. For a codec that contains itself, it is <code>AC2012</code> when a packet is read.</p>
+        <p>Composed codecs can nest 64 levels (<code>MAX_DECODE_DEPTH</code>), and <code>declaring</code> counts as one. A codec with more
+            levels is refused with <code>AC2013</code> when you build it. For a codec that contains
+            itself, a packet that nests too deeply is refused with <code>AC2012</code>.</p>
     </chapter>
     <seealso>
         <category ref="tasks">

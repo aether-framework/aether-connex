@@ -6,8 +6,9 @@
        id="packages-for-imports" title="Packages for imports">
     <link-summary id="summary">Find the package of every class in the code samples, for the library itself, Netty, JUnit, AssertJ, and other libraries.</link-summary>
     <web-summary rel="summary"/>
-    <p>Many samples leave out their imports. Search the tables for the class and take the package from its row.
-        Classes of the Java platform are not listed.</p>
+    <p>Many samples leave out their imports. Search for the class and take the package from its row. The tables have the
+        classes of the samples, without those of the Java platform. All others are in the
+        <a href="%api%/de/splatgames/aether/connex/Connex.html">API documentation</a>.</p>
     <chapter title="Classes of the library" id="library">
         <p>Put <code>de.splatgames.aether.</code> in front of every package:</p>
         <table>
@@ -23,7 +24,8 @@
             <tr><td><code>connex.api.connection</code></td>
                 <td><code>Connection</code>, <code>ConnectionAttributes</code>, <code>ListenerFactory</code></td></tr>
             <tr><td><code>connex.api.diagnostic</code></td>
-                <td><code>DiagnosticCode</code>, <code>Diagnostics</code>, <code>ProtocolViolationException</code></td></tr>
+                <td><code>DiagnosticCode</code>, <code>Diagnostics</code>, <code>PhaseBoundaryRefusedException</code>,
+                    <code>ProtocolDefinitionException</code>, <code>ProtocolViolationException</code></td></tr>
             <tr><td><code>connex.api.packet</code></td>
                 <td><code>Packet</code>, <code>PacketListener</code></td></tr>
             <tr><td><code>connex.api.protocol</code></td>
@@ -42,7 +44,8 @@
                 <td><code>CryptoHandover</code>, <code>CryptoInstaller</code>, <code>CryptoStage</code>,
                     <code>TlsCryptoStage</code>, <code>TranscriptBinding</code></td></tr>
             <tr><td><code>connex.migration</code></td>
-                <td><code>MigrationDirection</code>, <code>PacketMigrator</code>, <code>PacketTree</code></td></tr>
+                <td><code>MigrationDirection</code>, <code>MigrationDirectionRefusedException</code>,
+                    <code>PacketMigrator</code>, <code>PacketTree</code></td></tr>
             <tr><td><code>connex.migration.datafixers</code></td>
                 <td><code>DatafixersMigrator</code></td></tr>
             <tr><td><code>connex.testkit</code></td>
@@ -52,6 +55,7 @@
             <tr><td><code>connex.transport</code></td>
                 <td><code>TransportDriver</code>, <code>Transports</code></td></tr>
         </table>
+        <p>For a type with a dot, such as <code>Connex.Server</code>, import the part before the dot.</p>
         <p>A class such as <code>Login</code> or <code>Reading</code> belongs to the samples.
             <a href="station-example.topic">The station example</a> has the ones that most samples share.</p>
     </chapter>
@@ -107,6 +111,7 @@
             <tr><td><code>org.junit.jupiter.api</code></td>
                 <td><code>AfterEach</code>, <code>Assertions</code>, <code>BeforeEach</code>, <code>Test</code></td></tr>
         </table>
+        <p>Samples that call <code>assertThat</code> use the <code>Assertions</code> of AssertJ.</p>
         <p><a href="modules-and-versions.topic">Modules and supported versions</a> says which module brings each library along.</p>
     </chapter>
 </topic>

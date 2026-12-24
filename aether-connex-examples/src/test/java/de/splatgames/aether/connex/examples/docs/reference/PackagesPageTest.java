@@ -20,7 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Compares the page "Packages for imports" with the imports of all documentation samples.
  *
- * <p>The page must name every class that a sample region uses, with its package, and no other class. If the test
+ * <p>The page must name every class that a sample region uses, with its package, and the exceptions that other pages
+ * name in their text, and no other class. If the test
  * fails, run {@code python3 build-config/docsite/gen-packages.py} and commit the page.</p>
  */
 class PackagesPageTest {
@@ -33,6 +34,11 @@ class PackagesPageTest {
     private static final List<String> SAMPLES = List.of(
             "aether-connex-examples/src/test/java/de/splatgames/aether/connex/examples/docs",
             "aether-connex-migration-datafixers/src/test/java/de/splatgames/aether/connex/migration/datafixers/docs");
+
+    /** Exceptions that pages explain in their text; gen-packages.py has the same list. */
+    private static final Map<String, List<String>> NAMED_ON_PAGES = Map.of(
+            "connex.api.diagnostic", List.of("PhaseBoundaryRefusedException", "ProtocolDefinitionException"),
+            "connex.migration", List.of("MigrationDirectionRefusedException"));
 
     private static final Pattern REGION = Pattern.compile(
             "^\\s*// @start region=\"[^\"]+\"\\s*$(.*?)^\\s*// @end", Pattern.MULTILINE | Pattern.DOTALL);
@@ -51,6 +57,8 @@ class PackagesPageTest {
             collect(Files.readString(source), library, others);
         }
         assertThat(library).containsKeys("connex.api.packet", "connex.api.registry");
+        NAMED_ON_PAGES.forEach((name, classes) ->
+                library.computeIfAbsent(name, key -> new TreeSet<>()).addAll(classes));
 
         String page = Files.readString(root.resolve(PAGE));
         assertThat(rows(chapter(page, "library"))).as(CURE).isEqualTo(rows(library));

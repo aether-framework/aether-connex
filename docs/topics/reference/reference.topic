@@ -24,7 +24,7 @@
         <misc>
             <links narrow="true">
                 <group>
-                    <title>Numbers and bytes</title>
+                    <title>Numbers, bytes, and switches</title>
                     <a href="limits-and-defaults.topic" summary="All limits, threads, and waiting times.">Limits and defaults</a>
                     <a href="wire-format.topic" summary="The exact bytes, for a client in another language.">Wire format</a>
                     <a href="system-properties-and-loggers.topic" summary="Switches of the JVM and names for your log.">Properties and loggers</a>

@@ -7,7 +7,8 @@ Usage:
   gen-packages.py --self-test
 
 A class is listed if a region of a sample uses it, because only regions appear on pages. Classes of the Java platform and of the
-samples themselves are left out. PackagesPageTest in aether-connex-examples compares the page with the samples in every build.
+samples themselves are left out. NAMED_ON_PAGES adds the exceptions that pages explain in their text.
+PackagesPageTest in aether-connex-examples compares the page with the samples in every build.
 
 The command exits with 0 on success, 1 when --check finds drift, and 2 for malformed inputs.
 """
@@ -32,6 +33,11 @@ LIBRARY = PREFIX + "connex."
 REGION_RE = re.compile(r'^\s*// @start region="[^"]+"\s*$(.*?)^\s*// @end', re.MULTILINE | re.DOTALL)
 IMPORT_RE = re.compile(r"^\s*import (?:static )?((?:[a-z]\w*\.)+)([A-Z]\w*)(?:\.([\w.]+))?;", re.MULTILINE)
 Classes = dict[str, set[str]]
+# Pages name these exceptions, but no sample needs to import them. PackagesPageTest has the same list.
+NAMED_ON_PAGES: Classes = {
+    "connex.api.diagnostic": {"PhaseBoundaryRefusedException", "ProtocolDefinitionException"},
+    "connex.migration": {"MigrationDirectionRefusedException"},
+}
 
 
 def repository_root() -> Path:
@@ -71,6 +77,8 @@ def read_classes(root: Path) -> tuple[Classes, Classes]:
             collect(read_utf8(path), library, others)
     if not library:
         raise ValueError(f"{root}: no sample uses a class of the library")
+    for package, names in NAMED_ON_PAGES.items():
+        library.setdefault(package, set()).update(names)
     return library, others
 
 
@@ -99,17 +107,20 @@ def render(classes: tuple[Classes, Classes]) -> str:
         '    <link-summary id="summary">Find the package of every class in the code samples, for the library itself, Netty, JUnit, '
         "AssertJ, and other libraries.</link-summary>",
         '    <web-summary rel="summary"/>',
-        "    <p>Many samples leave out their imports. Search the tables for the class and take the package from its row.",
-        "        Classes of the Java platform are not listed.</p>",
+        "    <p>Many samples leave out their imports. Search for the class and take the package from its row. The tables have the",
+        "        classes of the samples, without those of the Java platform. All others are in the",
+        '        <a href="%api%/de/splatgames/aether/connex/Connex.html">API documentation</a>.</p>',
         '    <chapter title="Classes of the library" id="library">',
         f"        <p>Put <code>{PREFIX}</code> in front of every package:</p>",
         *table(library),
+        "        <p>For a type with a dot, such as <code>Connex.Server</code>, import the part before the dot.</p>",
         "        <p>A class such as <code>Login</code> or <code>Reading</code> belongs to the samples.",
         '            <a href="station-example.topic">The station example</a> has the ones that most samples share.</p>',
         "    </chapter>",
         '    <chapter title="Classes of other libraries" id="other-libraries">',
         "        <p>The samples use these packages as they stand here:</p>",
         *table(others),
+        "        <p>Samples that call <code>assertThat</code> use the <code>Assertions</code> of AssertJ.</p>",
         '        <p><a href="modules-and-versions.topic">Modules and supported versions</a> says which module brings each library '
         "along.</p>",
         "    </chapter>",
@@ -155,11 +166,14 @@ def self_test() -> int:
         )
         sample.write_text(source, encoding="utf-8")
         library, others = read_classes(root)
-        if library != {"connex": {"Connex"}, "connex.api.packet": {"Packet"}} or others != {"org.assertj.core.api": {"Assertions"}}:
+        expected = {"connex": {"Connex"}, "connex.api.packet": {"Packet"}, **NAMED_ON_PAGES}
+        if library != expected or others != {"org.assertj.core.api": {"Assertions"}}:
             raise AssertionError(f"wrong classes: {library}, {others}")
         content = render((library, others))
         if "<tr><td><code>connex.api.packet</code></td>\n                <td><code>Packet</code></td></tr>" not in content:
             raise AssertionError("row is wrong")
+        if "<code>ProtocolDefinitionException</code>" not in content:
+            raise AssertionError("an exception that pages name is missing")
         if write_or_check(root, content, False) or write_or_check(root, content, True):
             raise AssertionError("the written page was judged stale")
         sample.write_text(source.replace("// @end\nPacketListener outside;", "PacketListener inside;\n// @end\n"), encoding="utf-8")

@@ -78,8 +78,10 @@ class TablesTest {
         assertThat(row(page, "MAX_COMPOSED_ELEMENTS")).contains(number(CodecCombinators.MAX_COMPOSED_ELEMENTS));
         assertThat(row(page, "MAX_DECODE_DEPTH")).contains(number(CodecCombinators.MAX_DECODE_DEPTH));
         assertThat(row(page, "MAX_TREE_DEPTH")).contains(number(PacketTree.MAX_TREE_DEPTH));
-        assertThat(row(page, "LARGEST_UNCOMPRESSED_LENGTH"))
-                .contains(number(CompressionStage.LARGEST_UNCOMPRESSED_LENGTH));
+        assertThat(row(page, "<code>CompressionStage</code>")).contains("<td>the threshold to "
+                + String.format(Locale.ROOT, "%,d</td>", CompressionStage.LARGEST_UNCOMPRESSED_LENGTH));
+        assertThat(row(page, "<code>map</code>")).contains("<td>1 to "
+                + String.format(Locale.ROOT, "%,d</td>", CodecCombinators.MAX_COMPOSED_ELEMENTS / 2));
         assertThat(row(page, "DEFAULT_TRIALS")).contains(number(CodecProperties.DEFAULT_TRIALS));
         assertThat(row(page, "MAX_TRIALS")).contains(number(CodecProperties.MAX_TRIALS));
 
@@ -105,8 +107,8 @@ class TablesTest {
         assertThat(row(page, CodecProperties.SEED_PROPERTY)).contains("" + CodecProperties.DEFAULT_SEED);
         for (String logger : firstColumn(page, "loggers")) {
             String file = "/de/splatgames/aether/connex/core/internal/" + logger + ".class";
-            assertThat(Transports.class.getResource(file))
-                    .as(logger).isNotNull();
+            assertThat(Transports.class.getResource(file)).as(logger).isNotNull();
+            assertThat(page).contains("de.splatgames.aether.connex.core.internal." + logger);
         }
     }
 

@@ -9,9 +9,9 @@
         has a write that produces the same bytes. A codec must call them in the same order on both sides.</p>
     <chapter title="Numbers and booleans" id="numbers">
         <p>Numbers of fixed width have the most significant byte first. Every read that runs out of bytes is refused with
-            <code>AC2004</code>, so the last column names only the other codes:</p>
+            <code>AC2004</code>, so the last column leaves this code out:</p>
         <table>
-            <tr><td>Read</td><td>Write</td><td>Bytes</td><td>Values</td><td>Refused</td></tr>
+            <tr><td>Read</td><td>Write</td><td>Bytes</td><td>Values</td><td>Other codes</td></tr>
             <tr><td><code>readBoolean()</code></td><td><code>writeBoolean</code></td><td>1</td><td><code>true</code>, <code>false</code></td><td><code>AC2010</code></td></tr>
             <tr><td><code>readByte()</code></td><td><code>writeByte</code></td><td>1</td><td>all of <code>byte</code></td><td>none</td></tr>
             <tr><td><code>readShort()</code></td><td><code>writeShort</code></td><td>2</td><td>all of <code>short</code></td><td>none</td></tr>
@@ -24,9 +24,10 @@
             <tr><td><code>readVarLong()</code></td><td><code>writeVarLong</code></td><td>1 to 10</td><td>all of <code>long</code>, negative ones take 10 bytes</td><td><code>AC2000</code>, <code>AC2001</code>, <code>AC2002</code></td></tr>
             <tr><td><code>readVarLongZigZag()</code></td><td><code>writeVarLongZigZag</code></td><td>1 to 10</td><td>all of <code>long</code>, small negative ones stay short</td><td><code>AC2000</code>, <code>AC2001</code>, <code>AC2002</code></td></tr>
         </table>
+        <p>A VarInt takes fewer bytes for smaller numbers, and zigzag does the same for negative ones.
+            <a href="choose-an-encoding-for-numbers.topic">Choose an encoding for numbers</a> says which one suits a field.</p>
         <p><code>writeVarInt</code> does not cover the range of an <code>int</code>. It throws an <code>IllegalArgumentException</code> for
-            a negative number and for a number over 2,097,151. Which of the four suits a field is explained in
-            <a href="choose-an-encoding-for-numbers.topic">choose an encoding for numbers</a>.</p>
+            a negative number and for a number over 2,097,151. <code>writeVarIntZigZag</code> does the same outside its own range.</p>
     </chapter>
     <chapter title="Text, bytes, and enum constants" id="text-and-bytes">
         <p>The maximum is an argument of the read and counts bytes. It is compared with the length that the peer declares, before
@@ -37,8 +38,7 @@
             <tr><td><code>readByteArray(maxLength)</code></td><td><code>writeByteArray</code></td><td>VarInt length, then the bytes</td><td><code>AC2003</code></td></tr>
             <tr><td><code>readEnum(Type.class)</code></td><td><code>writeEnum</code></td><td>VarInt position of the constant</td><td><code>AC2006</code></td></tr>
         </table>
-        <p>The length and the position are VarInts, so the codes of <code>readVarInt()</code> apply to them as well. A maximum of 0 or less is
-            an <code>IllegalArgumentException</code>.</p>
+        <p>The length and the position are VarInts, so the codes of <code>readVarInt()</code> apply to them as well. No length can be larger than 2,097,151. A maximum of 0 or less is an <code>IllegalArgumentException</code>.</p>
         <p>The writes know no maximum. A string that is longer than the peer accepts leaves this end without an error and closes the connection
             at the other. Check the length in the constructor of the packet, as in
             <a href="send-text-bytes-and-enums.topic">send text, bytes, and enum values</a>.</p>

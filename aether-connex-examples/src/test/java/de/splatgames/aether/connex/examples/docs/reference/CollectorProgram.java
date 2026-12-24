@@ -1,17 +1,12 @@
 package de.splatgames.aether.connex.examples.docs.reference;
 
+// @start region="station-example-collector-program"
 import de.splatgames.aether.connex.Connex;
-import de.splatgames.aether.connex.examples.docs.station.Collector;
-import de.splatgames.aether.connex.examples.docs.station.Login;
-import de.splatgames.aether.connex.examples.docs.station.Reading;
-import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.function.Consumer;
 
-/** The server program of the station example. */
-// @start region="station-example-collector-program"
 public final class CollectorProgram {
 
     public static void main(String[] args) throws IOException {

@@ -28,6 +28,13 @@ class ValueVectorsTest {
     private static final Codec<Integer> NUMBER = CodecCombinators.declaring(Codecs.VAR_INT, 1);
     private static final Codec<String> TEXT = CodecCombinators.declaring(Codecs.string(16), 1);
 
+    private static final Codec<Pair> RECORD = CodecCombinators.record2(NUMBER, Pair::first,
+            CodecCombinators.declaring(Codecs.VAR_INT_ZIG_ZAG, 1), Pair::second, Pair::new);
+    private static final Codec<Object> UNION = CodecCombinators.union(Kind.class,
+            value -> value instanceof String ? Kind.TEXT : Kind.NUMBER,
+            Map.of(Kind.TEXT, new CodecCombinators.UnionCase<>(String.class, TEXT),
+                    Kind.NUMBER, new CodecCombinators.UnionCase<>(Integer.class, NUMBER)));
+
     @Test
     void everyValueHasTheBytesOfTheVectors() throws Exception {
         List<String> lines = new ArrayList<>();
@@ -62,6 +69,8 @@ class ValueVectorsTest {
                 out -> CodecCombinators.optional(NUMBER).encode(out, Optional.of(300)));
         value(lines, "optional without a value",
                 out -> CodecCombinators.optional(NUMBER).encode(out, Optional.empty()));
+        value(lines, "record, VarInt 1, zigzag -125", out -> RECORD.encode(out, new Pair(1, -125)));
+        value(lines, "union, second case, VarInt 5", out -> UNION.encode(out, 5));
         Vectors.assertEqualToResource("values.txt", lines);
     }
 
@@ -100,5 +109,10 @@ class ValueVectorsTest {
                 catchThrowableOfType(ProtocolViolationException.class, () -> read.accept(in));
         assertThat(refusal).as(name + " " + hex).isNotNull();
         lines.add("%-26s %-31s %s".formatted(name, hex, refusal.code()));
+    }
+
+    private enum Kind { TEXT, NUMBER }
+
+    private record Pair(int first, int second) {
     }
 }

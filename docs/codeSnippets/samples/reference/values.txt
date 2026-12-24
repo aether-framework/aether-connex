@@ -25,3 +25,5 @@ list of strings "a", "bc"      02 01 61 02 62 63
 map "a" to VarInt 5            01 01 61 05
 optional VarInt 300            01 ac 02
 optional without a value       00
+record, VarInt 1, zigzag -125  01 f9 01
+union, second case, VarInt 5   01 05

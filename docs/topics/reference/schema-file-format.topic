@@ -19,7 +19,8 @@
             <tr><td><code>scalar</code> with <code>ENUM_ORDINAL</code></td><td>name, encoding, enum type</td><td>the enum</td></tr>
             <tr><td><code>text</code></td><td>name, maximum of bytes</td><td><code>String</code></td></tr>
             <tr><td><code>bytes</code></td><td>name, maximum length</td><td><code>byte[]</code></td></tr>
-            <tr><td><code>repeated scalar</code></td><td>name, maximum of elements, encoding, and the type of an enum</td><td><code>List</code></td></tr>
+            <tr><td><code>repeated scalar</code></td><td>name, maximum of elements, encoding</td><td><code>List</code> of the wrapper type</td></tr>
+            <tr><td><code>repeated scalar</code> with <code>ENUM_ORDINAL</code></td><td>name, maximum of elements, encoding, enum type</td><td><code>List</code> of the enum</td></tr>
             <tr><td><code>repeated text</code></td><td>name, maximum of elements, maximum of bytes</td><td><code>List&lt;String&gt;</code></td></tr>
             <tr><td><code>repeated bytes</code></td><td>name, maximum of elements, maximum length</td><td><code>List&lt;byte[]&gt;</code></td></tr>
         </table>
@@ -34,11 +35,13 @@
         <deflist type="medium">
             <def title="Comments" id="comments"><p>A comment is a line of its own that starts with <code>#</code>. It cannot stand on the first line or
                 behind a declaration.</p></def>
-            <def title="Numbers" id="numbers"><p>A maximum is a decimal number from 1 to 2,097,151, without a sign or a separator.</p></def>
+            <def title="Numbers" id="numbers"><p>A maximum is a decimal number from 1 to 2,097,151, without a sign, a separator, or a leading zero.</p></def>
             <def title="Packet names" id="packet-names"><p>A Java identifier that is unique in its package. The words <code>var</code>, <code>yield</code>,
                 <code>record</code>, <code>sealed</code>, and <code>permits</code> are refused.</p></def>
             <def title="Component names" id="component-names"><p>A Java identifier that is unique in its packet. <code>$buffer</code> is reserved, and so
                 are <code>ids$count</code> and <code>ids$index</code> beside a list <code>ids</code>.</p></def>
+            <def title="Phase names" id="phase-names"><p>The same name as in <code>PhaseId.of</code>. It cannot contain a space, a control character, or
+                an invisible format character.</p></def>
             <def title="Enum types" id="enum-types"><p>The full name with its package. Write a nested enum with a dot as well:
                 <code>com.example.Door.State</code>.</p></def>
         </deflist>
@@ -46,17 +49,19 @@
             cannot include another.</p>
     </chapter>
     <chapter title="Limits of a file" id="limits">
-        <p>The program that calls <code>Parser.parse</code> states both limits of the file. There is no default:</p>
+        <p>You generate code from a schema file with a small program of your own. It calls <code>Parser.parse</code> and states two
+            limits, for which there is no default:</p>
         <table>
             <tr><td>Limit</td><td>Largest value</td><td>Code</td></tr>
             <tr><td><code>maxLines</code></td><td>1,000,000</td><td><a href="diagnostic-codes.topic" anchor="ac5021">AC5021</a></td></tr>
             <tr><td><code>maxLineCharacters</code></td><td>65,536</td><td><a href="diagnostic-codes.topic" anchor="ac5022">AC5022</a></td></tr>
         </table>
-        <p>All mistakes of a file are reported together, each with its line and column. After 199 mistakes the parser stops with
-            <code>AC5023</code>.</p>
+        <p>The mistakes of a file are reported together, each with its line and column. A wrong first line
+            (<code>AC5007</code>, <code>AC5008</code>) and a file over one of the two limits end the reading, so later mistakes stay unreported. After 199 mistakes
+            the parser stops with <code>AC5023</code>.</p>
     </chapter>
     <chapter title="Mistakes in a file" id="mistakes">
-        <p>The other codes belong to single lines:</p>
+        <p>Each of these codes is reported with the line and the column:</p>
         <table>
             <tr><td>Code</td><td>Mistake</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5007">AC5007</a></td><td>The first line is not <code>connex schema 1</code></td></tr>
@@ -69,7 +74,7 @@
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5014">AC5014</a></td><td>A maximum is no plain number, such as <code>1k</code></td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5015">AC5015</a></td><td>A maximum is outside 1 to 2,097,151</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5016">AC5016</a></td><td>Unknown encoding or direction, often in lower case</td></tr>
-            <tr><td><a href="diagnostic-codes.topic" anchor="ac5017">AC5017</a></td><td>The phase name is not allowed</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5017">AC5017</a></td><td>The phase name has a control character or an invisible one</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5018">AC5018</a></td><td>The enum type is missing or stands behind another encoding</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5019">AC5019</a></td><td>A component before any packet, or a packet before any package</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5020">AC5020</a></td><td>A packet or component is declared twice</td></tr>

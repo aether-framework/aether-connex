@@ -1,20 +1,13 @@
 package de.splatgames.aether.connex.examples.docs.reference;
 
+// @start region="station-example-station-program"
 import de.splatgames.aether.connex.Connex;
 import de.splatgames.aether.connex.api.connection.Connection;
-import de.splatgames.aether.connex.examples.docs.station.Login;
-import de.splatgames.aether.connex.examples.docs.station.LoginAccepted;
-import de.splatgames.aether.connex.examples.docs.station.Reading;
-import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
-import de.splatgames.aether.connex.examples.docs.station.Station;
-import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
 import java.net.InetSocketAddress;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/** The client program of the station example. */
-// @start region="station-example-station-program"
 public final class StationProgram {
 
     public static void main(String[] args) throws Exception {

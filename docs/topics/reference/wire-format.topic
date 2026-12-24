@@ -8,7 +8,8 @@
     <p>A client that follows these rules can talk to a server that uses the library, in any language. All bytes are written in hexadecimal.
         Each vector is checked against the library by a test.</p>
     <chapter title="Frame" id="frame">
-        <p>One frame carries one packet. It has three parts, in this order:</p>
+        <p>One frame carries one packet. It has three parts, in this order. A VarInt is a
+            <a href="wire-format.topic" anchor="variable-length">number of one to three bytes</a>:</p>
         <table>
             <tr><td>Part</td><td>Encoding</td><td>Rule</td></tr>
             <tr><td>Length</td><td>VarInt</td><td>Number of bytes in the packet id and the fields together, from 1 to the maximum of the receiver</td></tr>
@@ -34,8 +35,11 @@
             <li><p>the order of the constants of every enum</p></li>
             <li><p>the largest frame, string, and list</p></li>
         </list>
-        <p>A change of phase is not announced either. Each end changes when it sends or receives the packet that the protocol defines for it. An end
-            that refuses a frame closes the connection and sends no reason.</p>
+        <p>A change of phase is not announced either. Each end changes when it sends or receives the packet that the protocol defines for it.</p>
+        <p>An end that refuses a frame closes the connection and sends no reason. This also happens to a packet id that the current phase does
+            not have, with <code>AC4010</code>. A client sees the end of the stream, or a reset if it was still sending.</p>
+        <p>A protocol can tell a phase to <a href="packets-that-do-not-belong.topic">drop packets with such an id</a> instead. Then the sender notices
+            nothing.</p>
     </chapter>
     <chapter title="Numbers of variable length" id="variable-length">
         <p>A VarInt or VarLong holds seven bits of the value in each byte, the lowest bits first. The highest bit of a byte is 1 if another byte
@@ -49,7 +53,7 @@
         </table>
         <p>The shift to the right keeps the sign. To read a zigzag number <code>u</code>, compute <code>(u &gt;&gt;&gt; 1) ^ -(u &amp; 1)</code>, where
             <code>&gt;&gt;&gt;</code> fills with zeros.</p>
-        <p>A receiver must refuse three spellings, and a sender must not produce them:</p>
+        <p>A receiver must refuse a number in three cases, and a sender must not produce them:</p>
         <list>
             <li><p>More bytes than the value needs: <code>81 00</code> for 1 is <code>AC2001</code>.</p></li>
             <li><p>A VarInt whose third byte, or a VarLong whose tenth byte, announces another one: <code>AC2000</code>.</p></li>
@@ -94,7 +98,7 @@
         </table>
         <p>The threshold is a number of the protocol, and both ends must use the same one. The form that does not fit it is refused with
             <code>AC3002</code>. A length over the limit of the receiver is <code>AC3000</code>, and one that differs from the result is
-            <code>AC3001</code>.</p>
+            <code>AC3001</code>. Bytes that are no Zstandard frame are <code>AC3003</code>.</p>
         <p>The length at the start of the frame counts the bytes that are sent, with the second VarInt. The level of
             the compression is free, because a receiver accepts every valid Zstandard frame.</p>
     </chapter>
@@ -113,12 +117,20 @@
             with the token <code>secret</code>, and the collector asks for a reading every 60 seconds. Then the station sends
             reading 1 with -125, and the collector confirms it:</p>
         <code-block lang="plain text" src="samples/reference/frames.txt"/>
-        <p>The first frame has 19 bytes (<code>13</code>): packet id 0, a string of 10 bytes, and a string of 6 bytes. In the second phase, the id is
-            1 in both directions.</p>
+        <p>The first frame has 19 bytes (<code>13</code>): packet id 0, a string of 10 bytes, and a string of 6 bytes. This is what a station needs to
+            know about the protocol:</p>
+        <table>
+            <tr><td>Packet</td><td>Phase</td><td>Id</td><td>Sent by</td><td>Fields</td></tr>
+            <tr><td><code>Login</code></td><td><code>login</code></td><td>0</td><td>station</td><td>name, string of at most 64 bytes; token, string of at most 128 bytes</td></tr>
+            <tr><td><code>LoginAccepted</code></td><td><code>login</code></td><td>0</td><td>collector</td><td>seconds between readings, VarInt</td></tr>
+            <tr><td><code>Reading</code></td><td><code>reporting</code></td><td>1</td><td>station</td><td>number, VarInt; tenths of a degree, zigzag VarInt</td></tr>
+            <tr><td><code>ReadingStored</code></td><td><code>reporting</code></td><td>1</td><td>collector</td><td>number of the stored reading, VarInt</td></tr>
+        </table>
+        <p>The answer to the login ends the first phase. A frame has at most 1024 bytes, and the example listens on port 4100.</p>
         <p>With compression from 64 bytes on, the content of a frame looks like this. The length at the start of the frame is left out:</p>
         <code-block lang="plain text" src="samples/reference/compressed.txt"/>
-        <p>The first packet consists of 100 times the byte <code>61</code>, and <code>64</code> is its length. Your own compressor can produce other
-            bytes behind it. Check that the result has 100 bytes.</p>
+        <p>The first packet consists of 100 times the byte <code>61</code>. Its length, 100, is <code>64</code> in hexadecimal and has nothing to do
+            with the threshold. Your own compressor can produce other bytes behind it. Check that the result has 100 bytes.</p>
     </chapter>
     <seealso>
         <category ref="concepts">
