@@ -44,6 +44,7 @@
                 <code-block lang="java" src="regions/close-and-notice-a-close-refused.java"/>
             </tab>
         </tabs>
+        <p>At the collector, <code>decided</code> allows one login for each connection.</p>
         <p><code>Login</code> and the phases come from <a href="station-example.topic">the station example</a>. <code>LoginRefused</code> is
             <a href="write-a-packet-and-its-codec.topic">a packet</a> with one text of at most 200 bytes:</p>
         <code-block lang="java" src="regions/close-and-notice-a-close-refused-packet.java" collapsible="true" collapsed-title="The packet LoginRefused"/>

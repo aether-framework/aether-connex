@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.lang.reflect.Proxy;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -316,6 +317,20 @@ class ConnectionsTest {
         }
     }
 
+    @Test
+    void aCollectorWithAListDecidesOncePerConnection() {
+        final OnlineStations stations = new OnlineStations();
+        final List<String> calls = new ArrayList<>();
+        final List<Login> checked = new ArrayList<>();
+        final IntervalCollector collector = new IntervalCollector(recording(calls),
+                login -> checked.add(login) && isKnown(login), stations);
+        collector.onLogin(new Login("north-pier", "guessed"));
+        collector.onLogin(NORTH);
+        assertThat(checked).containsExactly(new Login("north-pier", "guessed"));
+        assertThat(calls).containsExactly("close");
+        assertThat(stations.add("north-pier", recording(new ArrayList<>()))).isTrue();
+    }
+
     private static Connection interval(final Protocol protocol, final Connex.Server server, final String name,
                                        final BlockingQueue<String> log) throws IOException {
         return Connex.client(protocol, server.localAddress(), LIMIT, (phase, self) ->
@@ -344,6 +359,18 @@ class ConnectionsTest {
             assertThat(printed(() -> ClosingEnds.loginAndWaitForTheEnd(server.localAddress(),
                     new Login("north-pier", "guessed")))).isEqualTo(resource("refused-output.txt"));
         }
+    }
+
+    @Test
+    void aRefusingCollectorDecidesOncePerConnection() {
+        final List<String> calls = new ArrayList<>();
+        final List<Login> checked = new ArrayList<>();
+        final RefusingCollector collector = new RefusingCollector(recording(calls),
+                login -> checked.add(login) && isKnown(login));
+        collector.onLogin(new Login("north-pier", "guessed"));
+        collector.onLogin(NORTH);
+        assertThat(checked).containsExactly(new Login("north-pier", "guessed"));
+        assertThat(calls).containsExactly("send", "close");
     }
 
     @Test
@@ -404,6 +431,14 @@ class ConnectionsTest {
     }
 
     // ---- helpers
+
+    private static Connection recording(final List<String> calls) {
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (self, method, arguments) -> {
+                    calls.add(method.getName());
+                    return null;
+                });
+    }
 
     private static String printed(final ThrowingCallable sample) throws Exception {
         final PrintStream before = System.out;

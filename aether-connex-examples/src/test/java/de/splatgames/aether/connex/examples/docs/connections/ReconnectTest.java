@@ -91,6 +91,13 @@ class ReconnectTest {
     }
 
     @Test
+    void anEmptyFileOfAnInterruptedFirstRunCountsFromOne() throws Exception {
+        final Path file = Files.createFile(this.folder.resolve("next"));
+        assertThat(new ReadingNumbers(file).take()).isEqualTo(1);
+        assertThat(new ReadingNumbers(file).take()).isEqualTo(1_001);
+    }
+
+    @Test
     void aReadingWhoseAnswerWasLostIsConfirmedAndNotStoredAgain() throws Exception {
         final AtomicReference<Connection> current = new AtomicReference<>();
         final AtomicBoolean cut = new AtomicBoolean();

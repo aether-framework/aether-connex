@@ -15,6 +15,7 @@
     <chapter title="Add a station after its login" id="add-after-login">
         <p>The right place is the listener of the login, after the check of the token:</p>
         <code-block lang="java" src="regions/send-to-many-connections-login.java"/>
+        <p>The field <code>decided</code> allows one login for each connection.</p>
         <p>The packet for everybody is registered in the phase <code>reporting</code>. If another thread sent it to a station that is still in
             <code>login</code>, <a href="send-packets.topic">the connection would close</a>. That is why <code>sendTo</code> checks the phase.</p>
         <p>Do not fill the map in the listener factory. It runs before the login, so strangers would be on the list too.
@@ -27,6 +28,8 @@
         <p>The name is free again when the old connection has ended. After a power cut, the collector does not notice that end by itself. Let it
             <a href="detect-a-silent-peer.topic">close silent connections</a>, or the station cannot come back. Until then, its logins are refused, and it
             must <a href="reconnect-after-a-lost-connection.topic">try again later</a>.</p>
+        <p>With the times on these two pages, the name is free about 40 seconds after the last sign of life. The station is back at most a minute
+            later.</p>
     </chapter>
     <chapter title="Define the packet for everybody" id="define-the-packet">
         <p>The collector wants all stations to send at another interval. The packet goes to the station, so it is registered with
