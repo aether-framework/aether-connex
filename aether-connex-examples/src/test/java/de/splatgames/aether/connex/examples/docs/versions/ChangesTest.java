@@ -96,6 +96,16 @@ class ChangesTest {
     }
 
     @Test
+    void aLongerTextIsRefusedByAnOldPeerAndAShortOneIsNot() {
+        final PacketBuffer buffer = PacketBuffer.wrapping(Unpooled.buffer());
+        buffer.writeString("roof");
+        assertThat(buffer.readString(64)).as("a new receiver, an old sender").isEqualTo("roof");
+        buffer.writeString("r".repeat(33));
+        assertThatThrownBy(() -> buffer.readString(32)).isInstanceOfSatisfying(ProtocolViolationException.class,
+                refused -> assertThat(refused.code()).isEqualTo(Diagnostics.LENGTH_EXCEEDS_LIMIT));
+    }
+
+    @Test
     void swappedFieldsOfOneTypeAreNotNoticed() {
         final PacketBuffer buffer = PacketBuffer.wrapping(Unpooled.buffer());
         buffer.writeString("roof");

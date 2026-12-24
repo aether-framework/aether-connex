@@ -185,6 +185,14 @@ class ExposedTest {
         assertThat(limits.admit(new CountedConnection("2001:db8:0:1::4"))).isFalse();
     }
 
+    @Test
+    void anIpv4AddressWrittenAsIpv6IsTheSameAddress() {
+        final ConnectionLimits limits = new ConnectionLimits(100, 1);
+        assertThat(limits.admit(new CountedConnection("::ffff:192.0.2.7"))).isTrue();
+        assertThat(limits.admit(new CountedConnection("192.0.2.7"))).isFalse();
+        assertThat(limits.admit(new CountedConnection("::ffff:192.0.2.8"))).isTrue();
+    }
+
     /** Returns once the collector has accepted the login, so the connection is counted. */
     private static Connection logIn(final InetSocketAddress collector) throws Exception {
         final CompletableFuture<LoginAccepted> ready = new CompletableFuture<>();

@@ -14,7 +14,7 @@
         <step><p>Close clients that fall silent after the login. Connex never closes a silent connection by itself: <a href="detect-a-silent-peer.topic">Detect a silent peer</a>.</p></step>
         <step><p>Limit how many packets a client can send. <a href="what-a-hostile-peer-can-try.topic" anchor="correct-packets-with-bad-intent">Correct packets with bad intent</a> has a class for it.</p></step>
         <step><p>Search your <tooltip term="listener">listeners</tooltip> for calls that wait, such as a database or a file. <a href="run-slow-work-off-the-event-loop.topic">Run them off the event loop</a>.</p></step>
-        <step><p>Add a logging library and limit the size of the log files, because strangers scan for open ports all the time. A refused connection must appear as a line in <a href="log-refusals-and-blocked-threads.topic">the log</a>.</p></step>
+        <step><p>Add a logging library and limit the size of the log files, because strangers scan for open ports all the time. A refused packet must appear as a line in <a href="log-refusals-and-blocked-threads.topic">the log</a>.</p></step>
         <step><p>Set <a href="put-a-server-on-the-internet.topic" anchor="limit-the-process">limits for the process</a>, and run it as a user without special rights. Open only this one port in the firewall. Ports for administration, metrics, and debugging stay closed.</p></step>
         <step><p>Update Connex, Netty, and the JDK to their latest patch releases, and test the server from outside.</p></step>
     </procedure>
@@ -28,6 +28,7 @@
         <p>The class ends with the method that stops its timer:</p>
         <code-block lang="java" src="regions/put-server-doorkeeper-close.java"/>
         <p>A connection over the limit closes at once. An accepted one must reach a phase of <code>afterLogin</code> in time, or it closes. It does not matter where it stopped: in the TLS handshake, before a <a href="let-both-ends-agree-on-a-version.topic">version packet</a>, or in the middle of its login. If your factory throws, the connection gives its place back.</p>
+        <p>The doorkeeper writes no line to the log when it closes a connection. Add one to <code>letIn</code> if you want to see how often a limit is reached.</p>
     </chapter>
     <chapter title="Start the server with the doorkeeper" id="start-with-the-doorkeeper">
         <p>This collector (server) lets weather stations (clients) report after their login. Ten seconds are enough as <code>loginTime</code>. The packets and <code>Collector</code> stand in <a href="station-example.topic">the station example</a>:</p>

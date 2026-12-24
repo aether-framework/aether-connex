@@ -104,6 +104,16 @@ class LoadBalancerTest {
     }
 
     @Test
+    void aSecondLineDoesNotChangeTheAddress() throws Exception {
+        try (Doorkeeper door = door(Duration.ofMinutes(1)); OwnServer server = behindABalancer(door)) {
+            final String forged = LINE.replace("192.0.2.7", "192.0.2.9");
+            assertThat(answerTo(server, bytes(LINE + forged + forged))).isEqualTo(-1);
+            assertThat(code()).isEqualTo(Diagnostics.PACKET_NOT_REGISTERED_IN_PHASE);
+            assertThat(this.addresses).containsExactly(InetAddress.ofLiteral("192.0.2.7"));
+        }
+    }
+
+    @Test
     void theHandlerClosesWithoutAnAddress() throws Exception {
         try (Doorkeeper door = door(Duration.ofMinutes(1)); OwnServer server = behindABalancer(door)) {
             for (final String start : new String[] {

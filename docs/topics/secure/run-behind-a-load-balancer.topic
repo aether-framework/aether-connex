@@ -20,7 +20,7 @@
         <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 4100</code-block>
         <p>Connex does not know this line. It takes the letter P for a frame of 80 bytes and waits for them, or closes the connection with <code>AC4010</code>. So a Netty handler has to read the line before TLS and the protocol start:</p>
         <code-block lang="java" src="regions/load-balancer-proxy-line.java" collapsible="true" collapsed-title="ProxyLine.java"/>
-        <p>It closes a connection that starts with anything else, also with the binary version 2. In the <code>ChannelInitializer</code> of <a href="encrypt-a-server-with-tls.topic">your server with TLS</a>, it takes the place of the two calls that start TLS and install the protocol. They move into a method that runs when the line has arrived:</p>
+        <p>It closes a connection that starts with anything else, also with the binary version 2. In the <code>ChannelInitializer</code> of <a href="encrypt-a-server-with-tls.topic">your server with TLS</a>, it takes the place of the two calls that start TLS and install the protocol. They move into a method that runs when the line has arrived. The field <code>door</code> is the <code>Doorkeeper</code>, in place of <code>listeners</code>:</p>
         <code-block lang="java" src="regions/load-balancer-install.java"/>
         <p>Without TLS, leave out the first call. Add your handler for failures there too, behind <code>install</code>, because <code>install</code> puts its handlers at the end of the <tooltip term="pipeline">pipeline</tooltip>.</p>
         <p>The attribute <code>STATION_ADDRESS</code> holds the real address, and <code>ConnectionLimits</code> counts by it. <code>remoteAddress()</code> still returns the balancer.</p>

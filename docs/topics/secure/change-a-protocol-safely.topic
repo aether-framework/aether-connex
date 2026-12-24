@@ -22,6 +22,7 @@
         <tr><td>It sends a packet without the new field</td><td>is closed by the peer, <code>AC2004</code></td></tr>
         <tr><td>It receives a new packet</td><td>closes, <code>AC4010</code></td></tr>
         <tr><td>A new packet exists that it never sends</td><td>works as before</td></tr>
+        <tr><td>It sends a packet that was removed</td><td>is closed by the peer, <code>AC4010</code></td></tr>
         <tr><td>An enum constant added at the end</td><td>closes when the constant arrives, <code>AC2006</code></td></tr>
         <tr><td>An enum constant added in between</td><td>can read another constant, without an error</td></tr>
         <tr><td>Two fields of the same type swapped</td><td>reads the wrong values, without an error</td></tr>
@@ -46,7 +47,7 @@
     <chapter title="Changes you can make at any time" id="changes-you-can-make">
         <p>Names never leave your program, so you can rename phases, classes, fields, and listeners on one end alone.</p>
         <p>A new packet is safe if its reader is updated first. For a reading with a new field, keep the class <code>Reading</code> and add another class under a new id. One class under two ids in the same phase and direction is refused with <code>AC1013</code>. Update the collector, whose listener takes both, and then let updated stations send the new one.</p>
-        <p>A packet from the collector to its stations is harder. The collector must know which stations understand it, and only a version number tells it. Lower a maximum at the sender first, and at the receiver when no old sender is left.</p>
+        <p>A packet from the collector to its stations is harder. The collector must know which stations understand it, and only a version number tells it. A larger maximum needs no new packet: raise it at the receiver first, then at the sender. Lower it at the sender first, and at the receiver when no old sender is left.</p>
     </chapter>
     <chapter title="Give each version its own phase" id="one-phase-per-version">
         <p>This is the way if the server sends the changed packet, or if many packets change. Keep the old packets as they are, and register the new ones in a second phase. The first packet of a connection carries the version, and the collector leads each station into the phase that it understands. <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> has the code.</p>
