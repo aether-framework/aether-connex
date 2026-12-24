@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE terms SYSTEM "https://resources.jetbrains.com/writerside/1.0/glossary.dtd">
+<terms>
+    <term name="acceptor">The end that accepted the connection, usually the server.</term>
+    <term name="codec">The pair of rules that writes a value into a packet buffer and reads it back.</term>
+    <term name="diagnostic code">The number of one mistake, written as AC and four digits. A code never changes its meaning.</term>
+    <term name="direction">Which end sends a packet: the initiator to the acceptor, or the other way round.</term>
+    <term name="initiator">The end that opened the connection, usually the client.</term>
+    <term name="listener">Your object that receives the packets of a phase, with one method for each packet.</term>
+    <term name="packet">One message of your protocol, as a Java object.</term>
+    <term name="packet id">The number that names a packet on the wire. It counts within one phase and one direction.</term>
+    <term name="phase">A named step in the life of a connection. A connection is in one phase at a time.</term>
+    <term name="protocol">The finished table of phases, transitions, and packets that both ends use.</term>
+    <term name="transition">The permission to go from one phase to another, declared in the protocol.</term>
+</terms>

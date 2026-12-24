@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="reference" title="Reference">
+    <link-summary id="summary">Look things up: the terms of Aether Connex, and the packages, classes, and methods in its API documentation.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Reference</title>
+        <description>Look up what a term means or what a class does.</description>
+        <spotlight>
+            <a href="glossary.topic" type="search"
+               summary="The words of this documentation, each with one definition.">Glossary</a>
+            <a href="home.topic" type="start"
+               summary="What the library is for.">Aether Connex</a>
+        </spotlight>
+    </section-starting-page>
+</topic>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="home" title="Aether Connex">
+    <link-summary id="summary">Aether Connex is a protocol framework for Java on Netty: each packet belongs to one phase, and a packet out of place never reaches your code.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Every packet has its place.</title>
+        <description>A connection is in one phase at a time, and a packet that does not belong there never reaches your code.</description>
+        <spotlight>
+            <a href="reference.topic" type="search"
+               summary="Look up a term, a limit, or a message.">Reference</a>
+            <a href="glossary.topic" type="learn"
+               summary="Read what phase, direction, and codec mean here.">Glossary</a>
+        </spotlight>
+    </section-starting-page>
+</topic>

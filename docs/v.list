@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vars>
+    <var name="product" value="Aether Connex"/>
+    <var name="version" value="0.1.0"/>
+    <var name="group" value="de.splatgames.aether.connex"/>
+    <var name="bom" value="aether-connex-bom"/>
+    <var name="api-module" value="aether-connex-api"/>
+    <var name="core" value="aether-connex-core"/>
+    <var name="codec" value="aether-connex-codec"/>
+    <var name="apt" value="aether-connex-apt"/>
+    <var name="testkit" value="aether-connex-testkit"/>
+    <var name="crypto" value="aether-connex-crypto"/>
+    <var name="compression" value="aether-connex-compression"/>
+    <var name="transport" value="aether-connex-transport-platform"/>
+    <var name="migration" value="aether-connex-migration"/>
+    <var name="migration-datafixers" value="aether-connex-migration-datafixers"/>
+    <var name="netty" value="4.2.22.Final"/>
+    <var name="zstd" value="1.6.0-2"/>
+    <var name="datafixers" value="1.0.0-rc.1"/>
+    <var name="java" value="25"/>
+    <var name="maven" value="3.9.0"/>
+    <var name="api" value="https://docs.splatgames.de/java/aether/connex"/>
+</vars>

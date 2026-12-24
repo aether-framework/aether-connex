@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE instance-profile SYSTEM "https://resources.jetbrains.com/writerside/1.0/product-profile.dtd">
+<instance-profile id="connex" name="Aether Connex" start-page="home.topic">
+    <toc-element topic="home.topic" toc-title="Get started">
+    </toc-element>
+    <toc-element topic="reference.topic">
+        <toc-element topic="glossary.topic"/>
+    </toc-element>
+</instance-profile>
