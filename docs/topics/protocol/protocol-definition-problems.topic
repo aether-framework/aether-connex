@@ -25,7 +25,8 @@ a default value for the element 'maxBytes'
         @Wire.Text String remark)
         ^</code-block>
         <p>The compiler calls <code>@Wire.Text</code> only <code>@Text</code>, and <code>@Element.Texts</code> only <code>@Texts</code>.
-            Add the value that the message names, here <code>@Wire.Text(maxBytes = 200)</code>. The page on
+            Maven prints the full name instead, which ends in <code>annotation.Wire.Text</code>.</p>
+        <p>Add the value that the message names, here <code>@Wire.Text(maxBytes = 200)</code>. The page on
             <a href="choose-limits.topic">limits</a> helps you to find the number.</p>
         <p>Until then no codec is generated, so <code>cannot find symbol</code> appears for other packets as well. These errors disappear
             with the first one.</p>
