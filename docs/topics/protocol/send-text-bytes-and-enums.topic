@@ -9,7 +9,8 @@
         compile. Here, a collector sends a signed notice to a station:</p>
     <code-block lang="java" src="regions/send-text-bytes-and-enums-packet.java"/>
     <p>An empty text or array is valid and takes one byte, its length of zero. <code>null</code> cannot be sent. Use an
-        <a href="send-lists-maps-and-optional-values.topic">optional value</a> for something that can be missing.</p>
+        <a href="send-lists-maps-and-optional-values.topic">optional value</a> for something that can be missing. The rest of the class, the listener, and the
+        registration look as in <a href="write-a-packet-and-its-codec.topic">Write a packet and its codec</a>.</p>
     <chapter title="The maximum counts bytes" id="maximum-counts-bytes">
         <p>Text travels as UTF-8, where a character takes one to four bytes. A name of 16 characters can therefore break a limit of
             16. <code>String.length()</code> does not help, because it counts something else:</p>

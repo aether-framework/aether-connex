@@ -11,8 +11,9 @@
     <p>A part has at most 1000 bytes. With its number, the flag, and the packet id it stays under a maximum frame length of 1024. If your largest
         packet has only a few thousand bytes, <a href="choose-limits.topic">raise that maximum</a> instead.</p>
     <chapter title="Join the parts and hold the total" id="join-the-parts">
-        <p>The collector answers each part with <code>PartStored</code>, a packet with the number of the part. This
-            <tooltip term="listener">listener</tooltip> is the whole receiving side:</p>
+        <p>The collector answers each part with a small packet that has the number of the part:</p>
+        <code-block lang="java" src="regions/send-data-larger-than-a-frame-answer.java"/>
+        <p>This <tooltip term="listener">listener</tooltip> is the whole receiving side:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-receiver.java"/>
         <p>The first check matters most. The maximum frame length protects you from one large packet, but only your code knows the sum. Without it, a
             peer could send parts until your memory is full.</p>

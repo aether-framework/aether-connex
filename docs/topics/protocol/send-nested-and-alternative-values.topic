@@ -41,8 +41,8 @@
         <p>The wind at the sensor <code>mast</code> takes these bytes. The kind is one byte, the position of <code>WIND</code> in the
             enum:</p>
         <code-block lang="plain text" src="samples/packets/observation-body.txt"/>
-        <p>A peer that sends a kind you do not know closes the connection with
-            <a href="diagnostic-codes.topic" anchor="ac2006"><code>AC2006</code></a>. Add new kinds at the end of the enum, because
+        <p>A kind that you do not know closes the connection with
+            <a href="diagnostic-codes.topic" anchor="ac2006"><code>AC2006</code></a>. Add new kinds at the end, because
             <a href="send-text-bytes-and-enums.topic" anchor="enum-values">the order is what is sent</a>.</p>
         <p>Objects can be nested up to 64 levels deep. A deeper composition is refused when you build it, with <code>AC2013</code>. The count
             also runs while a packet is read. It stops a codec that contains itself, such as a tree, with <code>AC2012</code>.</p>
