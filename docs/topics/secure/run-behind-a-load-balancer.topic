@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="run-behind-a-load-balancer" title="Run behind a load balancer or in a container">
+    <link-summary id="summary">What changes for a server behind a load balancer or in a container: the address of the client, TLS, health checks, idle time, and the end.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Use a load balancer that passes TCP through unchanged. Every connection then comes from the address of the balancer. These settings decide whether a station gets through:</p>
+    <table>
+        <tr><td>Setting</td><td>What to choose</td></tr>
+        <tr><td>Mode</td><td>TCP, also called layer 4, because HTTP cannot carry your protocol</td></tr>
+        <tr><td><code>PROXY</code> protocol</td><td>off, unless your server reads it</td></tr>
+        <tr><td>TLS</td><td>passed through to the server</td></tr>
+        <tr><td>Health check</td><td>open a TCP connection</td></tr>
+        <tr><td>Idle time</td><td>longer than the pause between two packets</td></tr>
+    </table>
+    <chapter title="Get the address of the station" id="get-the-address-of-the-station">
+        <p><code>remoteAddress()</code> returns the address of the balancer. A limit per address then counts all stations as one, so set it on the balancer. To recognize a station, use the name from its login.</p>
+        <p>If you need the real address, the balancer can send it in front of the first packet with the <code>PROXY</code> protocol. Its text form is one line:</p>
+        <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 7000</code-block>
+        <p>Connex does not know this line. It reads the first bytes as a frame, so the station gets no answer, or the connection closes with <code>AC4010</code>. A handler in your own bootstrap has to read the line first. It installs the protocol afterwards and puts the address into the attributes of the connection:</p>
+        <code-block lang="java" src="regions/load-balancer-proxy-line-decode.java"/>
+        <p>The handler extends Netty's <code>ByteToMessageDecoder</code>, which passes on the bytes behind the line when the handler is removed. In your <code>ChannelInitializer</code>, add it in place of the call to <code>install</code>. <a href="use-your-own-netty-bootstrap.topic">Use your own Netty bootstrap</a> shows the rest.</p>
+        <warning><p>Anybody can write such a line. Let only the balancer reach this port, or a stranger chooses the address that you see.</p></warning>
+    </chapter>
+    <chapter title="Keep TLS up to the server" id="keep-tls-up-to-the-server">
+        <p>If the balancer ends TLS and sends plain bytes to the server, phases that you marked as encrypted refuse the connection with <code>AC3004</code>. Let the balancer pass the encrypted bytes through, and keep the certificate on the server. The other way is a balancer that encrypts again towards the server.</p>
+        <p>Do not mark the phases as unencrypted to silence the refusal. The check would then be gone for connections that reach the server directly, too.</p>
+    </chapter>
+    <chapter title="Health checks and idle time" id="health-checks-and-idle-time">
+        <p>A health check that connects and leaves is harmless. The connection opens and closes, and no failure is reported. It proves only that the port is open. To know that readings arrive, let a small client log in from time to time.</p>
+        <p>Balancers cut connections that are silent for some minutes, and not always with a sign to both ends. Connex sends nothing by itself. Exchange a small packet at shorter intervals than the idle time, as in <a href="detect-a-silent-peer.topic">Detect a silent peer</a>. Stations also need <a href="reconnect-after-a-lost-connection.topic">a way to connect again</a>.</p>
+        <p>A connection stays on its server for its whole life. After you add a second server, only new connections go there.</p>
+    </chapter>
+    <chapter title="In a container" id="in-a-container">
+        <p>Three things differ from a program on your own machine. Listen on all addresses with <code>new InetSocketAddress(7000)</code>, because <code>localhost</code> inside the container is not reachable from outside. Give the container more memory than the Java heap, because Netty also keeps buffers outside of it.</p>
+        <p>The third is the end. The container sends a signal to its first process, so that process must be Java and not a shell:</p>
+        <code-block lang="plain text">ENTRYPOINT ["java", "-Xmx512m", "-jar", "/app/collector.jar"]</code-block>
+        <p>Your shutdown hook then has time to say goodbye to the stations. <a href="start-and-stop-a-server.topic">Start and stop a server</a> has the code. The container must allow more time than the hook needs.</p>
+    </chapter>
+    <chapter title="Check the way through" id="check-the-way-through">
+        <p>Let a station log in through the balancer and send one reading. Then wait longer than the idle time and send another. If the first arrives and the second does not, the balancer has cut the connection. If not even the login gets an answer, look for the <code>PROXY</code> setting first.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="put-a-server-on-the-internet.topic"/>
+            <a href="use-a-native-transport.topic"/>
+        </category>
+    </seealso>
+</topic>

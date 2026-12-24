@@ -31,7 +31,7 @@
             </tab>
         </tabs>
         <p>The method <code>reportingPhase</code> returns <code>reporting-1</code> or <code>reporting-2</code>. After connecting, the station sends <code>new Hello(2)</code> and waits for the future <code>ready</code> with a time limit. A collector that never answers looks like a slow one.</p>
-        <p>On the collector, a station that connects and says nothing stays in <code>hello</code>. Close it after some seconds, as in <a href="put-a-server-on-the-internet.topic" anchor="close-who-does-not-log-in">the time limit for the login</a>.</p>
+        <p>On the collector, a station that connects and says nothing stays in <code>hello</code>. Close it after some seconds, as in <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">the time limit for the login</a>.</p>
     </chapter>
     <chapter title="Refuse with a reason" id="refuse-with-a-reason">
         <p>If there is no common version, the collector answers <code>Welcome(0)</code> before it closes. Without that answer, the station sees only a closed connection and cannot know that it needs an update. This test sends a version that the collector does not support. Its helper methods start the collector and connect with the listeners of the station:</p>

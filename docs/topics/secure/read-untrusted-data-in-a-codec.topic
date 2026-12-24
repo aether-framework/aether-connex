@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="read-untrusted-data-in-a-codec" title="Read untrusted data in your own codec">
+    <link-summary id="summary">Check a count before you use it, refuse impossible values with a number, and test a hand-written codec with hostile bytes and generated values.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A hand-written codec is safe if it checks every number from the peer before it uses it. A count is the typical trap: the peer announces two million values and sends none.</p>
+    <p>This codec reads up to 24 temperatures of a day:</p>
+    <code-block lang="java" src="regions/untrusted-data-read.java"/>
+    <p>Three things make it safe. <code>readString</code> has a maximum. The count is compared before the list is created. Each round of the loop reads from the buffer, so a frame that is too short ends it.</p>
+    <p>For a plain list, <a href="send-lists-maps-and-optional-values.topic">a codec from the library</a> does the same without a loop of your own.</p>
+    <chapter title="Refuse with the right exception" id="refuse-with-the-right-exception">
+        <p>Two people can make a mistake with this packet, and each gets another exception. If the peer sent something impossible, throw a <code>ProtocolViolationException</code>. If your own program creates an impossible packet, an <code>IllegalArgumentException</code> in the constructor stops it before it is sent:</p>
+        <code-block lang="java" src="regions/untrusted-data-packet.java"/>
+        <p>A violation carries a <tooltip term="diagnostic code">diagnostic code</tooltip> that you find again in the log. Use a constant of <code>Diagnostics</code> if one fits. For your own rules, take a number from 9000 on, because the library has no codes there.</p>
+        <p>Any exception in a codec closes the connection, so nothing unsafe gets through if you confuse the two. But the log then blames your program for a mistake of the peer. Do not copy a text from the peer into the message, because it can contain line breaks that look like log lines.</p>
+    </chapter>
+    <chapter title="Rules for every hand-written codec" id="rules-for-a-codec">
+        <p>Go through this table for each <code>decode</code> that you write:</p>
+        <table>
+            <tr><td>Rule</td><td>What happens otherwise</td></tr>
+            <tr><td>Compare a count or a size before you create an array or a list.</td><td>One small frame reserves a lot of memory.</td></tr>
+            <tr><td>Read at least one byte in every round of a loop.</td><td>A loop over a large count runs long without any input.</td></tr>
+            <tr><td>Limit the depth if a value can contain itself.</td><td>A nested packet ends in a <code>StackOverflowError</code>.</td></tr>
+            <tr><td>Check an index or a range before you use it.</td><td>The wrong value reaches your listener.</td></tr>
+            <tr><td>Read the frame to its end.</td><td>The connection closes with <code>AC4011</code>.</td></tr>
+            <tr><td>Do not keep the buffer after you return.</td><td>Its memory is used again for other packets.</td></tr>
+            <tr><td>Keep no state in fields.</td><td>Connections share the codec and mix their data.</td></tr>
+            <tr><td>Do not wait for anything.</td><td>Other connections on the thread wait, too.</td></tr>
+        </table>
+        <p>The reads of <code>PacketBuffer</code> do their part. They refuse a length over the maximum, text that is not valid UTF-8, and an unknown enum constant. They also refuse to read past the end of the frame.</p>
+    </chapter>
+    <chapter title="Test it with hostile bytes" id="test-it-with-hostile-bytes">
+        <p>Write down what an attacker would send, and check the code of each refusal. A test that only expects some exception also passes when the codec fails for the wrong reason:</p>
+        <code-block lang="java" src="regions/untrusted-data-hostile.java"/>
+        <p>Then let the test kit look for cases that you did not think of. It checks that values come back unchanged, and it reads damaged input:</p>
+        <code-block lang="java" src="regions/untrusted-data-properties.java"/>
+        <p>This check also fails if <code>decode</code> throws anything but a <code>ProtocolViolationException</code>. <a href="test-a-codec-with-generated-values.topic">Test a codec with generated values</a> explains how to read a failure.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="what-a-hostile-peer-can-try.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="buffer-reads-and-writes.topic"/>
+            <a href="built-in-codecs.topic"/>
+        </category>
+    </seealso>
+</topic>

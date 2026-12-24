@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="put-a-server-on-the-internet" title="Put a server on the internet">
+    <link-summary id="summary">A checklist for the evening before the release: limits for frames, time, and connections, TLS, limits for the process, and tests from outside.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Work through this list before strangers can reach your server. Connex limits the size of what arrives. Time limits, connection limits, and limits for the process are up to you, and the code for them follows the list.</p>
+    <procedure title="Before you open the port" id="before-you-open-the-port">
+        <step><p>Set the maximum frame length to a little more than your largest packet needs, and check the maximum of every read. <a href="choose-limits.topic">Choose limits for your data</a> shows how.</p></step>
+        <step><p>Register only the login in the first phase, and keep the policy <code>close()</code>. See <a href="let-only-known-peers-in.topic">Let only known peers in</a>.</p></step>
+        <step><p>Encrypt the connection, and mark all phases as encrypted. This needs your own Netty bootstrap: <a href="encrypt-a-server-with-tls.topic">Encrypt a server with TLS</a>.</p></step>
+        <step><p>Limit the connections and the time for the login, as shown in the next chapter.</p></step>
+        <step><p>Close stations that fall silent after the login: <a href="detect-a-silent-peer.topic">Detect a silent peer</a>.</p></step>
+        <step><p>Search your listeners for calls that wait, such as a database or a file. <a href="run-slow-work-off-the-event-loop.topic">Run them off the event loop</a>.</p></step>
+        <step><p>Add a log provider and limit the size of the log files. Each refused connection can write to the log, and strangers scan for open ports all the time.</p></step>
+        <step><p>Set limits for the process, and run it as a user without special rights.</p></step>
+        <step><p>Open only this one port in the firewall. Ports for administration, metrics, and debugging stay closed.</p></step>
+        <step><p>Update Connex, Netty, and the JDK to their latest patch releases, and test the server from outside.</p></step>
+    </procedure>
+    <chapter title="Limit connections and time" id="limit-connections-and-time">
+        <p>This class counts open connections, in total and per address:</p>
+        <code-block lang="java" src="regions/put-server-connection-limits.java" collapsible="true" collapsed-title="ConnectionLimits.java"/>
+        <p>The next one stands before your own listeners. The server asks a listener factory once for each phase, so the check runs only for <code>login</code>, the first phase of the protocol:</p>
+        <code-block lang="java" src="regions/put-server-doorkeeper-factory.java"/>
+        <p>A connection over the limit closes at once. An accepted one has some seconds to leave <code>login</code>. That also stops a peer that sends its login one byte at a time.</p>
+        <p>Its fields are the limits, the time, your factory, and a timer from <code>Executors.newSingleThreadScheduledExecutor()</code>. Start the server with it, here with <code>loginTime</code> as <code>Duration.ofSeconds(10)</code>:</p>
+        <code-block lang="java" src="regions/put-server-start.java"/>
+        <p>With a bootstrap of your own, pass the same object to <code>ConnexChannel.install</code>. Close the doorkeeper after the server.</p>
+        <p>Do not set the limit per address to 1. Several stations behind one router share an address. The total still counts for somebody who has many addresses. Behind a load balancer, every connection has <a href="run-behind-a-load-balancer.topic">the address of the balancer</a>.</p>
+    </chapter>
+    <chapter title="Limit the process" id="limit-the-process">
+        <p>Your limits decide how much the server needs. For reading, plan at least twice the maximum frame length per connection. With 5,000 connections and 1,024 bytes, that is about 10 million bytes, and what your listeners keep comes on top. Each connection also needs an open file.</p>
+        <p>Give the process fixed limits, so that a mistake ends in a restart and not in a machine that stops responding. This is an example for systemd:</p>
+        <code-block lang="properties">[Service]
+User=collector
+ExecStart=/usr/bin/java -Xmx512m -XX:+ExitOnOutOfMemoryError \
+    -jar /opt/collector/collector.jar
+LimitNOFILE=8192
+MemoryMax=1G
+Restart=on-failure</code-block>
+        <p><code>MemoryMax</code> is larger than <code>-Xmx</code>, because Netty also keeps buffers outside the Java heap.</p>
+    </chapter>
+    <chapter title="Test it from outside" id="test-it-from-outside">
+        <p>Run these commands from another network, with the address of your server. The first connects and says nothing. It must end by itself after the time for the login:</p>
+        <code-block lang="shell">time nc collector.example.com 7000</code-block>
+        <p>The second sends something that is not your protocol. It must fail at once, with an empty reply, a reset connection, or a TLS error:</p>
+        <code-block lang="shell">curl --max-time 5 collector.example.com:7000</code-block>
+        <p>Then connect a real station and check that its reading arrives. Keep the limits in your tests, too. In this one, the time for the login is short:</p>
+        <code-block lang="java" src="regions/put-server-test-silent.java"/>
+        <p>After the release, look at the log on the first day. Many refusals from strangers are normal. A refusal with the name of one of your stations is not, and <a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> helps with it.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="log-refusals-and-blocked-threads.topic"/>
+            <a href="measure-a-server.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="what-a-hostile-peer-can-try.topic"/>
+        </category>
+    </seealso>
+</topic>
