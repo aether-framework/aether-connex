@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="which-thread-runs-your-code" title="Which thread runs your code">
+    <link-summary id="summary">Listeners of one connection run on one thread, its event loop, so they need no locks but must never wait for anything.</link-summary>
+    <web-summary rel="summary"/>
+    <p>One thread reads the packets of a connection, calls your listeners, and writes your answers: its event loop. Your listener needs
+        no lock for its own fields, but it must not wait, because other connections share the thread. All parts of your code have their place:</p>
+    <table>
+        <tr><td>Your code</td><td>Runs on</td><td>Can it wait?</td></tr>
+        <tr><td>a method of a listener</td><td>the event loop of the connection</td><td>no</td></tr>
+        <tr><td>a listener of an offloaded phase</td><td>one other thread, the same for the whole connection</td><td>yes</td></tr>
+        <tr><td>the listener factory</td><td>the event loop</td><td>no</td></tr>
+        <tr><td>codecs and <code>write</code> of a packet</td><td>the event loop, also for an offloaded phase</td><td>no</td></tr>
+        <tr><td>the callback for unexpected packets</td><td>the event loop, also for an offloaded phase</td><td>no</td></tr>
+        <tr><td>an <code>onClose</code> listener</td><td>the event loop</td><td>no</td></tr>
+    </table>
+    <p>If you register an <code>onClose</code> after the connection has ended, it runs at once, on the thread that registers it.</p>
+    <chapter title="No locks inside a listener" id="no-locks">
+        <p>The packets of one connection are handled one after the other, in the order in which they arrived. While
+            <code>onReading</code> runs, no second <code>onReading</code> of the same station runs. So a listener can count in a plain field:</p>
+        <code-block lang="java" src="regions/which-thread-runs-your-code-counter.java"/>
+        <p>The factory creates one <code>ReadingCounter</code> for each station, and <code>thisStation</code> belongs to it alone. The object
+            <code>allStations</code> is different. All stations share it, and they can run on different event loops at the same time, so it
+            must be safe for several threads.</p>
+        <p>The rule ends where another thread looks into the listener. If a timer or a web page calls <code>thisStation()</code>, it can
+            see an old number. Use an <code>AtomicInteger</code> for such a field.</p>
+    </chapter>
+    <chapter title="What a waiting listener stops" id="what-a-waiting-listener-stops">
+        <p>A server has a fixed number of event loops, by default twice the number of processors. Each new connection is assigned to one of them
+            and stays there. With 8 processors and 800 stations, each of the 16 loops serves about 50 stations.</p>
+        <p>Suppose <code>onReading</code> waits two seconds for a database. During that time, the other 49 connections of the loop stand still.
+            No packet is read, no answer is written, and no close is noticed. The stations on the other
+            loops notice nothing, which makes the problem hard to find in a test with one station.</p>
+        <p>These calls wait, although they do not look like it:</p>
+        <list>
+            <li><p>a query to a database, a call of a web service, or reading a large file</p></li>
+            <li><p><code>get</code> or <code>join</code> on a future</p></li>
+            <li><p><code>Connex.client</code>, because it returns only when the connection is open</p></li>
+            <li><p>a lock that another thread holds for a long time</p></li>
+        </list>
+        <p>Waiting for an answer of the same connection is worse than slow. The thread that would read the answer is the one that
+            waits, so the answer never arrives. <a href="wait-for-an-answer.topic">Wait for an answer</a> outside the listener.</p>
+        <p>If a listener has to wait, <a href="run-slow-work-off-the-event-loop.topic">declare its phase as offloaded</a>. To find a
+            listener that waits by mistake, <a href="log-refusals-and-blocked-threads.topic" anchor="find-the-listener-that-blocks">turn on the
+            log for blocked threads</a>.</p>
+    </chapter>
+    <chapter title="What other threads can call" id="other-threads">
+        <p>Every method of <code>Connection</code> can be called from every thread. <code>main</code> or a timer can send a packet without a
+            lock, and the event loop writes it.</p>
+        <p>Two calls behave differently outside the event loop. A mistake in <a href="send-packets.topic"><code>send</code></a> does
+            not come back as an exception, but closes the connection. A change of the phase has no fixed place among the packets that
+            arrive at that moment, so <a href="move-to-the-next-phase.topic">change the phase in a listener</a>.</p>
+        <p>A <code>PacketRegistry</code> belongs to one thread. The <code>Protocol</code> that <code>build()</code> returns never
+            changes, and all connections and threads can share it.</p>
+    </chapter>
+    <chapter title="Threads of a client" id="client-threads">
+        <p>Each call of <code>Connex.client</code> starts one event loop for its connection. A waiting listener of a client therefore stops
+            only this connection. It still delays everything that arrives on it, including the notice that the server has closed.</p>
+        <p>Ten thousand simulated stations would be ten thousand threads. A program with many outgoing connections can share one event
+            loop among them with <a href="use-your-own-netty-bootstrap.topic">a Netty bootstrap of its own</a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="when-packets-arrive-too-fast.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="write-listeners-with-state.topic"/>
+            <a href="start-and-stop-a-server.topic"/>
+        </category>
+    </seealso>
+</topic>

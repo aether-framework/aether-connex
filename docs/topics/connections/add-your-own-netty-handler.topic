@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="add-your-own-netty-handler" title="Add your own Netty handler">
+    <link-summary id="summary">Find the right place in the pipeline for a time-out, a counter for whole frames, or a handler that sees every failure.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put a handler for raw bytes before Connex, one for whole frames into the slot <code>USER_HANDLER</code>, and one for failures behind
+        Connex. This <code>initChannel</code> of a server does all three:</p>
+    <code-block lang="java" src="regions/add-your-own-netty-handler-install.java"/>
+    <p>The channel comes from <a href="use-your-own-netty-bootstrap.topic">a bootstrap of your own</a>. With <code>Connex.server</code>, you
+        cannot reach the pipeline.</p>
+    <chapter title="What each place sees" id="what-each-place-sees">
+        <p>Received bytes go through the pipeline from top to bottom, and sent packets from bottom to top. The names of Connex are constants in
+            <code>PipelineSlots</code>:</p>
+        <table>
+            <tr><td>Place</td><td>Sees</td><td>Use it for</td></tr>
+            <tr><td>your name, before <code>install</code></td><td>raw bytes, in pieces of any size</td><td>time-outs, traffic limits, TLS</td></tr>
+            <tr><td><code>FRAME_DECODER</code></td><td>belongs to Connex</td><td>-</td></tr>
+            <tr><td><code>FRAME_ENCODER</code></td><td>belongs to Connex</td><td>-</td></tr>
+            <tr><td><code>USER_HANDLER</code></td><td>one whole frame without its length</td><td>counters, compression</td></tr>
+            <tr><td><code>PACKET_DISPATCHER</code></td><td>belongs to Connex</td><td>-</td></tr>
+            <tr><td>your name, after <code>install</code></td><td>failures, and frames that you send</td><td>logs, slow peers</td></tr>
+        </table>
+        <p>No handler sees a packet as a Java object. The dispatcher decodes it and calls your listener, and nothing goes further down the
+            pipeline.</p>
+        <p>Give your handlers names with <code>PipelineSlots.userSlot</code>. It returns the name, or fails with
+            <a href="diagnostic-codes.topic" anchor="ac1012"><code>AC1012</code></a> if Connex uses it.</p>
+    </chapter>
+    <chapter title="Read whole frames" id="whole-frames">
+        <p>This handler counts the bytes of all frames. A frame is a <code>ByteBuf</code> that starts with the <tooltip term="packet id">packet
+            id</tooltip>:</p>
+        <code-block lang="java" src="regions/add-your-own-netty-handler-counter.java" collapsible="true" collapsed-title="FrameCounter.java" default-state="expanded"/>
+        <p>Install it after <code>install</code> with <code>addBefore</code>, as in the first example. Earlier, there is no dispatcher that it
+            could stand before.</p>
+        <p>Pass each frame on, or release it. A frame that you do neither with is a memory leak, and its packet is lost.</p>
+    </chapter>
+    <chapter title="See every failure" id="failures">
+        <p>A refused packet, an exception of a listener, and a time-out all arrive in <code>exceptionCaught</code> of the last handler:</p>
+        <code-block lang="java" src="regions/add-your-own-netty-handler-failures.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
+        <p>Connex and the <code>ReadTimeoutHandler</code> close the connection themselves. This handler only reports. <a
+            href="handle-errors-in-listeners.topic">Handle errors in listeners</a> tells the failures apart.</p>
+    </chapter>
+    <chapter title="Rules for every handler" id="rules">
+        <p>Handlers run on the <a href="which-thread-runs-your-code.topic">event loop</a>, so they must not wait. Create a new handler for each channel unless it is marked with Netty's
+            <code>@Sharable</code>.</p>
+        <p>Do not write bytes of your own into the pipeline. The peer takes them for a frame, and refuses it or mistakes it for a
+            packet. Send with <code>connection.send</code>.</p>
+    </chapter>
+    <chapter title="Check it" id="check-it">
+        <p>Let a station log in and then send nothing. With a time-out of one second, <code>FailureLog</code> reports
+            <code>silent in reporting</code>, and the station is disconnected.</p>
+        <p>Then send the bytes 1 and 5 from a plain socket, which is a frame with the unknown id 5. The log receives
+            <code>AC4010 in login</code>, and the socket reads the end of the stream.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="compress-packets.topic"/>
+            <a href="detect-a-silent-peer.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/PipelineSlots.html">PipelineSlots</a>
+        </category>
+    </seealso>
+</topic>

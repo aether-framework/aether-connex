@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="use-a-native-transport" title="Use a native transport">
+    <link-summary id="summary">Add epoll, io_uring, or kqueue to your build, see which transport your program uses, and pin one with a system property.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Add <code>%transport%</code> and one native library of Netty to your build. <code>Connex.server</code> and
+        <code>Connex.client</code> then use epoll, io_uring, or kqueue by themselves, without a change in your code. On Linux:</p>
+    <tabs group="build-tool">
+        <tab title="Maven" group-key="maven">
+            <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
+    <groupId>%group%</groupId>
+    <artifactId>%transport%</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.netty</groupId>
+    <artifactId>netty-transport-native-epoll</artifactId>
+    <classifier>linux-x86_64</classifier>
+    <scope>runtime</scope>
+</dependency>]]></code-block>
+        </tab>
+        <tab title="Gradle" group-key="gradle">
+            <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
+    implementation("%group%:%transport%")
+    runtimeOnly(
+        "io.netty:netty-transport-native-epoll::linux-x86_64"
+    )
+}]]></code-block>
+        </tab>
+    </tabs>
+    <p>You need both. The first brings only Java classes, and without the native library your program keeps running on the portable
+        transport of Java, <code>nio</code>. Without either of them, everything works, too: a native transport is an option, not a requirement.</p>
+    <chapter title="Choose the library for your system" id="choose-the-library">
+        <p>All libraries have the group <code>io.netty</code>. The classifier names the system and the processor:</p>
+        <table>
+            <tr><td>System</td><td>Library</td><td>Classifier</td></tr>
+            <tr><td>Linux, 64-bit x86</td><td><code>netty-transport-native-epoll</code></td><td><code>linux-x86_64</code></td></tr>
+            <tr><td>Linux, 64-bit Arm</td><td><code>netty-transport-native-epoll</code></td><td><code>linux-aarch_64</code></td></tr>
+            <tr><td>macOS, Intel</td><td><code>netty-transport-native-kqueue</code></td><td><code>osx-x86_64</code></td></tr>
+            <tr><td>macOS, Apple silicon</td><td><code>netty-transport-native-kqueue</code></td><td><code>osx-aarch_64</code></td></tr>
+            <tr><td>Windows</td><td>none, it uses <code>nio</code></td><td>-</td></tr>
+        </table>
+        <p>For io_uring on Linux, add <code>netty-transport-native-io_uring</code> with the same classifiers. You can add several libraries
+            side by side if the program runs on several systems.</p>
+        <p>The examples have no versions, because the <a href="install.topic">BOM of Connex</a> sets them, also for Netty. If you name a version yourself, take the one of the Netty that your
+            program uses: <code>%netty%</code> for Connex <code>%version%</code>. With another one, the transport can fail to load.</p>
+    </chapter>
+    <chapter title="See which transport runs" id="see-which-transport-runs">
+        <p>A missing library causes no error, so print the choice when your program starts:</p>
+        <code-block lang="java" src="regions/use-a-native-transport-describe.java"/>
+        <p>The star marks the transport that is used. This is the output in a Linux container with the libraries for epoll and io_uring:</p>
+        <code-block lang="plain text" src="samples/netty/describe.txt"/>
+        <p>Connex takes the transport with the highest preference that can run. Here, io_uring is first, but the container does not allow it, so
+            epoll is used. Many containers block io_uring. The reason stands behind each transport that cannot run.</p>
+    </chapter>
+    <chapter title="Pin one transport" id="pin-one-transport">
+        <p>Set the system property <code>aether.connex.transport</code> to use a certain transport, for example to compare two of them on your
+            system. The names are the ones in the list:</p>
+        <code-block lang="shell">java -Daether.connex.transport=nio -jar collector.jar</code-block>
+        <p>If the pinned transport cannot run, Connex takes no other one. <code>Connex.server</code> and <code>Connex.client</code> throw an
+            <code>IllegalStateException</code> that names the reason.</p>
+    </chapter>
+    <chapter title="With a bootstrap of your own" id="with-your-own-bootstrap">
+        <p><code>Transports.select()</code> returns the same choice as a <code>TransportDriver</code>. Take the event loops and the channel types
+            from this one object, as in <a href="use-your-own-netty-bootstrap.topic">Use your own Netty bootstrap</a>.</p>
+    </chapter>
+    <chapter title="If the native transport is not used" id="not-used">
+        <p>Look at the line of the transport in the description. These are the common causes:</p>
+        <table>
+            <tr><td>You see</td><td>Cause</td></tr>
+            <tr><td>only <code>nio</code></td><td><code>%transport%</code> is missing</td></tr>
+            <tr><td><code>could not load a native library</code></td><td>the library is missing, or has the wrong classifier</td></tr>
+            <tr><td><code>Operation not permitted</code></td><td>the container or the system forbids io_uring</td></tr>
+            <tr><td>only native ones, or only <code>nio</code>, in a single jar</td><td>the service files were not merged</td></tr>
+        </table>
+        <p>The last row concerns programs that pack all libraries into one jar. Core and <code>%transport%</code> both contain
+            <path>META-INF/services/de.splatgames.aether.connex.transport.TransportDriver</path>. Let your build tool merge the two files, not
+            keep one of them.</p>
+        <p>Java 25 prints a warning when a native library is loaded. The option <code>--enable-native-access=ALL-UNNAMED</code> of
+            <code>java</code> turns it off.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="measure-a-server.topic"/>
+            <a href="write-a-transport-driver.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="system-properties-and-loggers.topic"/>
+        </category>
+    </seealso>
+</topic>

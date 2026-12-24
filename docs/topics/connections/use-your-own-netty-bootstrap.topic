@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="use-your-own-netty-bootstrap" title="Use your own Netty bootstrap">
+    <link-summary id="summary">Install Connex into channels that you open with a Netty bootstrap, to set socket options, share threads, or add TLS.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Create one <code>ConnexChannel</code> for your protocol, and call <code>install</code> for each channel that your bootstrap opens. You
+        need this for socket options, shared threads, TLS, and handlers of your own:</p>
+    <tabs group="end">
+        <tab title="Server" group-key="server">
+            <code-block lang="java" src="regions/use-your-own-netty-bootstrap-server.java"/>
+        </tab>
+        <tab title="Client" group-key="client">
+            <code-block lang="java" src="regions/use-your-own-netty-bootstrap-client.java"/>
+        </tab>
+    </tabs>
+    <p>The server is a collector for weather stations. In the client, <code>transport</code> is <code>Transports.select()</code>,
+        <code>group</code> has one thread from the same transport, and <code>connex</code> is created with
+        <code>PacketDirection.TO_INITIATOR</code>.</p>
+    <chapter title="Create it once for each protocol" id="what-connexchannel-needs">
+        <p>The second argument of <code>forProtocol</code> is the direction that this end reads: <code>TO_ACCEPTOR</code> on the server and
+            <code>TO_INITIATOR</code> on the client. With the wrong one, <code>install</code> throws an <code>IllegalArgumentException</code>, because your listener
+            does not fit, and Netty closes each new channel.</p>
+        <p>One <code>ConnexChannel</code> serves all channels of a protocol. Do not create one for each connection, because the table is
+            prepared once and <a href="run-slow-work-off-the-event-loop.topic">offloaded phases</a> bring a pool of threads.</p>
+        <p>Take the event loops and the channel type from one <a href="use-a-native-transport.topic"><code>TransportDriver</code></a>, as
+            the example does. Netty refuses a channel that does not match its event loop.</p>
+    </chapter>
+    <chapter title="Call install on the event loop" id="install-on-the-event-loop">
+        <p>On a server, <code>initChannel</code> already runs on the event loop of the new channel. Nothing else is needed.</p>
+        <p>On a client, the channel must be connected first, because the connection asks for the address of the peer. A server that speaks first can send bytes
+            in this short time, and without Connex nobody would read them. So the client connects with
+            <code>AUTO_READ</code> off, installs in a task of the event loop, and then turns reading on.</p>
+        <p>From another thread, <code>install</code> throws an <code>IllegalStateException</code>. It does the same if the channel already
+            carries Connex. The <code>Connection</code> that it returns behaves like the one from <code>Connex.client</code>.</p>
+    </chapter>
+    <chapter title="Share threads" id="share-threads">
+        <p>One <code>EventLoopGroup</code> can serve a server and many clients. Pass it to each bootstrap. Close it only when the last of them has
+            ended. That is how a program with thousands of simulated stations works with one thread.</p>
+        <p>Sharing also means that <a href="which-thread-runs-your-code.topic">a listener that waits</a> stops more connections. For a client from
+            <code>Connex.client</code>, it is only its own.</p>
+    </chapter>
+    <chapter title="Stop it" id="stop-it">
+        <p>The threads are yours, so you end them. This is <code>close()</code> of the server:</p>
+        <code-block lang="java" src="regions/use-your-own-netty-bootstrap-close.java"/>
+        <p>The group closes the channels that are still open. Packets that have not left by then are lost. If you
+            need them, call <code>close()</code> on each connection first and
+            <a href="start-and-stop-a-server.topic" anchor="stop">wait for its <code>onClose</code></a>.</p>
+        <p>The last line matters only if a phase is offloaded. It waits up to five seconds for listeners that still work, and without it the
+            pool keeps the program alive. Never wait for it in a listener of such a phase, because that listener would wait for itself.</p>
+    </chapter>
+    <chapter title="Check it" id="check-it">
+        <p>The bytes are the same with and without your own bootstrap. Connect a client from <code>Connex.client</code> to your server, and let it
+            log in and send a reading. If the answer arrives, the direction, the installation, and the transport are right.</p>
+        <p>Then close the server. The program must end by itself. If it does not, a group or the pool is still open.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="add-your-own-netty-handler.topic"/>
+            <a href="encrypt-a-server-with-tls.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/ConnexChannel.html">ConnexChannel</a>
+        </category>
+    </seealso>
+</topic>
