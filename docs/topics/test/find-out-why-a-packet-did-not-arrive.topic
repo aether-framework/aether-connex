@@ -3,14 +3,17 @@
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
        id="find-out-why-a-packet-did-not-arrive" title="Find out why a packet did not arrive">
-    <link-summary id="summary">Your listener is not called: let both ends report their phase, read the log of the end that closed, and find the cause.</link-summary>
+    <link-summary id="summary">Your listener is not called: read the log of both programs, let both ends report their phase, and find the cause.</link-summary>
     <web-summary rel="summary"/>
-    <p>Let both ends report when the connection closes, and in which <tooltip term="phase">phase</tooltip>. If it closed, the log
-        has the reason, and if not, the packet was dropped or is waiting. Wrap the listeners of both ends:</p>
+    <p>First read the log of both programs. If a connection closed, the end that refused something has the reason there. If neither log
+        has one, let both ends report when the connection closes, and in which <tooltip term="phase">phase</tooltip>:</p>
     <code-block lang="java" src="regions/find-out-watch-end.java"/>
-    <p>Pass <code>watched("collector", listeners, log)</code> to <code>Connex.server</code> and
-        <code>watched("station", listeners, log)</code> to <code>Connex.client</code>. The condition is there because the factory
-        runs once for each phase, and <code>login</code> is the phase in which every connection of this protocol starts.</p>
+    <p>At the collector (server), pass <code>watched("collector", listeners, log)</code> to <code>Connex.server</code>. At the station
+        (client), pass <code>watched("station", listeners, log)</code> to <code>Connex.client</code>. <code>log</code> takes one line of text,
+        for example <code>LOGGER::info</code>. If neither end prints a line, the connection is still open.</p>
+    <p>The condition is there because the factory runs once for each phase, and <code>login</code> is the phase in which every
+        connection of <a href="station-example.topic">this example</a> starts.
+        The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="The connection closed" id="the-connection-closed">
         <p>Here a station logs in and sends a reading that never reaches the listener. Both ends must move to
             <code>reporting</code> after the login, and in each case one of them forgot it:</p>
@@ -18,7 +21,8 @@
             <code-block lang="plain text" src="samples/diagnose/station-stays.txt"/>
             <code-block lang="plain text" src="samples/diagnose/collector-stays.txt"/>
         </compare>
-        <p>Different phases mean that one end missed <a href="move-to-the-next-phase.topic"><code>enterPhase</code></a>. With equal
+        <p>Different phases mean that one end missed <a href="move-to-the-next-phase.topic"><code>enterPhase</code></a>: the one
+            that still reports the old phase. With equal
             phases, look for the reason in the log. Only the end that refused the packet has it. Its peer sees a
             closed connection and nothing else.</p>
         <table>
@@ -31,22 +35,31 @@
                 <td>The receiver is in another phase, or its table has no such packet.</td></tr>
             <tr><td><code>AC2011</code></td><td>receiver</td>
                 <td>The receiver has a smaller maximum frame length than the sender.</td></tr>
-            <tr><td><code>AC2003</code>, <code>AC2004</code>, <code>AC4011</code></td><td>receiver</td>
-                <td>A field is too long, or <code>write</code> and the codec do not match.</td></tr>
-            <tr><td>an exception of your own</td><td>receiver</td>
-                <td>The packet arrived, and your listener threw.</td></tr>
+            <tr><td><code>AC2003</code></td><td>receiver</td>
+                <td>A text or byte array is longer than the codec allows.</td></tr>
+            <tr><td><code>AC2004</code>, <code>AC4011</code></td><td>receiver</td>
+                <td><code>write</code> and the codec do not match, or the two programs have different versions of the packet.</td></tr>
+            <tr><td>an exception of your own</td><td>either</td>
+                <td>Your listener or codec threw at the receiver, or <code>write</code> threw at the sender, and the packet never left.</td></tr>
+            <tr><td><code>Connection reset</code></td><td>either</td>
+                <td>The other program ended or crashed, or the network failed.</td></tr>
             <tr><td>nothing at either end</td><td>none</td>
-                <td>Your code called <code>close</code>, a program ended, or the network failed.</td></tr>
+                <td>Your code called <code>close</code>, or a program ended normally.</td></tr>
         </table>
         <p>In the first two rows, the packet never left the sender. An empty log proves something only if your program has a
-            <a href="log-refusals-and-blocked-threads.topic">log provider</a>. For every other code, look into the list of
-            <a href="diagnostic-codes.topic">diagnostic codes</a>.</p>
+            <a href="log-refusals-and-blocked-threads.topic">log provider</a>.</p>
+        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> says what to change for each of them. Every other code
+            is in the list of <a href="diagnostic-codes.topic">diagnostic codes</a>.</p>
         <p>Also check the order of events. A packet that you send after the close is discarded, and <code>send</code> does not report
             it.</p>
     </chapter>
     <chapter title="The connection stayed open" id="the-connection-stayed-open">
-        <p>No end refused anything loudly. Go through these causes from top to bottom:</p>
+        <p>The connection is open, and no end reported a refusal. Go through these causes from top to bottom:</p>
         <deflist type="medium">
+            <def title="The packet was never sent" id="never-sent">
+                <p>Write a log line directly after <code>send</code>. If it is missing, the sender did not get that far, often because each
+                    end waits for the other. Let the client speak first.</p>
+            </def>
             <def title="The method runs, but not on the object you look at" id="another-object">
                 <p>Write a log line as the first statement of the listener method. If it appears, the packet arrived. The factory
                     can create one listener for each phase, so
@@ -71,17 +84,18 @@
             </def>
         </deflist>
     </chapter>
-    <chapter title="Both ends agree, and it still fails" id="compare-the-tables">
+    <chapter title="Compare the protocols of both programs" id="compare-the-tables">
         <p>Two programs can be built from different versions of the protocol. Then an id means one packet at the sender and another
             one at the receiver. <a href="print-a-protocol-and-a-connection.topic">Print the protocol</a> in both programs
             and compare the two texts line by line.</p>
+    </chapter>
+    <chapter title="Check that the packet arrives" id="check-that-the-packet-arrives">
         <p>After the correction, send the packet again. The log line at the start of the listener method appears, and no
             <code>closed in phase</code> line comes before it. Keep the case as
             <a href="test-a-conversation-without-a-socket.topic">a test of both ends</a>.</p>
     </chapter>
     <seealso>
         <category ref="tasks">
-            <a href="runtime-problems-and-fixes.topic"/>
             <a href="connection-problems.topic"/>
         </category>
     </seealso>

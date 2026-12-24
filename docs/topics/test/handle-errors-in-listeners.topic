@@ -7,13 +7,16 @@
     <web-summary rel="summary"/>
     <p>An exception that leaves a <tooltip term="listener">listener</tooltip> closes the connection, and other connections go on.
         Catch the failures that you expect inside the listener.</p>
-    <p>This collector confirms a reading only when it is stored:</p>
+    <p>A weather station (client) sends readings, and this collector (server) confirms one only when it is stored:</p>
     <code-block lang="java" src="regions/handle-errors-careful-readings.java"/>
     <p>The storage reports a full disk with an <code>UncheckedIOException</code>. Without the <code>catch</code>, the station loses its
         connection at that reading, and packets that it has already sent are lost with it. With it, the next reading is handled. The
         station gets no <code>ReadingStored</code> for the failed one, so it knows which one to send again.</p>
     <p>The storage in this example is fast. If yours waits for a disk or a database,
-        <a href="run-slow-work-off-the-event-loop.topic">run the phase off the event loop</a>.</p>
+        <a href="run-slow-work-off-the-event-loop.topic">run the phase off the event loop</a>. The listeners of that phase then change it
+        with <code>requestPhase</code>, at both ends.</p>
+    <p>The packets and the other listeners are in <a href="station-example.topic">the station example</a>.
+        The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="What the peer sees" id="what-the-peer-sees">
         <p>The peer sees that the connection closed, and no reason. Your exception and its message stay in your program. If the peer
             must know why, declare a packet for it, send it in the <code>catch</code> block, and then call
@@ -31,9 +34,9 @@
         <code-block lang="java" src="regions/handle-errors-initializer.java"/>
         <p>The order matters, because exceptions travel to the handlers that come later. The method always runs on the event loop, also
             for a listener of an offloaded phase, so it must not block.</p>
-        <p>The handler does not close anything, because that has its own rules. Only
-            <a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a> leaves the connection open, in its old
-            phase.</p>
+        <p>The handler does not call <code>close</code>: Connex closes the connection itself after its failures, and Netty after a network
+            failure. Only <a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a> leaves the connection open, in its old
+            phase. An exception of another handler of yours does not close it either.</p>
     </chapter>
     <chapter title="Tell the failures apart" id="tell-the-failures-apart">
         <p>The type of the exception says whose mistake it is:</p>
@@ -47,13 +50,15 @@
                 <td>You sent a packet that does not fit, or used a transition that is not declared.</td></tr>
             <tr><td><code>IOException</code></td><td>nobody</td>
                 <td>The network failed or the peer ended, often as <code>Connection reset</code>.</td></tr>
+            <tr><td><code>DecoderException</code> with an <code>SSLException</code> as cause</td><td>usually the peer</td>
+                <td>TLS failed: no TLS at the other end, or a refused certificate.</td></tr>
             <tr><td>anything else</td><td>you</td><td>Your listener, codec, or policy threw it.</td></tr>
         </table>
-        <p>Log a <code>ProtocolViolationException</code> in one line without a stack trace. On a public port they are part of every day, and a
+        <p>Log a <code>ProtocolViolationException</code> and a failure of TLS in one line without a stack trace. On a public port they are part of every day, and a
             stranger must not be able to fill your disk. If your own two programs cause it, one of them has a mistake: the codes are
             in <a href="runtime-problems-and-fixes.topic">runtime problems and fixes</a>.</p>
-        <p>The first two rows are different types, but the second is also an <code>IllegalArgumentException</code>. Check for it
-            first if you treat both.</p>
+        <p>A <code>PhaseBoundaryRefusedException</code> is also an <code>IllegalArgumentException</code>. If you treat both, check for the
+            <code>PhaseBoundaryRefusedException</code> first.</p>
     </chapter>
     <chapter title="Check it" id="check-it">
         <p>Let the storage fail for the second of three readings. The station must get the confirmations 1 and 3 on the same

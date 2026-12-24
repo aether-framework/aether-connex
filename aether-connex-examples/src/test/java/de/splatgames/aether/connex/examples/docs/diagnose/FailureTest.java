@@ -1,8 +1,10 @@
 package de.splatgames.aether.connex.examples.docs.diagnose;
 
 import de.splatgames.aether.connex.Connex;
+import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.connection.ListenerFactory;
+import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.examples.docs.station.Collector;
@@ -12,8 +14,13 @@ import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.ssl.SslHandler;
 import org.junit.jupiter.api.Test;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -77,6 +84,21 @@ class FailureTest {
         final byte[] record = new byte[517];
         System.arraycopy(new byte[] {22, 3, 1, 2, 0, 1, 0, 1, (byte) 252, 3, 3}, 0, record, 0, 11);
         assertThat(refusalOf(record)).contains("Packet id 3 is registered in neither");
+    }
+
+    @Test
+    void aStrangerWithoutTlsIsNotAFailureOfOurOwnCode() throws Exception {
+        final SSLEngine engine = SSLContext.getDefault().createSSLEngine();
+        engine.setUseClientMode(false);
+        final EmbeddedChannel channel = new EmbeddedChannel(new SslHandler(engine));
+        final Connection connection = ConnexChannel.forProtocol(this.protocol, PacketDirection.TO_ACCEPTOR,
+                StationProtocol.MAX_FRAME_LENGTH).install(channel,
+                (phase, installing) -> new Collector(installing, login -> true, reading -> { }));
+        channel.pipeline().addLast(new FailureLog(connection, this::write));
+        channel.writeInbound(Unpooled.copiedBuffer("GET / HTTP/1.1\r\n\r\n", StandardCharsets.US_ASCII));
+        assertThat(this.log.poll()).isEqualTo("TLS refused Connection[peer=embedded, phase=login]");
+        assertThat(channel.isOpen()).isFalse();
+        channel.finishAndReleaseAll();
     }
 
     @Test

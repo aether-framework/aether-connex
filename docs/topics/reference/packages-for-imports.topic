@@ -90,7 +90,7 @@
             <tr><td><code>io.netty.channel.socket.nio</code></td>
                 <td><code>NioServerSocketChannel</code>, <code>NioSocketChannel</code></td></tr>
             <tr><td><code>io.netty.handler.codec</code></td>
-                <td><code>ByteToMessageDecoder</code>, <code>LineBasedFrameDecoder</code></td></tr>
+                <td><code>ByteToMessageDecoder</code>, <code>DecoderException</code>, <code>LineBasedFrameDecoder</code></td></tr>
             <tr><td><code>io.netty.handler.codec.string</code></td>
                 <td><code>StringDecoder</code>, <code>StringEncoder</code></td></tr>
             <tr><td><code>io.netty.handler.ssl</code></td>

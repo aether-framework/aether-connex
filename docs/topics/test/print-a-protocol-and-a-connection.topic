@@ -7,23 +7,25 @@
     <web-summary rel="summary"/>
     <p>Call <code>describe()</code> on the <tooltip term="protocol">protocol</tooltip>, and you get its phases, transitions, and
         packets as text. <code>ConnexChannel.describe(connection)</code> says where one connection is.</p>
-    <p>This is the protocol of a weather station and its collector, as <code>protocol.describe()</code> returns it:</p>
+    <p>This is the protocol of <a href="station-example.topic">a weather station and its collector</a>, as
+        <code>protocol.describe()</code> returns it:</p>
     <code-block lang="plain text" src="samples/diagnose/station-table.txt"/>
     <p>The order depends only on names and ids, not on the order of your calls. So two programs with the same protocol print
         the same text.</p>
-    <p>If a <tooltip term="packet">packet</tooltip> is refused, look for its line. It says in which
-        <tooltip term="phase">phase</tooltip> and <tooltip term="direction">direction</tooltip> the packet can travel, and which
-        listener interface receives it.</p>
+    <p><code>TO_ACCEPTOR</code> marks the packets to the collector (server), and <code>TO_INITIATOR</code> those to the station
+        (client).</p>
+    <p>If the log has <code>AC4010</code>, take the <tooltip term="direction">direction</tooltip> and the packet id from the parentheses at
+        its end, and look for a line with both. The <tooltip term="phase">phase</tooltip> in that line is the one in which the packet can
+        travel. Without such a line, this program does not know the packet at all.</p>
     <chapter title="Compare two programs" id="compare-two-programs">
-        <p>Write the text to the log when each program starts. If a station and a collector do not understand each other,
+        <p>Write the text to the log when each program starts, with <code>LOGGER.info(protocol.describe())</code>. If a station and a collector do not understand each other,
             compare the two texts. A different id, or a packet that is missing on one side, explains the refusal.</p>
         <p>Equal texts do not prove equal bytes. The text has no fields, no limits, and no codecs. A field that only one program knows
             appears as <code>AC2004</code> or <code>AC4011</code>.</p>
     </chapter>
     <chapter title="Notice a change of the table" id="notice-a-change">
-        <p>Keep the text in a file beside your tests. A test then fails when somebody changes an id or a transition, and the
-            difference shows what older programs do not know. In this example, <code>Output.of</code> reads the file, which ends with a line
-            break:</p>
+        <p>Keep the text in a file named <path>station-table.txt</path>, in the test resources and in the folder of the test's package. A test then
+            fails when somebody changes an id or a transition, and the difference shows what older programs do not know:</p>
         <code-block lang="java" src="regions/print-a-protocol-test.java"/>
         <p>If the change is intended, replace the file in the same commit. Before you do,
             check <a href="change-a-protocol-safely.topic">what a change does to programs that are already in use</a>.</p>
@@ -42,7 +44,7 @@
             the call.</p>
     </chapter>
     <chapter title="See which transport runs" id="see-which-transport-runs">
-        <p><code>Transports.describe()</code> prints one line for each transport that was found, and an asterisk marks the one in use. For a
+        <p><code>Transports.describe()</code> returns a text with one line for each transport that was found, and an asterisk marks the one in use. For a
             transport that cannot run here, the line has the reason. The page about
             <a href="use-a-native-transport.topic">native transports</a> shows how to choose one.</p>
     </chapter>

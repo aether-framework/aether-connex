@@ -4,7 +4,9 @@ import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.codec.DecoderException;
 
+import javax.net.ssl.SSLException;
 import java.io.IOException;
 import java.util.function.BiConsumer;
 
@@ -27,6 +29,9 @@ final class FailureLog extends ChannelInboundHandlerAdapter {
                     refused.getMessage() + " " + this.connection, null);
             case IOException lost -> this.log.accept(
                     "Lost " + this.connection + ": " + lost.getMessage(), null);
+            case DecoderException tls
+                    when tls.getCause() instanceof SSLException ->
+                    this.log.accept("TLS refused " + this.connection, null);
             default -> this.log.accept(
                     "Failure in our own code, " + this.connection, cause);
         }

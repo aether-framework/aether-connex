@@ -1,5 +1,8 @@
 @Test
 void theTableIsTheOneInTheFile() throws IOException {
-    assertThat(StationProtocol.create().describe() + "\n")
-            .isEqualTo(Output.of("station-table.txt"));
+    try (InputStream file =
+            getClass().getResourceAsStream("station-table.txt")) {
+        assertThat(file)
+                .hasContent(StationProtocol.create().describe());
+    }
 }

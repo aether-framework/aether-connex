@@ -1,1 +1,4 @@
-TRACE de.splatgames.aether.connex.core.internal.RejectionReporter - Packet id 1 arrived in phase "login" reading TO_ACCEPTOR, which registers nothing under that id, and that phase answers an unexpected packet with drop. That id is registered in phase "reporting" reading TO_ACCEPTOR.
+TRACE de.splatgames.aether.connex.core.internal.RejectionReporter - Packet id
+1 arrived in phase "login" reading TO_ACCEPTOR, which registers nothing under
+that id, and that phase answers an unexpected packet with drop. That id is
+registered in phase "reporting" reading TO_ACCEPTOR.

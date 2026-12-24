@@ -28,7 +28,7 @@ class LogTest {
         }
         final List<String> lines = Files.readAllLines(log);
         assertThat(lines).as(String.join("\n", lines))
-                .contains(Output.of("dropped-packet.txt").strip())
+                .contains(Output.of("dropped-packet.txt").strip().replace("\n", " "))
                 .anyMatch(line -> line.matches("INFO .*StartupChecks - Aether Connex startup checks"))
                 .anyMatch(line -> line.matches("TRACE .*BlockedLoopDetector - The event loop \\S+ has not run "
                         + "a task handed to it \\d+ ms ago, so every connection on that loop is waiting. "
