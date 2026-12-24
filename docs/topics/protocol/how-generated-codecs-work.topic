@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="how-generated-codecs-work" title="What the annotation processor writes">
+    <link-summary id="summary">See which part of a packet the annotation processor writes, which part stays yours, and why the order of the fields has to match.</link-summary>
+    <web-summary rel="summary"/>
+    <p>The annotation processor writes the reading half of a <tooltip term="codec">codec</tooltip> for each record with
+        <code>@PacketType</code>. The record, its <code>write</code> method, and the registration stay yours. A weather station sends
+        this packet:</p>
+    <code-block lang="java" src="regions/how-generated-codecs-work-record.java"/>
+    <p>From this record, the processor writes a second class into the same package while your project compiles. Without its imports, it looks like this:</p>
+    <code-block lang="java" src="samples/generated/ReadingCodec.generated.txt"/>
+    <chapter title="What is generated and what is yours" id="generated-and-yours">
+        <p>The generated class answers one question: how do bytes become this record? Everything that is a decision about your
+            protocol stays in your own code. The table shows where each part of a packet comes from:</p>
+        <table>
+            <tr><td>Part</td><td>Written by</td><td>Where it is</td></tr>
+            <tr><td>The fields and their limits</td><td>you</td><td>the record and its annotations</td></tr>
+            <tr><td>Reading the bytes</td><td>the processor</td><td><code>ReadingCodec</code></td></tr>
+            <tr><td>Writing the bytes</td><td>you</td><td><code>write</code> in the record</td></tr>
+            <tr><td>Choosing the listener method</td><td>you</td><td><code>handle</code> in the record</td></tr>
+            <tr><td>The packet id</td><td>you</td><td>the call of <code>register</code></td></tr>
+        </table>
+        <p>The codec that <code>ReadingCodec.codec()</code> returns can do both directions. To write a packet, it calls the
+            <code>write</code> method of the record. To read one, it calls the generated method.</p>
+        <p>The methods <code>phase()</code> and <code>direction()</code> repeat what the annotation says. You pass them to
+            <code>register</code>, so the phase and the direction stand in one place only. Nothing is registered for you: a record
+            that you annotate and never register is unknown to the protocol.</p>
+    </chapter>
+    <chapter title="The order of the fields is the format" id="order-of-the-fields">
+        <p>The bytes of a packet carry no field names. The generated method reads the components in the order in which the record
+            declares them, so <code>write</code> has to write them in the same order. The processor does not look into
+            <code>write</code> and cannot tell you when the two differ.</p>
+        <p>What happens then depends on the types. Two fields of the same encoding that change places are read without an
+            error, and the number of the reading arrives as its temperature. With different encodings, the bytes often do not fit,
+            and the receiving end closes the connection. A <a href="generate-a-codec-from-a-record.topic" anchor="check-the-order">test with
+            generated values</a> finds both mistakes before a peer does.</p>
+        <p>The order in the record is also a promise to every peer that is already in use. If you sort the components by name, the
+            project still compiles, but an older program reads the wrong fields.</p>
+    </chapter>
+    <chapter title="Limits are checked on arrival" id="limits">
+        <p>A limit such as <code>maxBytes = 200</code> becomes an argument of the generated read. The receiving end refuses a longer text before
+            it takes memory for it. The <code>write</code> method knows nothing of the annotation, so your own
+            program can write a text that its peer refuses.</p>
+        <p>This division protects the end that receives. To notice a value that is too long at the end that sends it, check it
+            in the constructor of the record.</p>
+    </chapter>
+    <chapter title="Names and places of the generated classes" id="names-and-places">
+        <p>The name of a generated class follows from the name of your type. These are the three cases:</p>
+        <table>
+            <tr><td>Your type</td><td>Generated class</td></tr>
+            <tr><td>record <code>Reading</code></td><td><code>ReadingCodec</code></td></tr>
+            <tr><td>record <code>Reading</code> inside the class <code>Packets</code></td><td><code>Packets_ReadingCodec</code></td></tr>
+            <tr><td>interface <code>ReportingListener</code> with <code>@ListenerAdapter</code></td>
+                <td><code>ReportingListenerAdapter</code></td></tr>
+        </table>
+        <p>All of them are public classes in the package of your type. The last one is not a codec, but an empty listener for
+            programs that <a href="handle-only-some-packets.topic">handle only some packets</a>.</p>
+        <p>The files lie in the build folder and belong neither into your source folder nor into version control. Maven puts them
+            into <code>target/generated-sources/annotations</code>, Gradle into
+            <code>build/generated/sources/annotationProcessor</code>. A change that you make there is lost with the next build.</p>
+    </chapter>
+    <chapter title="When no codec is written" id="when-no-codec-is-written">
+        <p>The processor writes a codec only if every component of the record says how it is read. If one annotation is missing,
+            it assumes that you write this codec yourself. The compiler then prints a note, and the build goes on:</p>
+        <code-block lang="plain text">No codec is generated for com.example.station.StationStatus:
+its component remark carries no annotation naming how it is read,
+so this packet's codec stays hand-written.</code-block>
+        <p>An annotation that contradicts the type is an error instead, for example a text encoding on an <code>int</code>. The build
+            stops at that component with a message that has a code such as
+            <a href="diagnostic-codes.topic" anchor="ac5000">AC5000</a>.</p>
+        <p>Maps, optional values, and nested records have no annotation. A packet with such a field keeps
+            <a href="write-a-packet-and-its-codec.topic">a codec that you write by hand</a>. Both kinds stand side by side in one
+            protocol, because <code>register</code> treats them alike, and the peer sees no difference in the bytes.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="set-up-the-annotation-processor.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="choose-how-to-declare-packets.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="annotations.topic"/>
+        </category>
+    </seealso>
+</topic>

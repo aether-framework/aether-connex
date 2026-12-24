@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="handle-only-some-packets" title="Handle only some packets of a phase">
+    <link-summary id="summary">Generate an empty listener from an interface, override the methods you need, and know what you lose when a new packet is added.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put <code>@ListenerAdapter</code> on your <tooltip term="listener">listener</tooltip> interface, and the annotation processor writes a class that implements every
+        method with an empty body. Extend this class and override only the methods that you need. This interface has a method
+        for each packet that a weather station sends:</p>
+    <code-block lang="java" src="regions/handle-only-some-packets-listener.java"/>
+    <p>The program in this example only wants to know when the door of a station is open.</p>
+    <chapter title="Extend the generated adapter" id="extend-the-adapter">
+        <p>The generated class has the name of the interface with <code>Adapter</code> at the end and lies in the same package. The
+            <a href="set-up-the-annotation-processor.topic">annotation processor</a> has to be part of the build. Your
+            listener then has one method:</p>
+        <code-block lang="java" src="regions/handle-only-some-packets-subclass.java"/>
+        <p>Keep <code>@Override</code> on the method. Without it, a method with a spelling mistake is a new method that nobody calls,
+            and the empty one stays in place.</p>
+        <p>Return an <code>OpenDoors</code> from the factory that you pass to <code>Connex.server</code> or
+            <code>Connex.client</code>, like any other listener.</p>
+    </chapter>
+    <chapter title="Check what arrives" id="check-what-arrives">
+        <p>Send packets that the listener ignores, and then the one that it waits for. The variable <code>alarms</code> is a queue that the
+            listener fills:</p>
+        <code-block lang="java" src="regions/handle-only-some-packets-check.java"/>
+        <p>The reading and the first status arrive as well, and nothing happens. The connection stays open, because ignored
+            packets are still valid packets of this phase.</p>
+    </chapter>
+    <chapter title="Know what the adapter hides" id="what-the-adapter-hides">
+        <p>An empty method is silent. This matters on the day when the protocol gets a new packet:</p>
+        <table>
+            <tr><td>Your listener</td><td>A new method in the interface</td></tr>
+            <tr><td>implements the interface</td><td>does not compile until you handle the packet</td></tr>
+            <tr><td>extends the adapter</td><td>compiles, and the new packet is ignored</td></tr>
+        </table>
+        <p>So implement the interface itself where every packet matters, such as in the collector that stores the readings. The
+            adapter suits a monitor, a small tool, or a test.</p>
+        <p>An ignored packet also costs the same as a handled one up to that point: it is received, checked against its limits, and
+            decoded. If one end never needs a packet, do not send it there.</p>
+    </chapter>
+    <chapter title="Tell ignored and refused packets apart" id="ignored-or-refused">
+        <p>The adapter covers the packets that belong to the phase of its interface. A packet that is not registered in the
+            current phase never reaches a listener, with or without an adapter. The connection closes unless the
+            <a href="packets-that-do-not-belong.topic">policy for unexpected packets</a> says otherwise.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="write-listeners-with-state.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="how-generated-codecs-work.topic"/>
+        </category>
+    </seealso>
+</topic>

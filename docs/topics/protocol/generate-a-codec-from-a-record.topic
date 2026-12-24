@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="generate-a-codec-from-a-record" title="Generate a codec from a record">
+    <link-summary id="summary">Annotate the fields of a record, write them in the same order, register the generated codec, and test that both halves agree.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Annotate every component of the record with the way it travels, and the processor writes the code that reads it. You write
+        the fields in the same order. This packet tells a collector how a weather station is doing:</p>
+    <code-block lang="java" src="regions/generate-a-codec-from-a-record-packet.java"/>
+    <p>The codec exists after the next build, if the <a href="set-up-the-annotation-processor.topic">processor is part of it</a>.</p>
+    <chapter title="Choose an annotation for each field" id="choose-an-annotation">
+        <p><code>@PacketType</code> names the <tooltip term="phase">phase</tooltip> of the packet and its direction.
+            <code>TO_ACCEPTOR</code> means that the client sends it, because the acceptor is the end that accepted the connection. Each
+            component then needs exactly one annotation:</p>
+        <table>
+            <tr><td>Type of the field</td><td>Annotation</td><td>You also state</td></tr>
+            <tr><td>number or <code>boolean</code></td><td><code>@Wire</code></td><td>the encoding, such as <code>VAR_INT</code></td></tr>
+            <tr><td>enum</td><td><code>@Wire</code></td><td>the encoding <code>ENUM_ORDINAL</code></td></tr>
+            <tr><td><code>String</code></td><td><code>@Wire.Text</code></td><td>the longest text, in bytes</td></tr>
+            <tr><td><code>byte[]</code></td><td><code>@Wire.Bytes</code></td><td>the greatest length</td></tr>
+            <tr><td><code>List</code></td><td><code>@Element</code></td><td><a href="generate-lists-with-limits.topic">the number of elements and their form</a></td></tr>
+        </table>
+        <p>A maximum has no default, so you cannot forget it: the compiler refuses the annotation without it. The page on
+            <a href="choose-an-encoding-for-numbers.topic">encodings for numbers</a> says which one fits which range.</p>
+        <p>An enum travels as the position of its constant. In <code>Power</code>, <code>MAINS</code> is 0 and <code>SOLAR</code> is 2.
+            Add new constants at the end, because a peer that is already in use keeps the old positions:</p>
+        <code-block lang="java" src="regions/generate-a-codec-from-a-record-enum.java"/>
+    </chapter>
+    <chapter title="Write the fields in the same order" id="write-the-fields">
+        <p>For each component, <code>write</code> calls the method that belongs to its encoding: <code>writeVarInt</code> for
+            <code>VAR_INT</code>, <code>writeBoolean</code> for <code>BOOLEAN</code>, <code>writeEnum</code> for
+            <code>ENUM_ORDINAL</code>. Keep the order of the record. When you add a component, add its line in
+            <code>write</code> at the same place.</p>
+        <p>The processor does not read this method, and the compiler accepts any order. The first two fields of
+            <code>StationStatus</code> are both a <code>VAR_INT</code>. If their lines change places, the collector receives each number under
+            the wrong name, and nothing reports it.</p>
+    </chapter>
+    <chapter title="Register the generated codec" id="register">
+        <p>Pass the generated class to <code>register</code>. The phase and the direction come from the annotation, and you add the
+            packet id and the listener:</p>
+        <code-block lang="java" src="regions/generate-a-codec-from-a-record-register.java"/>
+        <p>Both programs use this one method, so they cannot disagree about an id.</p>
+    </chapter>
+    <chapter title="Check the order with a test" id="check-the-order">
+        <p>Let the testkit write random packets and read them back. <code>checkAll</code> fails at the first packet that
+            comes back different:</p>
+        <code-block lang="java" src="regions/generate-a-codec-from-a-record-test.java"/>
+        <p>With the first two lines of <code>write</code> swapped, the test stops with
+            <code>Codec property ROUND_TRIP falsified</code>. The next lines name the packet that was written and the one that was read,
+            and their numbers have changed places.</p>
+        <p>Give every field a value of its own in this test. Two fields that are always 0 hide a swap. The page on
+            <a href="test-a-codec-with-generated-values.topic">tests with generated values</a> explains the other properties that
+            <code>checkAll</code> looks at.</p>
+    </chapter>
+    <chapter title="Know what a peer can send" id="what-a-peer-can-send">
+        <p>The generated codec refuses what does not fit the annotations. A remark of 201 bytes closes the
+            connection, and the receiving end reports this violation:</p>
+        <code-block lang="plain text">AC2003 The peer declared a string of 201 bytes,
+and this read accepts 200 at most.</code-block>
+        <p>Whether a value makes sense is your decision. A negative count or an impossible temperature is a valid number for the codec. Check
+            such values in the listener, or in the constructor of the record.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="how-generated-codecs-work.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="annotations.topic"/>
+        </category>
+    </seealso>
+</topic>

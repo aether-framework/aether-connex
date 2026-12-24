@@ -6,16 +6,26 @@
     <snippet id="add-dependencies">
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>%group%</groupId>
+            <artifactId>%bom%</artifactId>
+            <version>%version%</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>]]></code-block>
+                <p>The BOM sets the version of all artifacts, so the dependencies have none:</p>
                 <code-block lang="xml" ignore-vars="false"><![CDATA[<dependencies>
     <dependency>
         <groupId>%group%</groupId>
         <artifactId>%core%</artifactId>
-        <version>%version%</version>
     </dependency>
     <dependency>
         <groupId>%group%</groupId>
         <artifactId>%testkit%</artifactId>
-        <version>%version%</version>
         <scope>test</scope>
     </dependency>
 </dependencies>]]></code-block>
@@ -23,10 +33,11 @@
             <tab title="Gradle" group-key="gradle">
                 <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
     implementation(
-        "%group%:%core%:%version%"
+        platform("%group%:%bom%:%version%")
     )
+    implementation("%group%:%core%")
     testImplementation(
-        "%group%:%testkit%:%version%"
+        "%group%:%testkit%"
     )
 }]]></code-block>
             </tab>
@@ -35,24 +46,18 @@
     <snippet id="add-processor">
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
-                <code-block lang="xml" ignore-vars="false"><![CDATA[<plugin>
-    <groupId>org.apache.maven.plugins</groupId>
-    <artifactId>maven-compiler-plugin</artifactId>
-    <configuration>
-        <annotationProcessorPaths>
-            <path>
-                <groupId>%group%</groupId>
-                <artifactId>%apt%</artifactId>
-                <version>%version%</version>
-            </path>
-        </annotationProcessorPaths>
-    </configuration>
-</plugin>]]></code-block>
+                <code-block lang="xml" src="regions/set-up-the-annotation-processor-maven.xml"/>
             </tab>
             <tab title="Gradle" group-key="gradle">
                 <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
     annotationProcessor(
-        "%group%:%apt%:%version%"
+        platform("%group%:%bom%:%version%")
+    )
+    annotationProcessor(
+        "%group%:%apt%"
+    )
+    annotationProcessor(
+        "%group%:%api-module%"
     )
 }]]></code-block>
             </tab>

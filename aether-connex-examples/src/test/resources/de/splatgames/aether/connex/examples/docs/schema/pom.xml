@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>station</artifactId>
+    <version>1.0.0</version>
+    <properties>
+        <connex.version>0.1.0</connex.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-core</artifactId>
+            <version>${connex.version}</version>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+<!-- @start region="generate-code-from-a-schema-file-maven" -->
+<plugin>
+    <groupId>org.codehaus.mojo</groupId>
+    <artifactId>exec-maven-plugin</artifactId>
+    <version>3.8.0</version>
+    <executions>
+        <execution>
+            <phase>generate-sources</phase>
+            <goals><goal>exec</goal></goals>
+        </execution>
+    </executions>
+    <configuration>
+        <executable>java</executable>
+        <includeProjectDependencies>false</includeProjectDependencies>
+        <includePluginDependencies>true</includePluginDependencies>
+        <arguments>
+            <argument>-cp</argument>
+            <classpath/>
+            <argument>src/build/SchemaCompiler.java</argument>
+            <argument>target/generated-sources/connex</argument>
+            <argument>src/main/connex/station.connex</argument>
+        </arguments>
+        <sourceRoot>target/generated-sources/connex</sourceRoot>
+    </configuration>
+<!-- @end -->
+<!-- @start region="generate-code-from-a-schema-file-maven-dependencies" -->
+    <dependencies>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-apt</artifactId>
+            <version>${connex.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-api</artifactId>
+            <version>${connex.version}</version>
+        </dependency>
+    </dependencies>
+</plugin>
+<!-- @end -->
+        </plugins>
+    </build>
+</project>
