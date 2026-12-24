@@ -14,9 +14,9 @@
         <search-scopes-provider>connex-search</search-scopes-provider>
         <header-logo>logo.svg</header-logo>
         <custom-favicons>favicon.svg</custom-favicons>
-        <primary-color>#5B3FD6</primary-color>
-        <link-color>#5B3FD6</link-color>
-        <link-color-dark>#A996FF</link-color-dark>
+        <primary-color>#C23400</primary-color>
+        <link-color>#C23400</link-color>
+        <link-color-dark>#FF7A33</link-color-dark>
         <color-preset>contrast</color-preset>
         <download-page>https://central.sonatype.com/artifact/de.splatgames.aether.connex/aether-connex-core</download-page>
         <download-title>Get Connex</download-title>

@@ -39,6 +39,6 @@
 .procedure-steps .code-block pre,
 .procedure-steps .code-block code { font-size: 12.4px; }
 
-/* The builder uses the dark violet of the light theme for these two on a dark background, where it is hard to see. */
-.theme-dark .starting-page-card__icon svg { fill: #A996FF; color: #A996FF; }
-.theme-dark .tabs { --rs-color-primary-dark-theme: #A996FF; --rs-color-primary-light-theme: #A996FF; }
+/* The builder uses the dark orange of the light theme for these two on a dark background, where it is hard to see. */
+.theme-dark .starting-page-card__icon svg { fill: #FF7A33; color: #FF7A33; }
+.theme-dark .tabs { --rs-color-primary-dark-theme: #FF7A33; --rs-color-primary-light-theme: #FF7A33; }
