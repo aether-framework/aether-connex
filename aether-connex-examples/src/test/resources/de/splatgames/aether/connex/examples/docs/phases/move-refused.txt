@@ -1,0 +1,1 @@
+A connection leaves a phase only along a transition its protocol declared, and this one declares none from "reporting" to "login". Declare it with declareTransition(PhaseId.of("reporting"), PhaseId.of("login")) on the registry this protocol is built from - a transition runs one way, so the reverse one does not declare it - or move to a phase that already follows this one.

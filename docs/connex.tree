@@ -2,6 +2,13 @@
 <!DOCTYPE instance-profile SYSTEM "https://resources.jetbrains.com/writerside/1.0/product-profile.dtd">
 <instance-profile id="connex" name="Aether Connex" start-page="home.topic">
     <toc-element topic="home.topic" toc-title="Get started">
+        <toc-element topic="exchange-your-first-packet.topic"/>
+    </toc-element>
+    <toc-element toc-title="Define a protocol">
+        <toc-element toc-title="Phases">
+            <toc-element topic="move-to-the-next-phase.topic"/>
+            <toc-element topic="packets-that-do-not-belong.topic"/>
+        </toc-element>
     </toc-element>
     <toc-element topic="reference.topic">
         <toc-element toc-title="Library">
