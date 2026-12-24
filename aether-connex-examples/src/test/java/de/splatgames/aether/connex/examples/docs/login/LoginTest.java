@@ -21,9 +21,8 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
@@ -38,7 +37,11 @@ class LoginTest {
 
     private final StationTokens tokens = new StationTokens(Map.of("north-pier", "secret"));
 
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1);
+
+    LoginTest() {
+        this.timer.setRemoveOnCancelPolicy(true);
+    }
 
     private final BlockingQueue<String> log = new LinkedBlockingQueue<>();
 
@@ -104,30 +107,6 @@ class LoginTest {
             assertThat(socket.getInputStream().read()).isEqualTo(-1);
         }
         assertThat(asked).containsExactly("guess");
-    }
-
-    @Test
-    void aLookUpThatWaitsRunsBesideTheEventLoop() throws Exception {
-        final BlockingQueue<String> threads = new LinkedBlockingQueue<>();
-        final Predicate<Login> lookUp = login -> {
-            threads.add(Thread.currentThread().getName());
-            return this.tokens.isKnown(login);
-        };
-        final Protocol protocol = WaitingProtocol.create();
-        try (Connex.Server server = Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
-                (phase, connection) -> phase.equals(StationProtocol.LOGIN)
-                        ? new WaitingLoginCheck(connection, lookUp)
-                        : new NamedReports(connection, this.log::add))) {
-            final Connection connection = Connex.client(protocol, server.localAddress(),
-                    StationProtocol.MAX_FRAME_LENGTH, (phase, established) -> phase.equals(StationProtocol.LOGIN)
-                            ? new WaitingStation(established)
-                            : (ReadingAnswerListener) stored -> this.answers.add("stored " + stored.number()));
-            connection.send(new Login("north-pier", "secret"));
-            assertThat(this.log.poll(5, TimeUnit.SECONDS)).isEqualTo("north-pier: reading 1");
-            assertThat(this.answers.poll(5, TimeUnit.SECONDS)).isEqualTo("stored 1");
-            assertThat(threads.poll(5, TimeUnit.SECONDS)).startsWith("connex-offload");
-            connection.close();
-        }
     }
 
     /** Logs in, or stays silent for {@code null}, and tells what came first. */

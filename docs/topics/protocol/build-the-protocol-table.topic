@@ -6,8 +6,11 @@
     <link-summary id="summary">Register phases, transitions, and packets in one table, see what is checked when you build it, and read all mistakes at once.</link-summary>
     <web-summary rel="summary"/>
     <p>List phases, transitions, and packets in a <code>PacketRegistry</code> and call <code>build()</code>. The result is one
-        <code>Protocol</code> for both ends. This is the table of a weather station that logs in and then sends readings:</p>
+        <code>Protocol</code> for both ends. This is the table of a weather station (client) that logs in at a collector (server) and then sends readings:</p>
     <code-block lang="java" src="regions/station-protocol.java"/>
+    <p>The method stands in a class <code>StationProtocol</code>. <code>LOGIN</code> and <code>REPORTING</code> are constants there, for example
+        <code>PhaseId.of("login")</code>. <a href="station-example.topic">The station example</a> has this class and all packets.
+        The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="What each line says" id="what-each-line-says">
         <p>Declare the phases first, because the later lines refer to them. The table needs four kinds of lines:</p>
         <table>
@@ -19,6 +22,9 @@
         </table>
         <p>A <code>register</code> line ends with three things: the class of the packet, the <tooltip term="listener">listener</tooltip> that receives it, and the
             <tooltip term="codec">codec</tooltip>. The compiler refuses a listener or a codec that does not fit the packet.</p>
+        <p><code>TO_ACCEPTOR</code> is for packets to the end that accepted the connection, here the collector. <code>TO_INITIATOR</code> is for packets to
+            the end that opened it, here the station. So <code>LoginListener</code> is a listener of the collector, and
+            <code>LoginAnswerListener</code> one of the station.</p>
     </chapter>
     <chapter title="Choose the ids" id="choose-the-ids">
         <p>Number the packets of each phase and direction from 0, without large gaps. Memory is reserved up to the highest id of
@@ -36,9 +42,12 @@
         </table>
         <p>Pass the changed attributes as the second argument of <code>declarePhase</code>. This phase runs its listeners on separate
             threads:</p>
-        <code-block lang="java" src="regions/let-only-known-peers-in-offload.java"/>
-        <p>The attributes are part of the table, so they apply to the server and to the client. <code>ENCRYPTED</code> does not switch encryption on. It
-            refuses to enter the phase without it, see <a href="how-encryption-fits-in.topic">how encryption fits in</a>.</p>
+        <code-block lang="java" src="regions/build-the-protocol-table-offload.java"/>
+        <p>The attributes are part of the table, so they apply to the server and to the client. A listener that runs in an offloaded phase calls
+            <code>requestPhase</code> instead of <code>enterPhase</code>, and it moves before it answers.
+            <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows both ends.</p>
+        <p>The other security level, <code>ENCRYPTED</code>, does not switch encryption on. The connection then refuses to enter the phase
+            without it, see <a href="how-encryption-fits-in.topic">how encryption fits in</a>.</p>
     </chapter>
     <chapter title="Read all mistakes at once" id="read-all-mistakes">
         <p><code>build()</code> checks the whole table before any connection exists. This table has three mistakes:</p>

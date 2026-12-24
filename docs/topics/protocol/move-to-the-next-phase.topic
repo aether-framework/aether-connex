@@ -5,8 +5,8 @@
        id="move-to-the-next-phase" title="Move to the next phase">
     <link-summary id="summary">Change the phase of a connection on both ends at the same packet, in the right order, and see why a move can be refused.</link-summary>
     <web-summary rel="summary"/>
-    <p>Call <code>enterPhase</code> in the listener that handles the last packet of the old
-        <tooltip term="phase">phase</tooltip>. Each end moves itself, because nothing tells the peer that you moved. Here, a weather station logs in at a collector:</p>
+    <p>Both ends call <code>enterPhase</code> at the last packet of the old <tooltip term="phase">phase</tooltip>: one after sending it, the
+        other in the listener that receives it. Nothing tells the peer that you moved. Here, a weather station logs in at a collector:</p>
     <table>
         <tr><td>Step</td><td>Collector (server)</td><td>Station (client)</td></tr>
         <tr><td>1</td><td>waits in <code>login</code></td><td>sends <code>Login</code></td></tr>
@@ -17,14 +17,13 @@
         <tr><td>4</td><td>receives <code>Reading</code></td><td>sends <code>Reading</code></td></tr>
     </table>
     <chapter title="Declare the transition" id="declare-the-transition">
-        <p>A connection can only make a move that the protocol declares. The method <code>declareTransition</code> allows one
-            direction, here from <code>login</code> to <code>reporting</code>:</p>
-        <code-block lang="java" src="regions/station-protocol.java"/>
-        <p>Every connection starts in the phase from <code>declareInitialPhase</code>. The way back to <code>login</code> would need a
-            declaration of its own.</p>
+        <p>A connection can only make a move that the <a href="build-the-protocol-table.topic">protocol table</a> declares. This call on the
+            registry allows the step from <code>login</code> to <code>reporting</code>, and only in this direction:
+            <code>declareTransition(LOGIN, REPORTING)</code>.</p>
     </chapter>
     <chapter title="Move both ends" id="move-both-ends">
-        <p><code>LoginAccepted</code> is the last packet of <code>login</code>, so both listeners that see it make the move. The collector sends its answer first, because
+        <p><code>LoginAccepted</code> is the last packet of <code>login</code>: the collector moves after sending it, the station when it
+            arrives. The collector sends its answer first, because
             the answer belongs to <code>login</code>. The station moves first and then sends, because a reading belongs to
             <code>reporting</code>.</p>
         <tabs group="end">
@@ -35,14 +34,19 @@
                 <code-block lang="java" src="regions/move-to-the-next-phase-station.java"/>
             </tab>
         </tabs>
-        <p>The move takes effect before <code>enterPhase</code> returns. If the peer has already sent the next packet, it is read in the
+        <p>The comparison with <code>"secret"</code> only stands for your own check.
+            <a href="let-only-known-peers-in.topic">Let only known peers in</a> shows a safe one. The packets are in
+            <a href="station-example.topic">the station example</a>.</p>
+        <p>In these listeners, the move takes effect before <code>enterPhase</code> returns. If the peer has already sent the next packet, it is read in the
             new phase, even when both packets arrive together.</p>
         <p>Give each phase a listener of its own. The factory that you pass to <code>Connex.server</code> or
             <code>Connex.client</code> receives the phase:</p>
         <code-block lang="java" src="regions/move-to-the-next-phase-listeners.java"/>
+        <p><code>CollectorReports</code> prints each reading and answers <code>ReadingStored</code>. <code>StationReports</code> prints that
+            answer.</p>
     </chapter>
     <chapter title="Check that both ends moved" id="check-that-both-ends-moved">
-        <p>Send a <code>Login</code> from the client. A reading that arrives and an answer that comes back prove that
+        <p>Start the conversation on the client with <code>connection.send(new Login("north-pier", "secret"))</code>. A reading that arrives and an answer that comes back prove that
             both ends are in <code>reporting</code>.</p>
         <compare type="top-bottom" first-title="Server prints" second-title="Client prints">
             <code-block lang="plain text" src="samples/phases/move-collector-output.txt"/>
@@ -73,18 +77,25 @@ declared, and this one declares none from "reporting" to "login".</code-block>
             <li><p><code>AC4012</code>: the listener runs on a separate thread, because its phase is offloaded. Such a listener
                 calls <a href="run-slow-work-off-the-event-loop.topic"><code>requestPhase</code></a> instead.</p></li>
         </list>
-        <p>After a connection has closed, a declared move does nothing.</p>
+        <p>After a connection has closed, a move does nothing.</p>
     </chapter>
     <chapter title="Move from another thread" id="move-from-another-thread">
-        <p>You can call <code>enterPhase</code> from any thread of your application, for example after an operator has approved a
-            station. The call returns at once, and the connection moves a moment later. A refused move
-            then closes the connection, because there is no caller left to throw at.</p>
-        <p>Packets that arrive in between are still read in the old phase. So let the peer wait for an answer before it sends
-            packets of the new phase.</p>
+        <p>You can also change the phase from any other thread, for example after an operator has approved a station. Call
+            <code>requestPhase</code> first, and then send the answer as a packet of the new phase:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-later.java"/>
+        <p>Both calls return at once, and the event loop carries them out as two separate tasks. The peer's next packet can arrive between them. If the
+            answer went first, a fast station could send its reading before the collector has moved. That reading would still be read in
+            <code>login</code> and close the connection with <code>AC4010</code>.</p>
+        <p>So register the answer in the new phase. Keep it in the old phase, too, with the same id. The station is still there when the
+            answer arrives:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-both-phases.java"/>
+        <p>The station moves in <code>onLoginAccepted</code>, as before. A listener must implement every packet of its phase, so the station
+            uses one class with <code>LoginAnswerListener</code> and <code>ReadingAnswerListener</code> for both phases.</p>
+        <p>A listener of an offloaded phase follows the same order. A move that is refused on another thread closes the connection, because
+            there is no caller left to throw at.</p>
     </chapter>
     <seealso>
         <category ref="tasks">
-            <a href="let-only-known-peers-in.topic"/>
             <a href="split-a-protocol-into-phases.topic"/>
         </category>
         <category ref="concepts">
