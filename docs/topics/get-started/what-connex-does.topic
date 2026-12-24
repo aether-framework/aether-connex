@@ -5,52 +5,59 @@
        id="what-connex-does" title="What Connex does">
     <link-summary id="summary">Follow one login from its bytes to your Java code, and see which packets reach you, which are refused, and what you still write.</link-summary>
     <web-summary rel="summary"/>
-    <p>Connex turns the bytes of a TCP connection into Java objects and hands you only those that are allowed at that moment. You
-        describe your protocol once, as a table for both ends. Here, a weather station (client) logs in at a
+    <p>Connex turns the bytes of a TCP connection into Java objects and hands you only those that are allowed at that
+        moment. You describe your protocol once, as a table for both ends. Here, a weather station (client) logs in at a
         collector (server) and sends one temperature:</p>
     <code-block lang="plain text" src="samples/start/conversation.txt"/>
-    <p>Nothing else travels between the station and its collector. With a plain socket, your program receives these bytes in pieces of any size. It has to find out where a message ends, what
-        it means, and whether this station is allowed to send it.</p>
+    <p>Nothing else travels between the station and its collector. With a plain socket, your program receives these bytes
+        in pieces of any size. It has to find out where a message ends, what it means, and whether this station is allowed to
+        send it.</p>
     <chapter title="Bytes become packets" id="bytes-become-packets">
-        <p>The first byte of each line is the length of the rest. The second one is a number that says which message it is. In
-            the third line, <code>01</code> stands for a reading, and the bytes after it are its fields. Your code receives this
-            object:</p>
+        <p>The bytes are written as hexadecimal numbers. The first byte of each line is the length of the rest:
+            <code>13</code> means that 19 bytes follow. The second one is a number that says which message it is. In the third
+            line, <code>01</code> stands for a reading, and the bytes after it are its fields.</p>
+        <p>From that line, your code receives this object:</p>
         <code-block lang="plain text">Reading[number=1, tenthsOfDegree=-125]</code-block>
-        <p>Such an object is a <tooltip term="packet">packet</tooltip>. Connex waits until all of its bytes have arrived, creates it, and
-            calls your method for readings. The object with that method is your
+        <p>Such an object is a <tooltip term="packet">packet</tooltip>. Connex waits until all of its bytes have arrived,
+            creates it, and calls your method for readings. The object with that method is your
             <tooltip term="listener">listener</tooltip>.</p>
-        <p>In the other direction, you pass a packet to <code>send</code>, and Connex writes the length, the number, and the fields.
-            <a href="what-goes-over-the-wire.topic">What goes over the wire</a> explains every byte.</p>
+        <p>In the other direction, you pass a packet to <code>send</code>, and Connex writes the length, the number, and
+            the fields. <a href="what-goes-over-the-wire.topic">What goes over the wire</a> explains every byte.</p>
     </chapter>
     <chapter title="Packets get a time and a direction" id="time-and-direction">
-        <p>A reading is only welcome after the login. In most programs, each method checks that by itself, and one forgotten check
-            lets a stranger in. With Connex, the check is part of the table.</p>
-        <p>You divide the life of a connection into steps, called phases. Then you register each packet for one phase and one direction:</p>
+        <p>A reading is only welcome after the login. If each method has to check that by itself, one forgotten check lets
+            a stranger in. With Connex, the check is part of the table.</p>
+        <p>You divide the life of a connection into steps, called phases. Then you register each packet for one phase and
+            one direction:</p>
         <table>
             <tr><td>Phase</td><td>Station to collector</td><td>Collector to station</td></tr>
             <tr><td><code>login</code></td><td><code>Login</code></td><td><code>LoginAccepted</code></td></tr>
             <tr><td><code>reporting</code></td><td><code>Reading</code></td><td><code>ReadingStored</code></td></tr>
         </table>
+        <p>Each direction has its own numbers, so <code>01</code> can mean a reading one way and its confirmation the
+            other way.</p>
         <p>A connection is in one phase at a time and starts in <code>login</code>. After the login, your code moves it to
             <code>reporting</code>. From then on, a second <code>Login</code> is as much out of place as a
             <code>Reading</code> was before.</p>
     </chapter>
     <chapter title="What does not reach your code" id="what-is-refused">
-        <p>Bytes from a network can be anything. Before your listener is called, the receiving end checks them:</p>
+        <p>Bytes from a network can be anything. Before your listener is called, the receiving end checks them. If it
+            refuses something, it closes the connection and writes the reason to your log, with a code that you can look up:</p>
         <table>
             <tr><td>The peer sends</td><td>By default</td></tr>
             <tr><td>A packet that this phase does not know</td><td>closed, <code>AC4010</code></td></tr>
-            <tr><td>A frame longer than your maximum</td><td>closed, <code>AC2011</code></td></tr>
+            <tr><td>A packet with more bytes than your maximum</td><td>closed, <code>AC2011</code></td></tr>
             <tr><td>A text longer than its limit</td><td>closed, <code>AC2003</code></td></tr>
             <tr><td>A packet with bytes left over</td><td>closed, <code>AC4011</code></td></tr>
             <tr><td>Half a packet, then nothing</td><td>it waits</td></tr>
         </table>
-        <p>In no row does your listener receive a packet. "Closed" means that the connection ends. The peer gets no explanation, and your log
-            gets the code. The limits come from you: Connex has no read of a text or a list without a maximum.</p>
-        <p>For the first row, you can choose <a href="packets-that-do-not-belong.topic">another reaction</a>. The last row is a reminder
-            that silence is not an error to Connex. A time limit <a href="detect-a-silent-peer.topic">is your job</a>.</p>
-        <p>Connex does not judge the content. A temperature of 900 degrees is a correct packet, and so is a login with a wrong token. Both
-            reach your code.</p>
+        <p>In no row does your listener receive a packet, and the peer gets no explanation. The limits come from you:
+            Connex has no read of a text or a list without a maximum.</p>
+        <p>For the first row, you can choose <a href="packets-that-do-not-belong.topic">another reaction</a>. The last row
+            is a reminder that silence is not an error to Connex. A time limit <a href="detect-a-silent-peer.topic">is your
+            job</a>.</p>
+        <p>Connex does not judge the content. A temperature of 900 degrees is a correct packet, and so is a login with a
+            wrong token. Both reach your code.</p>
     </chapter>
     <chapter title="What you write" id="what-you-write">
         <p>For the conversation of the weather station, you write four things:</p>
@@ -61,19 +68,22 @@
             <tr><td>The protocol table</td><td>Which packet belongs to which phase and direction</td></tr>
             <tr><td>Two calls</td><td><code>Connex.server</code> opens the port, <code>Connex.client</code> connects</td></tr>
         </table>
-        <p>The code that reads a packet can be generated from annotations. The code that writes it is always yours, usually one line for
-            each field.</p>
-        <p>Checking the token, storing the readings, and answering are your program's work. <a href="when-to-use-connex.topic">When to use
-            Connex</a> lists what else the library leaves to you.</p>
+        <p>The code that reads a packet can be generated from annotations. The code that writes it is always yours,
+            usually one line for each field.</p>
+        <p>Checking the token, storing the readings, and answering are your program's work.
+            <a href="when-to-use-connex.topic">When to use Connex</a> lists what else the library leaves to you.</p>
     </chapter>
     <chapter title="Where Netty is" id="where-netty-is">
-        <p>The connections run on Netty, a widely used network library for Java. For a start, you do not need to know it. Your listeners
-            get a <code>Connection</code>, with methods such as <code>send</code> and <code>close</code>, and no Netty types.</p>
-        <p>One thing from Netty concerns you from the first day. A few threads serve all connections, and your listener runs on one of
-            them. If it waits for a database, other connections wait too, unless you
+        <p>The connections run on Netty, a widely used network library for Java. For a start, you do not need to know it.
+            Your listeners get a <code>Connection</code>, with methods such as <code>send</code> and <code>close</code>, and
+            no Netty types.</p>
+        <p>One thing from Netty concerns you from the first day. A few threads serve all connections, and your listener
+            runs on one of them. If it waits for a database, other connections wait too, unless you
             <a href="run-slow-work-off-the-event-loop.topic">move that phase to other threads</a>.</p>
-        <p>If you already have a Netty application, you can install a protocol
-            <a href="use-your-own-netty-bootstrap.topic">into your own bootstrap</a>. Encryption with TLS also needs that step.</p>
+        <p>Encryption with TLS needs Netty code of your own, which you can <a href="encrypt-a-server-with-tls.topic">copy
+            and adapt</a>. If you already have a Netty application, you can install a protocol
+            <a href="use-your-own-netty-bootstrap.topic">into your own bootstrap</a>, the object that sets up its
+            connections.</p>
     </chapter>
     <seealso>
         <category ref="tasks">

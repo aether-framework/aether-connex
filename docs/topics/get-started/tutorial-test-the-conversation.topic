@@ -13,45 +13,41 @@
         <code-block lang="java" src="regions/tutorial-4-conversation-test.java"/>
     </chapter>
     <chapter title="Run the tests" id="run-the-tests">
-        <p>The testkit has been in your build since the quickstart. With Maven, run <code>mvn test</code>. Gradle also needs to know
-            which test engine to use, so add these lines to the build file and run <code>gradle test</code>:</p>
-        <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:%junit%")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher:%junit%")
-}
-
-tasks.test {
-    useJUnitPlatform()
-}]]></code-block>
-        <p>Three tests must pass. A warning about a closed connection in the output is correct, because two of them provoke a
-            refusal.</p>
+        <p>The testkit has been in your build since the quickstart. With Maven, run <code>mvn test</code>. Gradle also
+            needs to know which test engine to use, so add these lines to the build file and run <code>gradle test</code>:</p>
+        <include from="lib.topic" element-id="add-test-engine"/>
+        <p>Three tests must pass.</p>
     </chapter>
     <chapter title="How the test connects both ends" id="how-it-connects">
-        <p><code>connect</code> takes the same arguments as <code>Connex.server</code> and <code>Connex.client</code>, but no
-            address. Afterwards, <code>initiatorSide()</code> is the connection of the station, and <code>acceptorSide()</code> is
-            the connection of the collector.</p>
-        <p>The listeners only collect: readings, answers, and the end of the connection. The test method waits with
-            <code>awaitUntil</code> until something has arrived. Then it compares, or sends the next packet.</p>
+        <p>The base class <code>EmbeddedProtocolTest</code> comes from the testkit. It connects both ends in memory and
+            runs them in the thread of the test. Its method <code>connect</code> takes the same arguments as
+            <code>Connex.server</code> and <code>Connex.client</code>, but no address. Afterwards,
+            <code>initiatorSide()</code> is the connection of the station, and <code>acceptorSide()</code> is the connection
+            of the collector.</p>
+        <p>The listeners only collect: readings, answers, and the end of the connection. Before it compares or sends the
+            next packet, the test method calls <code>awaitUntil</code>. It lets both ends finish their work and fails if the
+            condition is still false.</p>
         <p>In <code>aReadingBeforeTheLoginIsNotStored</code>, the station plays the stranger from part 2. It enters
             <code>reporting</code> without having logged in, so its own end lets the reading out. The collector is still in
             <code>login</code> and closes the connection.</p>
     </chapter>
     <chapter title="Test the report with many values" id="test-the-report">
-        <p>You wrote <code>write</code> by hand, and the processor wrote the matching code that reads. A second test checks that both
-            agree. Create <path>ReportCodecTest.java</path> in the same folder:</p>
+        <p>You wrote <code>write</code> by hand, and the processor wrote the matching code that reads. A second test
+            checks that both agree. Create <path>ReportCodecTest.java</path> in the same folder:</p>
         <code-block lang="java" src="regions/tutorial-4-report-codec-test.java"/>
-        <p>You only say how to make a random report. <code>checkAll</code> makes 1000 of them, writes each into a buffer, reads it back,
-            and compares. The values must be possible ones: no negative <code>firstNumber</code>, and at most 100
-            temperatures.</p>
+        <p>You only say how to make a random report. <code>checkAll</code> makes 1000 of them, writes each into a buffer,
+            reads it back, and compares. The values must be possible ones: no negative <code>firstNumber</code>, and at most
+            100 temperatures.</p>
         <p>Run the tests again. Four must pass.</p>
     </chapter>
     <chapter title="See a test fail" id="see-a-test-fail">
-        <p>A test that has never failed proves little. In <code>write</code> of <code>Report</code>, swap the first two lines, so that
-            the size of the list comes before <code>firstNumber</code>. The project still compiles. Run the tests:</p>
+        <p>A test that has never failed proves little. In <code>write</code> of <code>Report</code>, swap the first two
+            lines, so that the size of the list comes before <code>firstNumber</code>. The project still compiles. Run the
+            tests:</p>
         <code-block lang="plain text">Codec property ROUND_TRIP falsified on trial 1 of 1000.</code-block>
         <p>The lines after it show the report that was written and the reason why it did not come back.</p>
-        <p><code>ConversationTest</code> still passes. It sends a report that starts at number 2 and has two temperatures, so the
-            swap changes nothing. Values that you pick by hand can hide a mistake like this one. Undo the change.</p>
+        <p><code>ConversationTest</code> still passes. It sends a report that starts at number 2 and has two temperatures,
+            so the swap changes nothing. Values that you pick by hand can hide a mistake like this one. Undo the change.</p>
     </chapter>
     <seealso>
         <category ref="next">

@@ -34,7 +34,7 @@ public final class StationProtocol {
                 .register(REPORTING, PacketDirection.TO_INITIATOR, 1,
                         ReadingStored.class, ReadingAnswerListener.class,
                         ReadingStored.CODEC)
-                .register(REPORTING, PacketDirection.TO_ACCEPTOR, 2,
+                .register(ReportCodec.phase(), ReportCodec.direction(), 2,
                         Report.class, ReadingListener.class,
                         ReportCodec.codec())
                 .build();

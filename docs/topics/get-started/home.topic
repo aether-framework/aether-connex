@@ -7,7 +7,7 @@
     <web-summary rel="summary"/>
     <section-starting-page>
         <title>Every packet has its place.</title>
-        <description>Two Java programs talk over a protocol of your own, and a packet that does not belong to the current step never reaches your code.</description>
+        <description>A library for Java %java% and later: two programs talk over TCP in your own protocol, and a packet out of place never reaches your code.</description>
         <spotlight>
             <a href="exchange-your-first-packet.topic" type="start"
                summary="Run one class in which a server and a client exchange two packets.">Exchange your first packet</a>
@@ -16,6 +16,8 @@
         </spotlight>
         <primary>
             <title>Build your protocol</title>
+            <a href="install.topic"
+               summary="Copy the Maven or Gradle block and pick modules.">Add Connex to a project</a>
             <a href="when-to-use-connex.topic"
                summary="See which programs it fits and what it leaves out.">When to use Connex</a>
             <a href="tutorial-connect-a-station.topic"

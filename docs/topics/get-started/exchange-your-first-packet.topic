@@ -6,26 +6,42 @@
     <link-summary id="summary">Run one Java class with a server and a client that exchange two packets, then watch what happens to a packet sent the wrong way.</link-summary>
     <web-summary rel="summary"/>
     <p>Run one Java class that holds both ends of a connection. A weather station says hello, and a collector welcomes it.
-        You need a JDK of version %java% or later and a Maven or Gradle project.</p>
+        You need a JDK of version %java% or later, and either Maven or Gradle 9.1 or later.</p>
     <procedure title="Run both ends" id="run-both-ends">
         <step>
-            <p>Add the library to your build. With Maven, also set the property <code>maven.compiler.release</code> to
-                <code>%java%</code>.</p>
-            <include from="lib.topic" element-id="add-dependencies"/>
+            <p>In an empty folder, save the whole file as <path>pom.xml</path> or <path>build.gradle.kts</path>.</p>
+            <tabs group="build-tool">
+                <tab title="Maven" group-key="maven">
+                    <code-block lang="xml" src="samples/quickstart/pom.xml"/>
+                </tab>
+                <tab title="Gradle" group-key="gradle">
+                    <code-block lang="kotlin" src="samples/quickstart/build.gradle.kts"/>
+                </tab>
+            </tabs>
         </step>
         <step>
             <p>Save the following class as <path>FirstPacket.java</path> in <path>src/main/java</path>.</p>
             <code-block lang="java" src="regions/quickstart-first-packet.java"/>
         </step>
         <step>
-            <p>Run the class. The station prints the answer of the collector, and the program ends.</p>
+            <p>Run <code>main</code> in your IDE, or run the command in the folder of the build file.</p>
+            <tabs group="build-tool">
+                <tab title="Maven" group-key="maven">
+                    <code-block lang="shell">mvn compile exec:java -Dexec.mainClass=FirstPacket</code-block>
+                </tab>
+                <tab title="Gradle" group-key="gradle">
+                    <code-block lang="shell">gradle run</code-block>
+                </tab>
+            </tabs>
+        </step>
+        <step>
+            <p>Look for the answer of the collector. The station prints it, and the program ends.</p>
             <code-block lang="plain text" src="samples/quickstart/output.txt"/>
-            <p>Lines that start with <code>SLF4J(W)</code> can appear first and are harmless: your project has no logging
-                library.</p>
+            <p>Lines that start with <code>SLF4J(W)</code> are harmless: your project has no logging library.</p>
         </step>
     </procedure>
-    <p>The name <code>north-pier</code> traveled to the server through a real network connection, and the text came back the same
-        way. Both ends stand in one program here only to keep the example in one file.</p>
+    <p>The name <code>north-pier</code> traveled to the server through a real network connection, and the text came back
+        the same way. Both ends stand in one program here only to keep the example in one file.</p>
     <chapter title="What the class does" id="what-the-class-does">
         <p>Every program that uses the library has these parts, in this order:</p>
         <deflist type="full">
@@ -34,30 +50,34 @@
                     receives <code>Hello</code>, and the station receives <code>Welcome</code>.</p>
             </def>
             <def title="Hello and Welcome" id="the-packets">
-                <p>These records are the packets. <code>write</code> puts the text into the buffer, and <code>CODEC</code> reads it
-                    back. <code>readString(64)</code> refuses a name of more than 64 bytes.</p>
+                <p>These records are the packets. <code>write</code> puts the text into a buffer, the bytes that travel,
+                    and <code>CODEC</code> reads it back. <code>readString(64)</code> refuses a name of more than 64
+                    bytes.</p>
             </def>
             <def title="Protocol" id="the-protocol">
                 <p>This table says which packet travels in which direction. <code>TO_ACCEPTOR</code> means to the server,
-                    <code>TO_INITIATOR</code> means to the client. Both ends use the same table.</p>
+                    <code>TO_INITIATOR</code> means to the client. The 0 is the number of the packet on the wire.</p>
+                <p>Every packet belongs to a <tooltip term="phase">phase</tooltip>, a step in the life of the connection.
+                    This class has one, <code>login</code>. Both ends use the same table.</p>
             </def>
             <def title="Connex.server and Connex.client" id="the-two-ends">
-                <p>Each call takes the table, an address, and the largest frame in bytes, here 1024. The last argument
-                    creates the listener. Port 0 lets the system choose a free port.</p>
+                <p>Each call takes the table, an address, and the most bytes that one packet can have, here 1024. The last
+                    argument creates the listener. Port 0 lets the system choose a free port.</p>
             </def>
         </deflist>
         <p>The station waits at most five seconds. If the connection closes first, <code>onClose</code> ends the wait.</p>
     </chapter>
     <chapter title="Send a packet the wrong way" id="send-a-packet-the-wrong-way">
-        <p>Let the station pretend to be the collector. Add the first of these two lines before the line that sends
-            <code>Hello</code>:</p>
+        <p>In <code>main</code>, <code>collector</code> is the station's connection to the collector. Let the station send
+            a <code>Welcome</code>, which only the collector is allowed to send. Add the first of these two lines before the
+            line that sends <code>Hello</code>:</p>
         <code-block lang="java" src="regions/quickstart-wrong-way.java"/>
         <p>Run the class again. The collector sees neither packet, and the station prints:</p>
         <code-block lang="plain text" src="samples/quickstart/wrong-way-output.txt"/>
-        <p>The table has no <code>Welcome</code> in the direction <code>TO_ACCEPTOR</code>. The station's own end refuses to send it
-            and closes the connection, so <code>Hello</code> is not sent either. A warning in the log names the reason.</p>
-        <p>A server cannot rely on the honesty of its clients, so the receiving end checks the same table. A packet that is out of
-            place never reaches a listener. Remove the line before you go on.</p>
+        <p>The table has no <code>Welcome</code> in the direction <code>TO_ACCEPTOR</code>. The station's own end refuses
+            to send it and closes the connection, so <code>Hello</code> is not sent either. A warning on the error output names the reason.</p>
+        <p>A server cannot rely on the honesty of its clients, so the receiving end checks the same table. A packet that
+            is out of place never reaches a listener. Remove the line before you go on.</p>
     </chapter>
     <seealso>
         <category ref="next">

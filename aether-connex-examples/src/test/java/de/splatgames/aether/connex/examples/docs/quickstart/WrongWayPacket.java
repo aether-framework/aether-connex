@@ -66,7 +66,7 @@ public class WrongWayPacket {
                             answer.complete(welcome.text()));
             collector.onClose(ended -> answer.complete("Closed without an answer"));
             // @start region="quickstart-wrong-way"
-            collector.send(new Welcome("I am the collector"));
+            collector.send(new Welcome("sent by the station"));
             collector.send(new Hello("north-pier"));
             // @end
             System.out.println(answer.get(5, TimeUnit.SECONDS));

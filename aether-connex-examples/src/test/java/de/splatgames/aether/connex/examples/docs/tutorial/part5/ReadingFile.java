@@ -25,6 +25,8 @@ public final class ReadingFile implements ReadingStore {
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot store reading " + number, e);
         }
+        System.out.println("Reading " + number + " stored by "
+                + Thread.currentThread().getName());
     }
 }
 // @end

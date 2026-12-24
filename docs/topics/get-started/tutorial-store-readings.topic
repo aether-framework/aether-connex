@@ -5,58 +5,67 @@
        id="tutorial-store-readings" title="Store readings without blocking">
     <link-summary id="summary">Tutorial, part 5: write readings to a file on a separate thread, so that one slow store does not hold up the other stations.</link-summary>
     <web-summary rel="summary"/>
-    <p>In the last part, the collector writes every reading to a file. Writing can be slow, so you move that work to
-        threads where it does not hold up other stations.</p>
-    <p>After one run of the station, the file <path>readings.csv</path> contains the five readings in order:</p>
-    <code-block lang="plain text" src="samples/tutorial/part5/readings.csv"/>
+    <p>The collector writes every reading to a file. Writing can be slow, so you move it to threads where it does not hold
+        up other stations.</p>
+    <p>The collector prints the thread that stores each reading, before and after the change:</p>
+    <compare type="top-bottom" first-title="Before: on the event loop" second-title="After: on a thread for slow work">
+        <code-block lang="plain text" src="samples/tutorial/part5/event-loop-output.txt"/>
+        <code-block lang="plain text" src="samples/tutorial/part5/offloaded-output.txt"/>
+    </compare>
     <chapter title="Write the readings to a file" id="write-to-a-file">
-        <p>In part 2, you gave the collector a <code>ReadingStore</code>. A second kind of store is therefore one new class. Create
-            <path>ReadingFile.java</path>:</p>
+        <p>In part 2, you gave the collector a <code>ReadingStore</code>. A second kind of store is therefore one new
+            class. Create <path>ReadingFile.java</path>:</p>
         <code-block lang="java" src="regions/tutorial-5-reading-file.java"/>
         <p>If the disk is full, the method throws an exception. The library then closes the connection, and the station gets no
-            <code>ReadingStored</code>. So the station knows that it has to send this reading again.</p>
+            <code>ReadingStored</code>. A station that keeps its readings until they are confirmed can send this one again.</p>
         <p>Pass the new store to the collector. Replace the content of <path>CollectorServer.java</path>:</p>
         <code-block lang="java" src="regions/tutorial-5-collector-server.java"/>
+        <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The station prints the same as in
+            part 3. The file <path>readings.csv</path> is in the folder where the collector runs, usually the project
+            folder:</p>
+        <code-block lang="plain text" src="samples/tutorial/part5/readings.csv"/>
     </chapter>
     <chapter title="Know which thread waits for the disk" id="which-thread-waits">
-        <p>The program works already, but it has a weakness. The library calls your listener on an event loop, a thread that
-            carries many connections. While <code>onReading</code> waits for the disk, every other station on that thread waits
-            too.</p>
+        <p>Look at the window of the collector. The names start with <code>multiThreadIoEventLoopGroup-</code>; the
+            numbers after it can differ on your computer. That is an event loop, a thread that carries many connections. While
+            <code>onReading</code> waits for the disk, every other station on that thread waits too.</p>
         <p>With one station you never notice. With a slow database and hundreds of stations, the collector seems to hang.</p>
     </chapter>
     <chapter title="Move the phase to other threads" id="move-the-phase">
         <p>You decide for each phase where its listeners run. The login is quick and stays on the event loop. The readings move
             away from it. Replace the content of <path>StationProtocol.java</path>:</p>
         <code-block lang="java" src="regions/tutorial-5-station-protocol.java"/>
-        <p>Only the declaration of <code>REPORTING</code> has changed. <code>ORDERED_OFFLOAD</code> means that the listener runs on
-            a thread for slow work, and that the packets of one connection keep their order.</p>
-        <p>Two stations can be served at the same time, on two threads. Both call the same <code>ReadingFile</code>, which is why
-            its method is <code>synchronized</code>. <code>Collector</code> needs no such protection, because no two connections
-            share one.</p>
-        <p>The table belongs to both programs, so the station's listener runs on such a thread, too. For the station, this makes no
-            difference. A listener that <a href="run-slow-work-off-the-event-loop.topic">leaves such a phase</a> has to call
-            <code>requestPhase</code> instead of <code>enterPhase</code>, but <code>reporting</code> is the last phase here.</p>
+        <p>Only the declaration of <code>REPORTING</code> has changed. <code>ORDERED_OFFLOAD</code> means that the
+            listener runs on a thread for slow work, and that the packets of one connection keep their order.</p>
+        <p>Two stations can be served at the same time, on two threads. Both call the same <code>ReadingFile</code>, which
+            is why its method is <code>synchronized</code>. <code>Collector</code> needs no such protection, because no two
+            connections share one.</p>
+        <p>The table belongs to both programs, so the station's listener runs on such a thread, too. For the station, this
+            makes no difference. A listener that <a href="run-slow-work-off-the-event-loop.topic">leaves such a phase</a> has
+            to call <code>requestPhase</code> instead of <code>enterPhase</code>, but <code>reporting</code> is the last phase
+            here.</p>
     </chapter>
-    <chapter title="Run it" id="run-it">
-        <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The station reports that all five readings are
-            stored. The collector prints nothing about them. Open <path>readings.csv</path> in the folder where the collector runs, usually the
-            project folder.</p>
-        <p>To see the thread, print <code>Thread.currentThread().getName()</code> in <code>store</code>. The name starts with
-            <code>connex-offload-</code>.</p>
+    <chapter title="Run it again" id="run-it">
+        <p>Delete <path>readings.csv</path>, because the collector appends to it. Then restart
+            <code>CollectorServer</code> and run <code>StationClient</code>. The file has the same five lines, but the names
+            in the window of the collector start with <code>connex-offload-</code>. While that thread writes, the event loop
+            serves other stations.</p>
         <p>Press Enter to stop the collector. Readings that it has already received are still written, but their answers no
-            longer reach the station. A station that sends them again creates a second line with the same number, and the number
-            is how you recognize it.</p>
+            longer reach the station. A station that sends them again creates a second line with the same number. A finished
+            collector looks for the number first, stores each reading once, and answers it every time.</p>
     </chapter>
     <chapter title="Let the test wait" id="let-the-test-wait">
         <p>Run the tests from part 4. <code>aKnownStationReports</code> fails, and the message starts with:</p>
         <code-block lang="plain text">The condition is false and nothing at this tier will make it true</code-block>
-        <p>The test had no threads to wait for, and since this part it has one.</p>
+        <p><code>EmbeddedProtocolTest</code> runs both ends in the thread of the test and does not wait for others. Since
+            this part, another thread stores the readings, so the condition was still false.</p>
         <p>The testkit has a second base class whose <code>awaitUntil</code> waits up to ten seconds. In
             <path>ConversationTest.java</path>, change the class after <code>extends</code> and its import from
             <code>EmbeddedProtocolTest</code> to <code>LocalProtocolTest</code>:</p>
         <code-block lang="java" src="regions/tutorial-5-conversation-test.java" collapsible="true"
                     collapsed-title="ConversationTest.java with LocalProtocolTest"/>
-        <p>Run the tests again. All four pass.</p>
+        <p>Run the tests again. All four pass. They take a few seconds longer, because the threads of the phase have to
+            stop after each test.</p>
     </chapter>
     <chapter title="Compare your files" id="compare-your-files">
         <p>The program is complete. If something does not work, compare each file with the part that changed it last:</p>
@@ -74,8 +83,9 @@
             <tr><td><code>StationProtocol</code>, <code>CollectorServer</code>, <code>ReadingFile</code>,
                 <code>ConversationTest</code></td><td>Part 5</td></tr>
         </table>
-        <p>Before strangers can reach this collector, it still needs encryption and a limit on silent connections.
-            <a href="put-a-server-on-the-internet.topic">Put a server on the internet</a> has the list.</p>
+        <p>Before strangers can reach this collector, it still needs encryption, a time limit for silent stations, and a
+            limit on connections. <a href="put-a-server-on-the-internet.topic">Put a server on the internet</a> has the
+            list.</p>
     </chapter>
     <seealso>
         <category ref="next">

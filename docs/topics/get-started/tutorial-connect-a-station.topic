@@ -11,19 +11,21 @@
         <code-block lang="plain text" src="samples/tutorial/part1/collector-output.txt"/>
         <code-block lang="plain text" src="samples/tutorial/part1/station-output.txt"/>
     </compare>
-    <p>Work in the project from the <a href="exchange-your-first-packet.topic">quickstart</a>. Every block of Java code is a complete file for <path>src/main/java</path>, without a package. You can delete
-        <path>FirstPacket.java</path>.</p>
+    <p>Work in the project from the <a href="exchange-your-first-packet.topic">quickstart</a>. Every block of Java code is
+        a complete file for <path>src/main/java</path>, without a package. You can delete <path>FirstPacket.java</path>.</p>
     <chapter title="Describe a reading" id="describe-a-reading">
-        <p>The station sends a reading: its number and the temperature. Say first what the collector does with it. Create
-            <path>ReadingListener.java</path>:</p>
+        <p>The station sends a reading: its number and the temperature. The collector needs a method that is called when
+            one arrives. The interface with that method is a <tooltip term="listener">listener</tooltip>. Create
+            <path>ReadingListener.java</path>, which does not compile without the next file:</p>
         <code-block lang="java" src="regions/tutorial-1-reading-listener.java"/>
         <p>The reading itself is a record, which is the <tooltip term="packet">packet</tooltip>. Create
             <path>Reading.java</path>:</p>
         <code-block lang="java" src="regions/tutorial-1-reading.java"/>
-        <p>Three parts belong together here. <code>write</code> puts the two numbers into the buffer. <code>CODEC</code> reads
-            them back in the same order. <code>handle</code> passes the finished record to the listener.</p>
+        <p>Three parts belong together here. <code>write</code> puts the two numbers into the buffer. <code>CODEC</code>,
+            the <tooltip term="codec">codec</tooltip> of this packet, reads them back in the same order. <code>handle</code>
+            passes the finished record to the listener.</p>
         <p>The temperature is a whole number of tenths, so -125 means -12.5 degrees. <code>writeVarInt</code> stores small
-            numbers in few bytes but takes no negative ones. For a number that can be negative, use
+            numbers in few bytes and takes values from 0 to 2,097,151. For a number that can be negative, use
             <code>writeVarIntZigZag</code>.</p>
     </chapter>
     <chapter title="Describe the answer" id="describe-the-answer">
@@ -57,25 +59,31 @@
     <chapter title="Write the station" id="write-the-station">
         <p>The station connects, sends one reading, and waits. Create <path>StationClient.java</path>:</p>
         <code-block lang="java" src="regions/tutorial-1-station-client.java"/>
-        <p><code>send</code> returns at once. The answer arrives later and on another thread, so <code>main</code> needs a place
-            to wait for it. That place is the <code>CompletableFuture</code>.</p>
+        <p><code>collector</code> is the connection to the collector. <code>send</code> returns at once. The answer
+            arrives later and on another thread, so <code>main</code> needs a place to wait for it. That place is the
+            <code>CompletableFuture</code>.</p>
         <p>The wait can end in three ways. The answer arrives, or the connection closes and <code>onClose</code> reports it, or
             five seconds pass and <code>get</code> throws a <code>TimeoutException</code>. Without the last two, a dead
             collector would stop the station forever.</p>
     </chapter>
     <chapter title="Run both programs" id="run-both">
-        <p>Start <code>CollectorServer</code> in your IDE and leave it running. Then start <code>StationClient</code>. You see
-            the two lines from the start, one in the window of each program. The station ends a moment later, after its network
-            threads have stopped.</p>
-        <p>Start the station a second time. The collector prints another line, because it serves any number of stations, one
-            after the other or at the same time.</p>
-        <p>Next, press Enter in the window of the collector and start the station once more. It fails with a
-            <code>ConnectException</code>, because nobody listens on the port. A station in the field has to
-            <a href="reconnect-after-a-lost-connection.topic">try again after a while</a>.</p>
+        <p>Start <code>CollectorServer</code> in your IDE and leave it running. It prints its port and how to
+            stop it. Then start <code>StationClient</code>. You see the two lines from the start, one in the window of each
+            program.</p>
+        <p>The station ends a moment later, after its network threads have stopped. Start it a second time. The collector prints another line, because it serves any number of stations.</p>
+        <p>Next, press Enter in the window of the collector and start the station once more. It fails with
+            <code>Connection refused</code>, a <code>ConnectException</code>, because nobody listens on the port. A station in
+            the field has to <a href="reconnect-after-a-lost-connection.topic">try again after a while</a>.</p>
+    </chapter>
+    <chapter title="Add a log" id="add-a-log">
+        <p>The library writes to a log why it closed a connection. You need that in part 2, so add a logging library to the dependencies of your build:</p>
+        <include from="lib.topic" element-id="add-log-provider"/>
+        <p>From the next start on, both programs also print a few lines about their startup on the error output.</p>
     </chapter>
     <chapter title="Keep it on your computer" id="keep-it-local">
-        <p>Both programs use <code>localhost</code>, so only programs on your computer can connect. Leave it that way until the
-            end of part 2, because this collector accepts readings from anybody.</p>
+        <p>Both programs use <code>localhost</code>, so only programs on your computer can connect. Leave it that way for
+            the whole tutorial. This collector accepts readings from anybody. Even with the login of part 2, it is not ready
+            for a public port.</p>
     </chapter>
     <seealso>
         <category ref="next">
