@@ -13,7 +13,7 @@ public final class NumberedSession implements NumberedReadingListener {
 
     @Override
     public void onNumberedReading(NumberedReading reading) {
-        String station = this.connection.attributes().get(LoginSession.STATION);
+        String station = this.connection.attributes().get(LoginCheck.STATION);
         boolean stored = true;
         try {
             this.store.storeOnce(station, reading);

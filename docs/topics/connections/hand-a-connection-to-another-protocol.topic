@@ -20,7 +20,7 @@
         text. The socket stays open, and your own Netty handlers take over.</p>
     <p>The protocol needs only the phase <code>login</code> with these two packets. The channel comes from
         <a href="use-your-own-netty-bootstrap.topic">a bootstrap of your own</a>, and the factory passes it to the listener. <code>connex</code> is the <code>ConnexChannel</code> of the server, and
-        <code>log</code> receives each line:</p>
+        <code>log</code> receives each line. In the collector, <code>decided</code> allows one login for each connection:</p>
     <code-block lang="java" src="regions/hand-a-connection-to-another-protocol-install.java"/>
     <p>The station installs its own <code>ConnexChannel</code> in the same way, with <code>new LineStation(connex, channel)</code> as the listener.
         The packets and their listeners are in <a href="station-example.topic">the station example</a>. The imports are in

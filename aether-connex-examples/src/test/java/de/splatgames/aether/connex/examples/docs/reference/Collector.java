@@ -11,6 +11,7 @@ public final class Collector implements LoginListener, ReadingListener {
     private final Connection connection;
     private final Predicate<Login> known;
     private final Consumer<Reading> store;
+    private boolean decided;
 
     public Collector(Connection connection, Predicate<Login> known,
                      Consumer<Reading> store) {
@@ -21,6 +22,10 @@ public final class Collector implements LoginListener, ReadingListener {
 
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;

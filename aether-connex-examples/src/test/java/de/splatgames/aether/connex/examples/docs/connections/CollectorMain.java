@@ -14,7 +14,7 @@ public final class CollectorMain {
     // @start region="start-and-stop-a-server-main"
     public static void main(String[] args) throws IOException {
         CollectorServer collector = new CollectorServer(
-                new InetSocketAddress(7400),
+                new InetSocketAddress(4100),
                 login -> login.equals(new Login("north-pier", "secret")),
                 reading -> System.out.println("Stored " + reading));
         Runtime.getRuntime().addShutdownHook(new Thread(collector::close));

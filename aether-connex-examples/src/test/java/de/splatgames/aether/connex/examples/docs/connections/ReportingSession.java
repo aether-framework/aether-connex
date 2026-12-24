@@ -1,6 +1,7 @@
 package de.splatgames.aether.connex.examples.docs.connections;
 
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.examples.docs.login.LoginCheck;
 import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
@@ -23,7 +24,7 @@ public final class ReportingSession implements ReadingListener {
     @Override
     public void onReading(Reading reading) {
         this.received++;
-        String station = this.connection.attributes().get(LoginSession.STATION);
+        String station = this.connection.attributes().get(LoginCheck.STATION);
         this.log.accept(station + ": reading " + reading.number()
                 + ", " + this.received + " so far");
         this.connection.send(new ReadingStored(reading.number()));

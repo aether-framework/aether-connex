@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.examples.docs.connections;
 
 import de.splatgames.aether.connex.Connex;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.examples.docs.login.LoginCheck;
 import de.splatgames.aether.connex.examples.docs.station.Login;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 import org.junit.jupiter.api.Test;
@@ -112,7 +113,7 @@ class ReconnectTest {
                 StationProtocol.MAX_FRAME_LENGTH, (phase, connection) -> {
                     current.set(connection);
                     return phase.equals(StationProtocol.LOGIN)
-                            ? new LoginSession(connection, logins::add) : new NumberedSession(connection, cutting);
+                            ? new LoginCheck(connection, logins::add) : new NumberedSession(connection, cutting);
                 })) {
             final UnconfirmedReadings readings = readings();
             readings.report(-125);

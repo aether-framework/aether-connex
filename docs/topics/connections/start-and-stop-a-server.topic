@@ -17,8 +17,8 @@
         <p>The address decides who can reach the server:</p>
         <table>
             <tr><td>Address</td><td>Who can connect</td></tr>
-            <tr><td><code>new InetSocketAddress(7400)</code></td><td>Everybody who reaches the machine, on port 7400</td></tr>
-            <tr><td><code>new InetSocketAddress("127.0.0.1", 7400)</code></td><td>Programs on the same machine</td></tr>
+            <tr><td><code>new InetSocketAddress(4100)</code></td><td>Everybody who reaches the machine, on port 4100</td></tr>
+            <tr><td><code>new InetSocketAddress("127.0.0.1", 4100)</code></td><td>Programs on the same machine</td></tr>
             <tr><td><code>new InetSocketAddress("127.0.0.1", 0)</code></td><td>Programs on the same machine, on a free port</td></tr>
         </table>
         <p>Port 0 is useful in tests. The operating system picks the port, and <code>localAddress()</code> on the server returns it.</p>

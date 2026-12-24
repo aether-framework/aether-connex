@@ -12,7 +12,7 @@ public final class ReportingSession implements ReadingListener {
     @Override
     public void onReading(Reading reading) {
         this.received++;
-        String station = this.connection.attributes().get(LoginSession.STATION);
+        String station = this.connection.attributes().get(LoginCheck.STATION);
         this.log.accept(station + ": reading " + reading.number()
                 + ", " + this.received + " so far");
         this.connection.send(new ReadingStored(reading.number()));

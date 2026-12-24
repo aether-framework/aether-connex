@@ -19,7 +19,7 @@
         <p>The station says its name in <code>login</code>, but the collector needs it in <code>reporting</code>. The two listeners are
             different objects, so the first one puts the name on the connection. The key says which type
             the value has:</p>
-        <code-block lang="java" src="regions/write-listeners-with-state-login.java"/>
+        <code-block lang="java" src="regions/let-only-known-peers-in-check.java"/>
         <p>The field <code>decided</code> allows one login for each connection.</p>
         <p>Make a key once, as a constant. Two keys with the same name are two different keys, and a value set with one is
             not found with the other.</p>

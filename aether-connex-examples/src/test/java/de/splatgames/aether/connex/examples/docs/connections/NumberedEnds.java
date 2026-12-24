@@ -1,6 +1,7 @@
 package de.splatgames.aether.connex.examples.docs.connections;
 
 import de.splatgames.aether.connex.Connex;
+import de.splatgames.aether.connex.examples.docs.login.LoginCheck;
 import de.splatgames.aether.connex.examples.docs.station.Login;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
@@ -21,7 +22,7 @@ final class NumberedEnds {
         Connex.Server server = Connex.server(NumberedProtocol.create(),
                 address, StationProtocol.MAX_FRAME_LENGTH,
                 (phase, connection) -> phase.equals(StationProtocol.LOGIN)
-                        ? new LoginSession(connection, known)
+                        ? new LoginCheck(connection, known)
                         : new NumberedSession(connection, store));
         // @end
         return server;

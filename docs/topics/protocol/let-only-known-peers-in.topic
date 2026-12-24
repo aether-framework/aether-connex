@@ -55,7 +55,7 @@
         <p>All connections share one <code>timer</code>, a <code>ScheduledThreadPoolExecutor</code> with one thread. Call
             <code>setRemoveOnCancelPolicy(true)</code> on it, so that it forgets the timers of connections that ended. Shut it down after the server.</p>
         <p>The time limit does not limit how many peers wait at the same time.
-            <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">Limit the connections</a>, too.</p>
+            <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">Limit the connections</a>, too: the class there replaces <code>LoginDeadline</code> and does both.</p>
         <p>The station needs a time
             limit as well: close the connection if <code>LoginAccepted</code> has not arrived in time, as in
             <a href="connect-a-client.topic">Connect a client</a>.

@@ -85,7 +85,7 @@
         <code-block lang="java" src="regions/reconnect-after-a-lost-connection-store.java"/>
         <p>That is enough, because a station keeps at most 1,000 readings. A restart of the collector empties this memory, and then a reading can be stored
             twice. With a database, make station name and number the key instead.</p>
-        <p>The factory creates one listener for each phase. <code>LoginSession</code>, from
+        <p>The factory creates one listener for each phase. <code>LoginCheck</code>, from
             <a href="write-listeners-with-state.topic" anchor="pass-it-on">Keep state for each connection</a>, checks the login and puts the station name on the
             connection:</p>
         <code-block lang="java" src="regions/reconnect-after-a-lost-connection-server.java"/>

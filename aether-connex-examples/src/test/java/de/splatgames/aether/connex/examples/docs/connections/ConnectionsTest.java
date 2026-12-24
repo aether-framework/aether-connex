@@ -3,6 +3,7 @@ package de.splatgames.aether.connex.examples.docs.connections;
 import de.splatgames.aether.connex.Connex;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.registry.Protocol;
+import de.splatgames.aether.connex.examples.docs.login.LoginCheck;
 import de.splatgames.aether.connex.examples.docs.station.Collector;
 import de.splatgames.aether.connex.examples.docs.station.Login;
 import de.splatgames.aether.connex.examples.docs.station.LoginAccepted;
@@ -140,10 +141,10 @@ class ConnectionsTest {
     }
 
     @Test
-    void aLoginSessionDecidesOncePerConnection() {
+    void aLoginCheckDecidesOncePerConnection() {
         final List<String> calls = new ArrayList<>();
         final List<Login> checked = new ArrayList<>();
-        final LoginSession session = new LoginSession(recording(calls),
+        final LoginCheck session = new LoginCheck(recording(calls),
                 login -> checked.add(login) && isKnown(login));
         session.onLogin(new Login("north-pier", "guessed"));
         session.onLogin(NORTH);

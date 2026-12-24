@@ -42,6 +42,7 @@
         <p>The collector copies the number from the request into its answer. It must do so for every request, also for one that it
             cannot fulfill. Otherwise, the caller waits until the time is up. Its listener sends the answer in <code>onReading</code>:</p>
         <code-block lang="java" src="regions/station-collector.java" collapsible="true" collapsed-title="The listener of the collector"/>
+        <p>The field <code>decided</code> allows one login for each connection.</p>
         <p>Because of the number, the answers can come in any order. If your collector answers strictly in order, the number still helps: a late answer
             cannot be taken for the next one.</p>
     </chapter>

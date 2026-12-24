@@ -1,6 +1,7 @@
 package de.splatgames.aether.connex.examples.docs.connections;
 
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.examples.docs.login.LoginCheck;
 
 /** The server end after the login: answers every number, also one that it has already. */
 // @start region="reconnect-after-a-lost-connection-session"
@@ -19,7 +20,7 @@ public final class NumberedSession implements NumberedReadingListener {
 
     @Override
     public void onNumberedReading(NumberedReading reading) {
-        String station = this.connection.attributes().get(LoginSession.STATION);
+        String station = this.connection.attributes().get(LoginCheck.STATION);
         boolean stored = true;
         try {
             this.store.storeOnce(station, reading);

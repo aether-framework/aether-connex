@@ -4,6 +4,7 @@ public final class LineCollector implements LoginListener {
     private final Channel channel;
     private final Connection connection;
     private final ChannelHandler lines;
+    private boolean decided;
 
     public LineCollector(ConnexChannel connex, Channel channel,
                          Connection connection, ChannelHandler lines) {
@@ -15,6 +16,10 @@ public final class LineCollector implements LoginListener {
 
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!login.equals(new Login("north-pier", "secret"))) {
             this.connection.close();
             return;
