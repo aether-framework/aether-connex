@@ -49,7 +49,7 @@ handle the exception.</code-block>
     <chapter title="See every refused packet" id="see-every-refusal">
         <p>A phase with the policy <a href="packets-that-do-not-belong.topic"><code>drop()</code></a> loses a packet without a word.
             The first of the two loggers reports it. Here, a station (client) sends a reading to its collector (server)
-            before the login. Your line starts with the date, and its logger has the short name:</p>
+            before the login. With the Logback file above, your line starts with the date, and its logger has the short name:</p>
         <code-block lang="plain text" src="samples/diagnose/dropped-packet.txt"/>
         <p>Read it in three parts:</p>
         <list>
