@@ -6,8 +6,7 @@
     <link-summary id="summary">Configure SLF4J so that you see why a connection was refused, which packets were dropped, and which listener blocks a thread.</link-summary>
     <web-summary rel="summary"/>
     <p>Connex writes to SLF4J. With a logging library, which SLF4J calls a provider, you see why a connection was refused.
-        Two loggers at <code>TRACE</code> also show dropped packets and blocked threads.
-        This <path>logback.xml</path> switches both on:</p>
+        Two loggers at <code>TRACE</code> also show dropped packets and blocked threads:</p>
     <code-block lang="xml"><![CDATA[<configuration>
     <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
