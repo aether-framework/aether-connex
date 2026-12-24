@@ -12,7 +12,7 @@ and a packet that does not belong there never reaches your code.</strong></p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
   <a href="https://openjdk.org/projects/jdk/25/"><img src="https://img.shields.io/badge/Java-25%2B-orange" alt="Java 25+"></a>
   <a href="https://github.com/aether-framework/aether-connex/actions/workflows/build.yml"><img src="https://github.com/aether-framework/aether-connex/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <a href="https://software.splatgames.de/docs/aether-connex/"><img src="https://img.shields.io/badge/docs-software.splatgames.de-7A5CFF" alt="Documentation"></a>
+  <a href="https://docs.splatgames.de/user/aether/connex"><img src="https://img.shields.io/badge/docs-docs.splatgames.de-7A5CFF" alt="Documentation"></a>
 </p>
 
 </div>
@@ -62,16 +62,15 @@ driving an allocation.
   are different packets even when they carry the same fields. A table that does not say which end
   may send what will happily let a client claim it is the server.
 - **📏 Every limit is a required argument.** There is no `readString()` without a maximum and no
-  convenience overload that supplies one. Netty's 2026 vulnerabilities were, without exception,
-  resource bugs in codecs rather than cryptographic ones — missing bounds, unbounded reassembly, an
-  allocation limit silently ignored.
+  convenience overload that supplies one. A length field is input the peer controls, and a read
+  without a maximum lets that peer decide how much memory it takes.
 - **🔐 No cryptography of our own.** TLS 1.3 through Netty's SSL handler. This framework decides
-  *where* in a connection's life encryption begins, never *how* it works. The API requires an
-  `X509ExtendedTrustManager` and rejects a plain `X509TrustManager`, because on Java 25 the OpenSSL
-  path lost hostname verification for those.
+  *where* in a connection's life encryption begins, never *how* it works. `TlsCryptoStage` requires
+  an `X509ExtendedTrustManager` and rejects a plain `X509TrustManager`, because on Java 25 the
+  OpenSSL path of Netty before 4.2.17 lost hostname verification for those.
 - **🧵 You never receive a `ChannelHandlerContext`.** Using one from the wrong thread is among the
   most common Netty mistakes, and the way to prevent it is to not hand it over.
-- **🩺 One catalog, one number.** 75 numbered `AC####` diagnostics, each declared once and read
+- **🩺 One catalog, one number.** Numbered `AC####` diagnostics, each declared once and read
   from one place, so *"why was my packet dropped"* is answerable from a token in a log line rather
   than by reading prose.
 - **✍️ Three ways to declare a packet, one rendering.** By hand, from annotations, or from a schema
@@ -125,8 +124,8 @@ return new PacketRegistry()
 
 ### 3. Run both ends
 
-The example itself is run by `HelloOverALocalChannelTest` and `HelloOverAnEmbeddedChannelTest` on
-every build:
+The block below is the body of `HelloExample.greetOverALoopbackSocket`. `HelloExampleTest` runs it
+on every build, and two more tests run the same protocol without a socket:
 
 ```java
 Protocol protocol = HelloProtocol.protocol();
@@ -167,8 +166,9 @@ allocation.
 
 You never receive a `ChannelHandlerContext`.
 
-➡️ The long version, with everything explained:
-**[Getting started](https://software.splatgames.de/docs/aether-connex/latest/getting-started.html)**.
+➡️ One complete file to copy and run: **[Exchange your first packet](https://docs.splatgames.de/user/aether/connex/exchange-your-first-packet.html)**.
+Step by step, from two small programs to a login and stored readings:
+**[Connect a station to a collector](https://docs.splatgames.de/user/aether/connex/tutorial-connect-a-station.html)**, the first of five parts.
 
 ## 📦 Installation
 
@@ -210,6 +210,64 @@ dependencies {
 
 </details>
 
+### The annotation processor
+
+Codecs from annotations need the processor on the **processor path** of the compiler, not among the
+dependencies. Name two artifacts there, because `aether-connex-apt` reads your packets with
+`aether-connex-api` and does not bring it along:
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+                <annotationProcessorPaths>
+                    <path>
+                        <groupId>de.splatgames.aether.connex</groupId>
+                        <artifactId>aether-connex-apt</artifactId>
+                        <version>0.1.0</version>
+                    </path>
+                    <path>
+                        <groupId>de.splatgames.aether.connex</groupId>
+                        <artifactId>aether-connex-api</artifactId>
+                        <version>0.1.0</version>
+                    </path>
+                </annotationProcessorPaths>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+<details>
+<summary>Gradle (Kotlin / Groovy)</summary>
+
+```kotlin
+dependencies {
+    annotationProcessor("de.splatgames.aether.connex:aether-connex-apt:0.1.0")
+    annotationProcessor("de.splatgames.aether.connex:aether-connex-api:0.1.0")
+}
+```
+
+```groovy
+dependencies {
+    annotationProcessor 'de.splatgames.aether.connex:aether-connex-apt:0.1.0'
+    annotationProcessor 'de.splatgames.aether.connex:aether-connex-api:0.1.0'
+}
+```
+
+</details>
+
+[Set up the annotation processor](https://docs.splatgames.de/user/aether/connex/set-up-the-annotation-processor.html) shows how to check that a
+codec is generated.
+
+### Requirements
+
+In a Maven project, set the property `maven.compiler.release` to `25`. Without it, the compiler plugin
+compiles for an older Java and refuses records.
+
 Requires **JDK 25** and, to build from source, **Maven 3.9**. The enforcer stops the build on
 anything older, and on a Netty below the version floor the API's trust-manager requirement depends
 on.
@@ -226,7 +284,7 @@ on.
 | **Listener** | Your code. One method per packet of a phase and direction |
 | **Connection** | What you hold: send, change phase, read attributes, register a close listener |
 | **Phase attributes** | The policy for an unexpected packet, the security level a phase requires, and whether it offloads |
-| **Diagnostic** | One numbered `AC####` code, one explanation, one place it is raised from |
+| **Diagnostic** | One numbered `AC####` code, one explanation, one place it is declared |
 
 **A phase change is a decision, not a hint.** `Connection.enterPhase` moves a connection; from that
 moment its table is a different table. That is why a listener of an *offloaded* phase may not make
@@ -235,11 +293,11 @@ under a queue of in-flight packets is a race. Such a listener asks for the chang
 `Connection.requestPhase`, and the move happens on the connection's own loop in stream position.
 
 **Offloading is opt-in per phase.** Handlers run on the event loop and must not block; a phase that
-declares `ORDERED_OFFLOAD` gets its packets handled on a thread of their own, in order, per
-connection. What that costs depends on whether the connection's thread has gone idle and parked
-between packets, or its backlog is growing faster than one thread drains it — two regimes orders of
-magnitude apart. `OffloadCostDriver` measures both and is the only place the numbers live; re-run it
-rather than quoting either into a new context.
+declares `ORDERED_OFFLOAD` gets its packets handled on another thread, in order, per connection.
+What that costs depends on whether the connection's thread has gone idle and parked between packets,
+or its backlog is growing faster than one thread drains it — two regimes orders of magnitude apart.
+`OffloadCostDriver` measures both and is the only place the numbers live; re-run it rather than
+quoting either into a new context.
 
 **Encryption is a place in a connection's life.** What that costs you to know: bytes a peer
 coalesced onto the packet that triggered the handover are refused rather than treated as though they
@@ -251,11 +309,16 @@ published attack rather than a hypothetical one.
 | Way | You write | Generated | Use it when |
 |---|---|---|---|
 | **By hand** | The packet and its `Codec` | Nothing | The read is not a list of fields — a union, a bitset, a legacy layout |
-| **From annotations** | The packet as a record, with `@Wire` / `@Element` on its components | The codec, beside the packet | The packet *is* a list of fields, which is most of them |
-| **From a schema** | A `.connex` file | The codec, from text nothing compiles | The protocol is described somewhere before it is written in Java |
+| **From annotations** | The packet as a record, with `@Wire` / `@Element` on its components | The reading half of the codec, beside the packet | The packet *is* a list of fields, which is most of them |
+| **From a schema** | The packet, a `.connex` file, and the build step that runs the generator | The reading half of the codec, from text nothing compiles | The protocol is described somewhere before it is written in Java |
 
 The last two reach the same renderer. That is not a comparison anybody runs — it is the absence of
 a second renderer to disagree with.
+
+**`write` stays yours in all three.** It writes the fields in the order in which the codec reads them, and
+nothing compares the two while your project compiles. A
+[test with generated values](https://docs.splatgames.de/user/aether/connex/test-a-codec-with-generated-values.html) finds two fields that changed
+places.
 
 ## 📦 Modules
 
@@ -265,83 +328,98 @@ are never deployed.
 | Artifact | What it is | You depend on it |
 |---|---|---|
 | [`aether-connex-bom`](aether-connex-bom) | Bill of materials for every artifact below | **Yes** — imported |
-| [`aether-connex-api`](aether-connex-api) | What you call and implement: packets, codecs, registry, connection, diagnostics | **Yes** |
-| [`aether-connex-codec`](aether-connex-codec) | Codec combinators for hand-written reads | Optional |
+| [`aether-connex-api`](aether-connex-api) | What you call and implement: packets, codecs, registry, connection, diagnostics | Comes with `aether-connex-core` |
+| [`aether-connex-codec`](aether-connex-codec) | Codec combinators for hand-written reads | Comes with `aether-connex-core` |
 | [`aether-connex-core`](aether-connex-core) | The framing, the dispatch, the phase machine, the pipeline install | **Yes** |
-| [`aether-connex-transport-platform`](aether-connex-transport-platform) | `io_uring`, `epoll` and `kqueue`, selected at runtime by what the kernel can actually run | Optional |
+| [`aether-connex-transport-platform`](aether-connex-transport-platform) | `io_uring`, `epoll` and `kqueue`, selected at runtime by what the kernel can actually run | Optional — with Netty's native file for your platform |
 | [`aether-connex-crypto`](aether-connex-crypto) | Where TLS begins in a connection's life. Netty's `SslHandler` does the rest | Optional |
 | [`aether-connex-compression`](aether-connex-compression) | Compression as a phase-scoped stage, with one shared limit | Optional |
 | [`aether-connex-migration`](aether-connex-migration) | The SPI for migrating a packet across protocol versions | Optional |
 | [`aether-connex-migration-datafixers`](aether-connex-migration-datafixers) | That SPI, backed by [Aether Datafixers](https://github.com/aether-framework/aether-datafixers) | Optional |
-| [`aether-connex-apt`](aether-connex-apt) | The annotation processor and the schema language | **Yes** — `provided` |
-| [`aether-connex-testkit`](aether-connex-testkit) | Both ends of a protocol in one thread, or over loopback | **Yes** — `test` scope |
+| [`aether-connex-apt`](aether-connex-apt) | The annotation processor and the schema language | On the processor path, with `aether-connex-api` |
+| [`aether-connex-testkit`](aether-connex-testkit) | Both ends of a protocol in one thread, in memory, or over loopback | **Yes** — `test` scope |
 | [`aether-connex-architecture-tests`](aether-connex-architecture-tests) | Boundaries, conventions and catalog rules read out of the source | Never — not published |
 | [`aether-connex-examples`](aether-connex-examples) | Compiled, run and pinned examples, including the one in this README | Never — not published |
 | [`aether-connex-benchmarks`](aether-connex-benchmarks) | JMH harnesses and the allocation budgets they hold | Never — not published |
 
 ## 📖 Cookbook
 
-Every entry points at code that is compiled and run by this repository's own build. None of it is
+The pages answer the question with complete code. Their Java code comes from test sources that this
+repository's own build compiles. The last column names code to read in this repository. None of it is
 written out here, because a snippet in a README is a snippet nobody compiles.
 
-| I want to… | Look at | What it shows |
+| I want to… | Page | Code in this repository |
 | --- | --- | --- |
-| define a protocol by hand | `examples/hello/HelloProtocol` | one phase, two directions, two packets, and where the codecs come from |
-| write a packet and its codec by hand | `examples/hello/codec/AcceptorBoundHelloCodec` | the read half written out, and the four properties its test holds it to |
-| let a codec be generated from annotations | `apt` module's `PacketProcessor` | `@PacketType` and `@Wire` on a record, and what each refusal means |
-| let a codec be generated from a schema file | `examples/roster/roster.connex` | the third declaration path — a schema, the codec generated from it, and a round trip through the compiled result |
-| soften a listener interface | `@ListenerAdapter` | an adapter with empty bodies, and the strictness you give up by extending it |
-| test a protocol without a socket | `testkit`'s `EmbeddedProtocolTest` | both ends in one thread, no bind, no connect |
-| test one over a real socket | `testkit`'s `SocketProtocolTest` | the same conversation, over loopback |
-| start TLS | `crypto`'s `TlsCryptoStage` | TLS from the first byte. It deliberately does not start TLS partway through a connection; the reason is on the method |
-| find out why a connection is behaving oddly | `ConnexChannel.describe(Connection)` | the phase, what that phase declares, and whether this connection differs from it |
+| define a protocol by hand | [Build the protocol table](https://docs.splatgames.de/user/aether/connex/build-the-protocol-table.html) | `examples/hello/HelloProtocol`: one phase, two directions, two packets |
+| keep strangers out before they log in | [Let only known peers in](https://docs.splatgames.de/user/aether/connex/let-only-known-peers-in.html) | |
+| write a packet and its codec by hand | [Write a packet and its codec](https://docs.splatgames.de/user/aether/connex/write-a-packet-and-its-codec.html) | `examples/hello/codec/AcceptorBoundHelloCodec` and the test of its four properties |
+| let a codec be generated from annotations | [Generate a codec from a record](https://docs.splatgames.de/user/aether/connex/generate-a-codec-from-a-record.html) | `apt` module's `PacketProcessor` |
+| let a codec be generated from a schema file | [Generate code from a schema file](https://docs.splatgames.de/user/aether/connex/generate-code-from-a-schema-file.html) | `examples/roster/roster.connex`, with a round trip through the compiled result |
+| handle only some packets of a listener interface | [Handle only some packets of a phase](https://docs.splatgames.de/user/aether/connex/handle-only-some-packets.html) | `@ListenerAdapter`: empty bodies, and the strictness you give up by extending them |
+| wait for an answer | [Wait for an answer](https://docs.splatgames.de/user/aether/connex/wait-for-an-answer.html) | |
+| call a database in a listener | [Run slow work off the event loop](https://docs.splatgames.de/user/aether/connex/run-slow-work-off-the-event-loop.html) | |
+| test a protocol without a socket | [Test a conversation without a socket](https://docs.splatgames.de/user/aether/connex/test-a-conversation-without-a-socket.html) | `testkit`'s `EmbeddedProtocolTest` |
+| test one over a real socket | [Test over a real connection](https://docs.splatgames.de/user/aether/connex/test-over-a-real-connection.html) | `testkit`'s `SocketProtocolTest` |
+| start TLS from the first byte | [Encrypt a server with TLS](https://docs.splatgames.de/user/aether/connex/encrypt-a-server-with-tls.html), [Connect a client with TLS](https://docs.splatgames.de/user/aether/connex/connect-a-client-with-tls.html) | `crypto`'s `TlsCryptoStage` |
+| start TLS partway through a connection | [Start TLS later or with client certificates](https://docs.splatgames.de/user/aether/connex/start-tls-after-a-first-packet.html) | `TlsCryptoStage` deliberately does not do this, and says why; you write a `CryptoStage` |
+| compress packets | [Compress packets](https://docs.splatgames.de/user/aether/connex/compress-packets.html) | `compression`'s `CompressionStage` |
+| find out why a packet did not arrive | [Find out why a packet did not arrive](https://docs.splatgames.de/user/aether/connex/find-out-why-a-packet-did-not-arrive.html) | `ConnexChannel.describe(Connection)`: the phase, and what that phase declares |
 
 ## 🧪 Testing a Protocol
 
 The testkit runs both ends of a real protocol without a network, or over loopback when you want the
-socket in the picture. Same conversation, same assertions, two tiers.
+socket in the picture. Three base classes, called tiers, share the four methods a test body needs:
+`connect`, `acceptorSide`, `initiatorSide` and `awaitUntil`.
 
-| Tier | What it does | What it costs |
+| Tier | What it does | Use it for |
 |---|---|---|
-| `EmbeddedProtocolTest` | Both ends in one thread, no bind, no connect | Nothing to clean up, nothing to flake |
-| `SocketProtocolTest` | The same conversation over a loopback socket | A real event loop, a real handshake |
+| `EmbeddedProtocolTest` | Both ends in the thread of the test, no bind, no connect | The order of packets, phases, refusals |
+| `LocalProtocolTest` | A connection in memory, each end on a real event loop | Threads, offloaded phases, frames that arrive in pieces |
+| `SocketProtocolTest` | TCP on the loopback address, on a port the system chooses | One or two complete conversations |
 
-Netty's leak detector runs at `PARANOID` for the whole suite, so a buffer this framework forgot to
-release fails the build rather than a later one.
+[What to test in a protocol](https://docs.splatgames.de/user/aether/connex/what-to-test-in-a-protocol.html) says which test finds which mistake.
+
+This repository's own suite runs with Netty's leak detector at `PARANOID`, which tracks every buffer
+instead of a sample and reports a lost one in the log of the build. A report does not fail a test.
 
 ## 🩺 Diagnostics
 
-Every refusal carries a number, and a number means one thing. 75 codes, banded by what they are
-about:
+A violation by the peer carries a number, and so does a mistake in a protocol, a packet record or a
+schema file. A number means one thing. The codes are banded by what they are about:
 
 | Band | What it covers | Example |
 |---|---|---|
 | `AC1000`–`AC1999` | Defining and building a protocol | `AC1020` the packet id this framework keeps for itself |
 | `AC2000`–`AC2999` | Framing, buffers and codecs | `AC2011` a frame longer than the limit this install was given |
 | `AC3000`–`AC3999` | Phases, compression and encryption | `AC3006` plaintext piggy-backed on an encryption handover |
-| `AC4000`–`AC4999` | Dispatch | a packet arriving where it is not registered |
+| `AC4000`–`AC4999` | Dispatch and listeners | `AC4010` a packet arriving where it is not registered |
 | `AC5000`–`AC5999` | The annotation processor and the schema language | `AC5025` a component type the generated codec cannot see |
-| `AC6000`+ | Migration | a packet with no path from the version it arrived as |
+| `AC6000`–`AC6999` | Migration between protocol versions | `AC6000` a migrated packet whose fields nest too deeply |
+| `AC9000`–`AC9999` | Reserved for applications | none: this framework never declares a code here, so number your own from it |
 
 A mistake this framework can find at compile time and at run time is reported under **one** number
-in both places, so a search lands on one explanation. Two of them are shared with the annotation
-processor for exactly that reason.
+in both places, so a search lands on one explanation. [Diagnostic codes](https://docs.splatgames.de/user/aether/connex/diagnostic-codes.html) lists every code with its
+message, its meaning and what to change.
 
 ## 📚 Documentation
 
 The full documentation site lives at
-**[software.splatgames.de/docs/aether-connex](https://software.splatgames.de/docs/aether-connex/)**.
+**[docs.splatgames.de/user/aether/connex](https://docs.splatgames.de/user/aether/connex)**.
 
 | Section | What is in it |
 |---|---|
-| [Getting started](https://software.splatgames.de/docs/aether-connex/latest/getting-started.html) | From an empty pom to two ends exchanging a packet |
-| [Concepts](https://software.splatgames.de/docs/aether-connex/latest/concepts.html) | Phases, directions, the event loop, where encryption begins |
-| [Guides](https://software.splatgames.de/docs/aether-connex/latest/guides.html) | One task per page, with the whole configuration it needs |
-| [Reference](https://software.splatgames.de/docs/aether-connex/latest/reference.html) | Every annotation, schema keyword and `AC####` code |
-| [Contributing](https://software.splatgames.de/docs/aether-connex/latest/contributing.html) | The repository, the build, the standards |
+| [Get started](https://docs.splatgames.de/user/aether/connex/home.html) | What Connex does, the set-up for Maven and Gradle, a first packet, and a tutorial in five parts |
+| [Define a protocol](https://docs.splatgames.de/user/aether/connex/protocol.html) | Phases, packets and codecs, generated codecs, schema files |
+| [Run servers and clients](https://docs.splatgames.de/user/aether/connex/connections.html) | Connect, send, wait, close and reconnect, threads, your own Netty bootstrap, transports |
+| [Secure and change a protocol](https://docs.splatgames.de/user/aether/connex/secure.html) | TLS and compression, hostile peers, older versions of a protocol |
+| [Test and diagnose](https://docs.splatgames.de/user/aether/connex/test.html) | Tests at each tier, and how to find out why a packet is missing |
+| [Reference](https://docs.splatgames.de/user/aether/connex/reference.html) | Every `AC####` code, annotations, the schema format, limits, the wire format, modules |
+| [API documentation](https://docs.splatgames.de/java/aether/connex) | The JavaDoc of the published modules |
 
-Every published type carries JavaDoc with a compiling example, and the JavaDoc build runs with
-doclint and fails on warnings — it is the only gate that resolves a `{@link}`.
+[Choose your path](https://docs.splatgames.de/user/aether/connex/choose-your-path.html) has a short reading list for each common situation.
+
+Every published type carries JavaDoc, and the JavaDoc build runs with doclint and fails on warnings —
+it is the only gate that resolves a `{@link}`.
 
 ## 🔨 Building from Source
 
@@ -358,11 +436,11 @@ JDK 25 and Maven 3.9 or newer. `verify` is the whole gate:
 | `maven-enforcer-plugin` | validate | banned dependencies, the Netty version floor, the environment |
 | Checkstyle | validate | formatting, unused imports, non-ASCII text — main *and* test sources |
 | ArchUnit | test | boundaries expressed in source rather than in coordinates |
-| Jazzer regression | test | an input that once crashed a codec, replayed from the committed corpus |
+| Jazzer regression | test | an input that once crashed a codec, replayed once it is in the committed corpus |
 | Javadoc + doclint | verify | broken references, malformed documentation |
 
-Over 2 000 tests run in that gate. CI additionally builds on Linux, Windows and macOS, on the
-current JDK and the next one, and proves the build is reproducible by comparing two clean builds.
+Over 2 000 tests run in that gate. CI additionally builds on Linux, Windows and macOS, on JDK 25
+and JDK 26, and proves the build is reproducible by comparing two clean builds.
 The fuzzer generates new input nightly rather than on every build, and the benchmarks assert their
 allocation budgets nightly for the same reason.
 
@@ -387,7 +465,8 @@ to it:
 Stated because the absences are deliberate and each one has cost somebody a search.
 
 - **No cryptographic primitives, handshakes or nonce management.** TLS 1.3 through Netty's SSL
-  handler. The API requires an `X509ExtendedTrustManager` and rejects a plain `X509TrustManager`.
+  handler. `TlsCryptoStage` requires an `X509ExtendedTrustManager` and rejects a plain
+  `X509TrustManager`.
 - **No `readString()` without a maximum**, and no convenience overload that supplies one.
 - **No `module-info.java`.** The boundaries are Maven modules, the enforcer and ArchUnit.
 - **No rewriting of a failure raised by a handler this framework installed for you.** A TLS handler
