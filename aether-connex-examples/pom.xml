@@ -61,5 +61,25 @@
             <artifactId>junit-platform-launcher</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- The three below are for the samples of the documentation, which are tests of this module:
+                 packets of an older version, and the transports of one platform. The bridge to Aether
+                 Datafixers is not here, because the enforcer allows it to its own module only. -->
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-migration</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>de.splatgames.aether.connex</groupId>
+            <artifactId>aether-connex-transport-platform</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- Without a native binary the samples run on the portable transport on every machine. -->
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>linux-x86_64</classifier>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
