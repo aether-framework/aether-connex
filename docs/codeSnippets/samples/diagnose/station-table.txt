@@ -1,0 +1,9 @@
+Protocol[starts in login, 2 phases, 1 transitions, 4 registrations]
+  phases, in name order:
+    phase "login" declares PhaseAttributes[policy=close, securityLevel=PLAINTEXT, dispatchMode=EVENT_LOOP], and may be followed by "reporting"
+    phase "reporting" declares PhaseAttributes[policy=close, securityLevel=PLAINTEXT, dispatchMode=EVENT_LOOP], and nothing may follow it
+  registrations, in phase, direction and id order:
+    phase login, TO_ACCEPTOR, packet id 0, Login handled by LoginListener
+    phase login, TO_INITIATOR, packet id 0, LoginAccepted handled by LoginAnswerListener
+    phase reporting, TO_ACCEPTOR, packet id 1, Reading handled by ReadingListener
+    phase reporting, TO_INITIATOR, packet id 1, ReadingStored handled by ReadingAnswerListener

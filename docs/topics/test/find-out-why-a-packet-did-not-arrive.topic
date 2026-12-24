@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="find-out-why-a-packet-did-not-arrive" title="Find out why a packet did not arrive">
+    <link-summary id="summary">Your listener is not called: let both ends report their phase, read the log of the end that closed, and find the cause.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Let both ends report when the connection closes, and in which <tooltip term="phase">phase</tooltip>. If it closed, the log
+        has the reason, and if not, the packet was dropped or is waiting. Wrap the listeners of both ends:</p>
+    <code-block lang="java" src="regions/find-out-watch-end.java"/>
+    <p>Pass <code>watched("collector", listeners, log)</code> to <code>Connex.server</code> and
+        <code>watched("station", listeners, log)</code> to <code>Connex.client</code>. The condition is there because the factory
+        runs once for each phase, and <code>login</code> is the phase in which every connection of this protocol starts.</p>
+    <chapter title="The connection closed" id="the-connection-closed">
+        <p>Here a station logs in and sends a reading that never reaches the listener. Both ends must move to
+            <code>reporting</code> after the login, and in each case one of them forgot it:</p>
+        <compare type="top-bottom" first-title="The station did not move" second-title="The collector did not move">
+            <code-block lang="plain text" src="samples/diagnose/station-stays.txt"/>
+            <code-block lang="plain text" src="samples/diagnose/collector-stays.txt"/>
+        </compare>
+        <p>Different phases mean that one end missed <a href="move-to-the-next-phase.topic"><code>enterPhase</code></a>. With equal
+            phases, look for the reason in the log. Only the end that refused the packet has it. Its peer sees a
+            closed connection and nothing else.</p>
+        <table>
+            <tr><td>The log contains</td><td>At which end</td><td>Cause</td></tr>
+            <tr><td><code>registers no id for</code></td><td>sender</td>
+                <td>The sender is in another phase, or the packet is registered for the other direction.</td></tr>
+            <tr><td><code>A frame carries at most</code></td><td>sender</td>
+                <td>The packet is longer than the maximum frame length.</td></tr>
+            <tr><td><code>AC4010</code></td><td>receiver</td>
+                <td>The receiver is in another phase, or its table has no such packet.</td></tr>
+            <tr><td><code>AC2011</code></td><td>receiver</td>
+                <td>The receiver has a smaller maximum frame length than the sender.</td></tr>
+            <tr><td><code>AC2003</code>, <code>AC2004</code>, <code>AC4011</code></td><td>receiver</td>
+                <td>A field is too long, or <code>write</code> and the codec do not match.</td></tr>
+            <tr><td>an exception of your own</td><td>receiver</td>
+                <td>The packet arrived, and your listener threw.</td></tr>
+            <tr><td>nothing at either end</td><td>none</td>
+                <td>Your code called <code>close</code>, a program ended, or the network failed.</td></tr>
+        </table>
+        <p>In the first two rows, the packet never left the sender. An empty log proves something only if your program has a
+            <a href="log-refusals-and-blocked-threads.topic">log provider</a>. For every other code, look into the list of
+            <a href="diagnostic-codes.topic">diagnostic codes</a>.</p>
+        <p>Also check the order of events. A packet that you send after the close is discarded, and <code>send</code> does not report
+            it.</p>
+    </chapter>
+    <chapter title="The connection stayed open" id="the-connection-stayed-open">
+        <p>No end refused anything loudly. Go through these causes from top to bottom:</p>
+        <deflist type="medium">
+            <def title="The method runs, but not on the object you look at" id="another-object">
+                <p>Write a log line as the first statement of the listener method. If it appears, the packet arrived. The factory
+                    can create one listener for each phase, so
+                    <a href="write-listeners-with-state.topic">a field set in one is empty in the next</a>.</p>
+            </def>
+            <def title="The phase drops the packet" id="the-phase-drops-it">
+                <p>Look at the policy of the phase in the protocol. With <code>drop()</code> or <code>custom</code>, a packet
+                    that does not belong is lost and the connection stays open. Switch on the
+                    <a href="log-refusals-and-blocked-threads.topic" anchor="see-every-refusal">log for refused packets</a>. It
+                    also says where the id is registered.</p>
+            </def>
+            <def title="The receiver is still busy" id="the-receiver-is-busy">
+                <p>While a listener waits for something, the next packet waits behind it. A listener that waits for an answer from
+                    the same connection waits forever. The log can
+                    <a href="log-refusals-and-blocked-threads.topic" anchor="find-the-listener-that-blocks">name the listener that
+                    blocks</a>.</p>
+            </def>
+            <def title="The frame is not complete" id="the-frame-is-not-complete">
+                <p>This happens with a sender that you wrote without Connex. If it announces more bytes than it sends, the receiver
+                    waits for the rest and reports nothing. Compare its bytes with the
+                    <a href="wire-format.topic">wire format</a>.</p>
+            </def>
+        </deflist>
+    </chapter>
+    <chapter title="Both ends agree, and it still fails" id="compare-the-tables">
+        <p>Two programs can be built from different versions of the protocol. Then an id means one packet at the sender and another
+            one at the receiver. <a href="print-a-protocol-and-a-connection.topic">Print the protocol</a> in both programs
+            and compare the two texts line by line.</p>
+        <p>After the correction, send the packet again. The log line at the start of the listener method appears, and no
+            <code>closed in phase</code> line comes before it. Keep the case as
+            <a href="test-a-conversation-without-a-socket.topic">a test of both ends</a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="runtime-problems-and-fixes.topic"/>
+            <a href="connection-problems.topic"/>
+        </category>
+    </seealso>
+</topic>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="print-a-protocol-and-a-connection" title="Print a protocol and a connection">
+    <link-summary id="summary">Print the table of phases and packets, and where a connection is in it, to compare two programs or to read a log.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Call <code>describe()</code> on the <tooltip term="protocol">protocol</tooltip>, and you get its phases, transitions, and
+        packets as text. <code>ConnexChannel.describe(connection)</code> says where one connection is.</p>
+    <p>This is the protocol of a weather station and its collector, as <code>protocol.describe()</code> returns it:</p>
+    <code-block lang="plain text" src="samples/diagnose/station-table.txt"/>
+    <p>The order depends only on names and ids, not on the order of your calls. So two programs with the same protocol print
+        the same text.</p>
+    <p>If a <tooltip term="packet">packet</tooltip> is refused, look for its line. It says in which
+        <tooltip term="phase">phase</tooltip> and <tooltip term="direction">direction</tooltip> the packet can travel, and which
+        listener interface receives it.</p>
+    <chapter title="Compare two programs" id="compare-two-programs">
+        <p>Write the text to the log when each program starts. If a station and a collector do not understand each other,
+            compare the two texts. A different id, or a packet that is missing on one side, explains the refusal.</p>
+        <p>Equal texts do not prove equal bytes. The text has no fields, no limits, and no codecs. A field that only one program knows
+            appears as <code>AC2004</code> or <code>AC4011</code>.</p>
+    </chapter>
+    <chapter title="Notice a change of the table" id="notice-a-change">
+        <p>Keep the text in a file beside your tests. A test then fails when somebody changes an id or a transition, and the
+            difference shows what older programs do not know. In this example, <code>Output.of</code> reads the file, which ends with a line
+            break:</p>
+        <code-block lang="java" src="regions/print-a-protocol-test.java"/>
+        <p>If the change is intended, replace the file in the same commit. Before you do,
+            check <a href="change-a-protocol-safely.topic">what a change does to programs that are already in use</a>.</p>
+    </chapter>
+    <chapter title="See where a connection is" id="see-where-a-connection-is">
+        <p>For a log line, the connection itself is enough. <code>toString()</code> gives the address of the peer and the current phase. This
+            one comes from a test without a network, so the peer is called <code>embedded</code>:</p>
+        <code-block lang="plain text" src="samples/diagnose/connection-line.txt"/>
+        <p>In a running program, the address and port of the peer stand there. <code>ConnexChannel.describe(connection)</code> adds the
+            attributes of the phase:</p>
+        <code-block lang="plain text" src="samples/diagnose/connection.txt"/>
+        <p>Read the last two lines as what the phase declares. <code>PLAINTEXT</code> does not say that the connection is unencrypted, only
+            that the phase does not ask for encryption.</p>
+        <p>You can call both from any thread and also after the connection has closed. Then they name the last phase, which
+            is the most useful line in a close listener. While packets are still arriving, the phase can change right after
+            the call.</p>
+    </chapter>
+    <chapter title="See which transport runs" id="see-which-transport-runs">
+        <p><code>Transports.describe()</code> prints one line for each transport that was found, and an asterisk marks the one in use. For a
+            transport that cannot run here, the line has the reason. The page about
+            <a href="use-a-native-transport.topic">native transports</a> shows how to choose one.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="find-out-why-a-packet-did-not-arrive.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/api/registry/Protocol.html">Protocol</a>
+        </category>
+    </seealso>
+</topic>
