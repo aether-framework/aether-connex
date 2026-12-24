@@ -1,34 +1,36 @@
 package de.splatgames.aether.connex.examples.docs.exposed;
 
-import de.splatgames.aether.connex.ConnexChannel;
-import de.splatgames.aether.connex.api.connection.ConnectionAttributes;
-import de.splatgames.aether.connex.api.connection.ListenerFactory;
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.ByteToMessageDecoder;
 
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /** Reads the line with the address of the station that a load balancer sends first, then installs the protocol. */
 // @start region="load-balancer-proxy-line"
 public final class ProxyLine extends ByteToMessageDecoder {
 
-    public static final ConnectionAttributes.Key<InetAddress> STATION_ADDRESS =
-            ConnectionAttributes.Key.of("station-address", InetAddress.class);
     private static final int MAX_LINE_BYTES = 107;
 
-    private final ConnexChannel connex;
-    private final ListenerFactory listeners;
+    private final Doorkeeper door;
+    private final BiConsumer<Channel, InetAddress> install;
 
-    public ProxyLine(ConnexChannel connex, ListenerFactory listeners) {
-        this.connex = connex;
-        this.listeners = listeners;
+    public ProxyLine(Doorkeeper door,
+                     BiConsumer<Channel, InetAddress> install) {
+        this.door = door;
+        this.install = install;
     }
 
-    // @end
-    // @start region="load-balancer-proxy-line-decode"
+    @Override
+    public void handlerAdded(ChannelHandlerContext context) {
+        this.door.watch(context.channel());
+    }
+
     @Override
     protected void decode(ChannelHandlerContext context, ByteBuf in,
                           List<Object> out) {
@@ -37,19 +39,40 @@ public final class ProxyLine extends ByteToMessageDecoder {
         if (bytes < 0 && in.readableBytes() < MAX_LINE_BYTES) {
             return;
         }
-        String[] words = bytes < 0 ? new String[0] : in.readString(
-                bytes + 1, StandardCharsets.US_ASCII).trim().split(" ");
-        if (words.length != 6 || !words[0].equals("PROXY")) {
+        InetAddress station = bytes < 0 ? null : stationIn(
+                in.readString(bytes + 1, StandardCharsets.US_ASCII));
+        if (station == null) {
             in.skipBytes(in.readableBytes());
             context.close();
             return;
         }
-        InetAddress station = InetAddress.ofLiteral(words[2]);
-        this.connex.install(context.channel(), (phase, connection) -> {
-            connection.attributes().set(STATION_ADDRESS, station);
-            return this.listeners.listenerFor(phase, connection);
-        });
-        context.pipeline().remove(this);
+        this.install.accept(context.channel(), station);
+        // What follows the line starts at the head, so that TLS sees it first.
+        ByteBuf rest = in.readRetainedSlice(in.readableBytes());
+        ChannelPipeline pipeline = context.pipeline();
+        pipeline.remove(this);
+        pipeline.fireChannelRead(rest);
+        pipeline.fireChannelReadComplete();
     }
-    // @end
+
+    private static InetAddress stationIn(String line) {
+        String[] words = line.trim().split(" ");
+        if (words.length != 6 || !words[0].equals("PROXY")
+                || !words[1].equals("TCP4") && !words[1].equals("TCP6")) {
+            return null;
+        }
+        try {
+            return InetAddress.ofLiteral(words[2]);
+        } catch (IllegalArgumentException noAddress) {
+            return null;
+        }
+    }
+
+    @Override
+    public void exceptionCaught(ChannelHandlerContext context,
+                                Throwable cause) {
+        context.fireExceptionCaught(cause);
+        context.close();
+    }
 }
+// @end

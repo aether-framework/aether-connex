@@ -27,14 +27,18 @@ final class OwnServer implements AutoCloseable {
                     @Override
                     protected void initChannel(final Channel channel) {
                         install.accept(channel);
-                        channel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
-                            @Override
-                            public void exceptionCaught(final ChannelHandlerContext context, final Throwable cause) {
-                                failures.accept(cause);
-                            }
-                        });
+                        channel.pipeline().addLast(reporting(failures));
                     }
                 }).bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0)).sync().channel();
+    }
+
+    static ChannelInboundHandlerAdapter reporting(final Consumer<Throwable> failures) {
+        return new ChannelInboundHandlerAdapter() {
+            @Override
+            public void exceptionCaught(final ChannelHandlerContext context, final Throwable cause) {
+                failures.accept(cause);
+            }
+        };
     }
 
     InetSocketAddress address() {

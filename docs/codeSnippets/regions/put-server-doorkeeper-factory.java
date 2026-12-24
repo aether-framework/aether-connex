@@ -1,25 +1,26 @@
 @Override
 public PacketListener listenerFor(PhaseId phase, Connection connection) {
-    if (phase.equals(StationProtocol.LOGIN)) {
-        if (this.limits.admit(connection)) {
-            closeWithoutLogin(connection);
-        } else {
-            connection.close();
+    try {
+        if (connection.attributes().get(SEEN) == null) {
+            connection.attributes().set(SEEN, true);
+            letIn(connection);
         }
+        return this.listeners.listenerFor(phase, connection);
+    } catch (RuntimeException failure) {
+        this.limits.release(connection);
+        throw failure;
     }
-    return this.listeners.listenerFor(phase, connection);
 }
 
-private void closeWithoutLogin(Connection connection) {
+private void letIn(Connection connection) {
+    if (!this.limits.admit(connection)) {
+        connection.close();
+        return;
+    }
     ScheduledFuture<?> deadline = this.timer.schedule(() -> {
-        if (connection.phase().equals(StationProtocol.LOGIN)) {
+        if (!this.afterLogin.contains(connection.phase())) {
             connection.close();
         }
     }, this.loginTime.toMillis(), TimeUnit.MILLISECONDS);
     connection.onClose(closed -> deadline.cancel(false));
-}
-
-@Override
-public void close() {
-    this.timer.shutdownNow();
 }
