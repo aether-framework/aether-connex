@@ -1,18 +1,25 @@
-# Aether Connex
-
 <div align="center">
+
+<img src="docs/images/logo.svg" width="96" alt="Aether Connex">
 
 <h1>Aether Connex</h1>
 
-<p><strong>A general-purpose protocol framework on Netty. A connection is in one phase at a time,
+<p><strong>A general-purpose protocol framework on Netty. A connection is in one phase at a time,<br>
 and a packet that does not belong there never reaches your code.</strong></p>
 
 <p>
-  <a href="https://central.sonatype.com/artifact/de.splatgames.aether.connex/aether-connex-api"><img src="https://img.shields.io/maven-central/v/de.splatgames.aether.connex/aether-connex-api?label=Maven%20Central&color=7A5CFF" alt="Maven Central"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://central.sonatype.com/artifact/de.splatgames.aether.connex/aether-connex-api"><img src="https://img.shields.io/maven-central/v/de.splatgames.aether.connex/aether-connex-api?label=Maven%20Central&color=C23400" alt="Maven Central"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache 2.0"></a>
   <a href="https://openjdk.org/projects/jdk/25/"><img src="https://img.shields.io/badge/Java-25%2B-orange" alt="Java 25+"></a>
   <a href="https://github.com/aether-framework/aether-connex/actions/workflows/build.yml"><img src="https://github.com/aether-framework/aether-connex/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <a href="https://docs.splatgames.de/user/aether/connex"><img src="https://img.shields.io/badge/docs-docs.splatgames.de-7A5CFF" alt="Documentation"></a>
+  <a href="https://docs.splatgames.de/user/aether/connex"><img src="https://img.shields.io/badge/docs-docs.splatgames.de-C23400" alt="Documentation"></a>
+</p>
+
+<p>
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="https://docs.splatgames.de/user/aether/connex">Documentation</a> ·
+  <a href="https://docs.splatgames.de/java/aether/connex">JavaDoc</a> ·
+  <a href="https://github.com/aether-framework/aether-connex/releases">Releases</a>
 </p>
 
 </div>
