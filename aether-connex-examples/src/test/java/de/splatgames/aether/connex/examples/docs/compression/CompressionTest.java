@@ -4,8 +4,8 @@ import com.github.luben.zstd.Zstd;
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
-import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.compression.CompressionStage;
 import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
@@ -93,10 +93,11 @@ class CompressionTest {
     @Test
     void compressionBeginsInTimeBehindAnOffloadedLogin() throws Exception {
         final String text = "12:00 -12.5 degrees\n".repeat(100);
-        final Protocol protocol = WaitingCollector.protocol();
-        final ConnexChannel serverSide = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
+        final ConnexChannel serverSide = ConnexChannel.forProtocol(
+                WaitingCollector.protocol(DispatchMode.ORDERED_OFFLOAD), PacketDirection.TO_ACCEPTOR,
                 ReportProtocol.MAX_FRAME_LENGTH);
-        final ConnexChannel clientSide = ConnexChannel.forProtocol(protocol, PacketDirection.TO_INITIATOR,
+        final ConnexChannel clientSide = ConnexChannel.forProtocol(
+                WaitingCollector.protocol(DispatchMode.EVENT_LOOP), PacketDirection.TO_INITIATOR,
                 ReportProtocol.MAX_FRAME_LENGTH);
         try (SecureCollector collector = new SecureCollector(ANY_PORT, new ChannelInitializer<>() {
             @Override

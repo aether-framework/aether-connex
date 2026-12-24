@@ -87,6 +87,8 @@
                 <code-block lang="java" src="regions/compress-packets-offloaded-station.java"/>
             </tab>
         </tabs>
+        <p>The station keeps its <code>login</code> on the event loop, so both of its calls take effect before the next packet is read. The method for
+            the table takes the mode as a parameter: the collector passes <code>ORDERED_OFFLOAD</code>, the station <code>EVENT_LOOP</code>.</p>
         <p>Register <code>LoginAccepted</code> in both phases with the same id, because the station is still in <code>login</code> when it reads
             the answer:</p>
         <code-block lang="java" src="regions/compress-packets-offloaded-table.java" collapsible="true" collapsed-title="The table with an offloaded login"/>

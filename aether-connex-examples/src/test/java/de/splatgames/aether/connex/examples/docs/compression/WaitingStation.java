@@ -6,7 +6,7 @@ import de.splatgames.aether.connex.examples.docs.station.LoginAnswerListener;
 
 import java.util.concurrent.CompletableFuture;
 
-/** The client end of an offloaded login: its listener runs off the event loop too, because both use one table. */
+/** The client end of a login that only the server offloads: its own listener stays on the event loop. */
 record WaitingStation(Connection connection, CompressionHandler compression, String text,
                       CompletableFuture<ReportStored> stored) implements LoginAnswerListener, ReportAnswerListener {
 
@@ -14,7 +14,7 @@ record WaitingStation(Connection connection, CompressionHandler compression, Str
     @Override
     public void onLoginAccepted(LoginAccepted answer) {
         this.compression.begin();
-        this.connection.requestPhase(ReportProtocol.REPORTS);
+        this.connection.enterPhase(ReportProtocol.REPORTS);
         this.connection.send(new Report(this.text));
     }
     // @end

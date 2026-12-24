@@ -3,12 +3,12 @@ public final class OffloadedProtocol {
     private OffloadedProtocol() {
     }
 
-    public static Protocol create() {
-        PhaseAttributes offloaded = PhaseAttributes.defaults()
-                .withDispatchMode(DispatchMode.ORDERED_OFFLOAD);
+    public static Protocol create(DispatchMode listeners) {
+        PhaseAttributes attributes = PhaseAttributes.defaults()
+                .withDispatchMode(listeners);
         return new PacketRegistry()
-                .declarePhase(StationProtocol.LOGIN, offloaded)
-                .declarePhase(StationProtocol.REPORTING, offloaded)
+                .declarePhase(StationProtocol.LOGIN, attributes)
+                .declarePhase(StationProtocol.REPORTING, attributes)
                 .declareInitialPhase(StationProtocol.LOGIN)
                 .declareTransition(StationProtocol.LOGIN,
                         StationProtocol.REPORTING)

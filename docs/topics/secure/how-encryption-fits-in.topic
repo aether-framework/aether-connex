@@ -28,7 +28,8 @@
     </chapter>
     <chapter title="A phase requires encryption but does not start it" id="security-level">
         <p>Each <tooltip term="phase">phase</tooltip> has a security level. The default is <code>PLAINTEXT</code>, which means "encryption is not
-            required". Set <code>ENCRYPTED</code> for every phase of a protocol that uses TLS:</p>
+            required". Set <code>ENCRYPTED</code> for every phase of a protocol that uses TLS. Here, <code>level</code> is a parameter,
+            so that a test without TLS can pass <code>PLAINTEXT</code>:</p>
         <code-block lang="java" src="regions/how-encryption-fits-in-phases.java"/>
         <p>The level is a check and not a switch. It encrypts nothing, but it finds the mistake of an end that has no encryption:</p>
         <table>

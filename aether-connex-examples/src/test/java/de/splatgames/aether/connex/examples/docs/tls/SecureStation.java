@@ -4,6 +4,7 @@ import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.connection.ListenerFactory;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
@@ -29,7 +30,8 @@ import java.util.function.Consumer;
 // @start region="connect-a-client-with-tls-fields"
 public final class SecureStation implements AutoCloseable {
 
-    private final Protocol protocol = SecureProtocol.create();
+    private final Protocol protocol =
+            SecureProtocol.create(SecurityLevel.ENCRYPTED);
     private final ConnexChannel connex = ConnexChannel.forProtocol(
             this.protocol, PacketDirection.TO_INITIATOR,
             StationProtocol.MAX_FRAME_LENGTH);

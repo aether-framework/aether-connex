@@ -40,6 +40,7 @@ public final class IntervalCollector implements LoginListener, ReadingListener {
         }
         this.connection.send(new LoginAccepted(60));
         this.connection.enterPhase(StationProtocol.REPORTING);
+        this.stations.ready(this.connection);
     }
     // @end
 

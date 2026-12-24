@@ -16,27 +16,27 @@ import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
-/** The protocol of the station, in which no phase works without encryption. */
+/** The protocol of the station with the security level as a parameter, because a test has no TLS. */
 public final class SecureProtocol {
 
     // @start region="how-encryption-fits-in-phases"
     private static final PhaseId LOGIN = StationProtocol.LOGIN;
     private static final PhaseId REPORTING = StationProtocol.REPORTING;
 
-    private static PacketRegistry phases() {
-        PhaseAttributes encrypted = PhaseAttributes.defaults()
-                .withSecurityLevel(SecurityLevel.ENCRYPTED);
+    private static PacketRegistry phases(SecurityLevel level) {
+        PhaseAttributes attributes = PhaseAttributes.defaults()
+                .withSecurityLevel(level);
         return new PacketRegistry()
-                .declarePhase(LOGIN, encrypted)
-                .declarePhase(REPORTING, encrypted)
+                .declarePhase(LOGIN, attributes)
+                .declarePhase(REPORTING, attributes)
                 .declareInitialPhase(LOGIN)
                 .declareTransition(LOGIN, REPORTING);
     }
     // @end
 
     // @start region="encrypt-a-server-with-tls-protocol"
-    public static Protocol create() {
-        return phases()
+    public static Protocol create(SecurityLevel level) {
+        return phases(level)
                 .register(LOGIN, PacketDirection.TO_ACCEPTOR, 0,
                         Login.class, LoginListener.class, Login.CODEC)
                 .register(LOGIN, PacketDirection.TO_INITIATOR, 0,

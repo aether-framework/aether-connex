@@ -1,6 +1,7 @@
 final class CollectorChannel extends ChannelInitializer<Channel> {
 
-    private final Protocol protocol = SecureProtocol.create();
+    private final Protocol protocol =
+            SecureProtocol.create(SecurityLevel.ENCRYPTED);
     private final ConnexChannel connex = ConnexChannel.forProtocol(
             this.protocol, PacketDirection.TO_ACCEPTOR,
             StationProtocol.MAX_FRAME_LENGTH);

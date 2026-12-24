@@ -5,7 +5,7 @@
        id="let-only-known-peers-in" title="Let only known peers in">
     <link-summary id="summary">Check a token before any other packet is accepted, limit the time for the login, and remember who is on the other end.</link-summary>
     <web-summary rel="summary"/>
-    <p>Put the login into the first <tooltip term="phase">phase</tooltip> and register nothing else there. Until a peer is accepted, no other packet reaches your
+    <p>Put the login into the first <tooltip term="phase">phase</tooltip> and register nothing else there, except the sign of life of a heartbeat. Until a peer is accepted, no other packet reaches your
         code. The listener of that phase makes one decision:</p>
     <table>
         <tr><td>The station sends</td><td>The collector</td></tr>
@@ -63,7 +63,7 @@
     </chapter>
     <chapter title="Ask a database" id="ask-a-database">
         <p>A look-up that waits must not run on the event loop, because other connections would wait too. Declare the phase <code>login</code> as
-            offloaded. The collector then calls <code>requestPhase</code> before it answers, and the table registers the answer in both phases.
+            offloaded in the table of the collector, and only there. The collector then calls <code>requestPhase</code> before it answers, and the table registers the answer in both phases.
             <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows this login with a database, at both ends.</p>
         <p>Give the look-up a time limit of its own. The deadline closes the connection, but it does not interrupt a query that hangs.</p>
     </chapter>

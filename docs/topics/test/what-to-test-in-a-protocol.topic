@@ -75,6 +75,11 @@
             seconds" is code of yours. <a href="let-only-known-peers-in.topic" anchor="deadline">The timer for it</a> needs a test in which the station sends
             nothing.</p>
     </chapter>
+    <chapter title="Phases that require encryption" id="encrypted-phases">
+        <p>If your phases require <code>ENCRYPTED</code>, <code>connect</code> refuses the protocol with
+            <a href="encryption-problems.topic" anchor="ac3004"><code>AC3004</code></a>, because a tier has no TLS. Give the method that builds your table a
+            parameter for the security level. Pass <code>PLAINTEXT</code> in the test, and <code>ENCRYPTED</code> in your programs.</p>
+    </chapter>
     <chapter title="Predict the result" id="predict-the-result">
         <p>Three changes to the weather station show which test reacts. Each row changes one line of a protocol whose tests
             pass:</p>

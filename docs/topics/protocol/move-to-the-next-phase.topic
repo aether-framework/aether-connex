@@ -89,7 +89,9 @@ declared, and this one declares none from "reporting" to "login".</code-block>
         <p>So register the answer in the new phase. Keep it in the old phase, too, with the same id. The station is still there when the
             answer arrives:</p>
         <code-block lang="java" src="regions/move-to-the-next-phase-both-phases.java"/>
-        <p>The station moves in <code>onLoginAccepted</code>, as before. A listener must implement every packet of its phase, so the station
+        <p>The station moves in <code>onLoginAccepted</code> with <code>enterPhase</code>, as before. Its <code>login</code> must stay on the event loop. Then the collector
+            can send <a href="run-slow-work-off-the-event-loop.topic" anchor="send-after-the-answer">more packets right after the answer</a>.</p>
+        <p>A listener must implement every packet of its phase, so the station
             uses one class with <code>LoginAnswerListener</code> and <code>ReadingAnswerListener</code> for both phases.</p>
         <p>A listener of an offloaded phase follows the same order. A move that is refused on another thread closes the connection, because
             there is no caller left to throw at.</p>

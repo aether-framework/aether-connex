@@ -19,7 +19,8 @@
         travel. Without such a line, this program does not know the packet at all.</p>
     <chapter title="Compare two programs" id="compare-two-programs">
         <p>Write the text to the log when each program starts, with <code>LOGGER.info(protocol.describe())</code>. If a station and a collector do not understand each other,
-            compare the two texts. A different id, or a packet that is missing on one side, explains the refusal.</p>
+            compare the two texts. A different id, or a packet that is missing on one side, explains the refusal. <code>dispatchMode</code> can differ,
+            because each end <a href="run-slow-work-off-the-event-loop.topic">chooses its own threads</a>.</p>
         <p>Equal texts do not prove equal bytes. The text has no fields, no limits, and no codecs. A field that only one program knows
             appears as <code>AC2004</code> or <code>AC4011</code>.</p>
     </chapter>

@@ -13,4 +13,5 @@ public void onLogin(Login login) {
     }
     this.connection.send(new LoginAccepted(60));
     this.connection.enterPhase(StationProtocol.REPORTING);
+    this.stations.ready(this.connection);
 }

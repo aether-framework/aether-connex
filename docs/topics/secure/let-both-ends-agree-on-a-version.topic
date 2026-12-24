@@ -50,6 +50,7 @@
         <code-block lang="java" src="regions/agree-version-added-later.java"/>
         <p>Register <code>Login</code> and <code>LoginAccepted</code> in <code>login-2</code> as in <code>login</code>. A login that arrives in <code>login</code> comes from an old station, and one in <code>login-2</code> from a station that said hello:</p>
         <code-block lang="java" src="regions/agree-version-added-later-login.java"/>
+        <p>If the collector <a href="run-slow-work-off-the-event-loop.topic">runs the login off the event loop</a>, it calls <code>requestPhase</code> before it sends <code>Welcome</code> and <code>LoginAccepted</code>. Then register <code>Welcome</code> in <code>login-2</code> as well, and <code>LoginAccepted</code> in both reporting phases, each with the same id.</p>
         <p>Update the collector before any station sends <code>Hello</code>. An old collector does not know that id and closes the connection with <code>AC4010</code>.</p>
         <p>This also holds after you take the collector back. A station that was updated then needs a second try without <code>Hello</code>, on a new connection, or it stays outside. Such a second try also lets an attacker who cuts the first one choose version 1, so remove it when the collector stays.</p>
     </chapter>

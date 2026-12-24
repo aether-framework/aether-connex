@@ -5,9 +5,9 @@
        id="send-to-many-connections" title="Send to many connections">
     <link-summary id="summary">Keep a list of the peers that are logged in, send a packet to all of them or to one by name, and remove those that leave.</link-summary>
     <web-summary rel="summary"/>
-    <p>Keep your own map of connections: add each one at its login and remove it when it closes. Connex has no list of them that you can
-        ask for. This class of a collector (server) reaches all weather stations (clients), or one by its name:</p>
-    <code-block lang="java" src="regions/send-to-many-connections-online.java"/>
+    <p>To broadcast a packet, keep your own map of connections: add each one at its login and remove it when it closes. Connex has no list of them
+        that you can ask for. This class of a collector (server) reaches all weather stations (clients), or one by its name:</p>
+    <code-block lang="java" src="regions/send-to-many-connections-online.java" collapsible="true" collapsed-title="OnlineStations.java" default-state="expanded"/>
     <p>Create one object for the whole server and pass it to the listener of each connection. All its methods can be called from any
         thread, for example from a timer.</p>
     <p>The packets and <code>StationProtocol</code> come from <a href="station-example.topic">the station example</a>. The imports are in
@@ -15,9 +15,11 @@
     <chapter title="Add a station after its login" id="add-after-login">
         <p>The right place is the listener of the login, after the check of the token:</p>
         <code-block lang="java" src="regions/send-to-many-connections-login.java"/>
-        <p>The field <code>decided</code> allows one login for each connection.</p>
-        <p>The packet for everybody is registered in the phase <code>reporting</code>. If another thread sent it to a station that is still in
-            <code>login</code>, <a href="send-packets.topic">the connection would close</a>. That is why <code>sendTo</code> checks the phase.</p>
+        <p>The field <code>decided</code> allows one login for each connection. <code>add</code> takes the name before the answer, and
+            <code>ready</code> lets packets through after it. The packet for everybody is registered in the phase <code>reporting</code>. If another thread sent it before the
+            answer, the station would still be in <code>login</code>, and <a href="send-packets.topic">the connection would close</a>.</p>
+        <p>In <a href="run-slow-work-off-the-event-loop.topic" anchor="send-after-the-answer">a login that asks a database</a>, call
+            <code>requestPhase</code>, send the answer, and then call <code>ready</code>.</p>
         <p>Do not fill the map in the listener factory. It runs before the login, so strangers would be on the list too.
             If your protocol has a phase after <code>reporting</code>, remove the station before it enters that phase.</p>
     </chapter>
@@ -41,6 +43,8 @@
         <code-block lang="java" src="regions/send-to-many-connections-register.java"/>
         <p>One packet object serves all connections. Each connection encodes it on its own thread, so the packet must not change after you
             send it. A record with numbers and texts is safe.</p>
+        <p>With <a href="let-both-ends-agree-on-a-version.topic">several versions</a>, send the same object to all: each connection uses the codec of
+            its own phase. Register the packet in every phase after the login, because a phase without it closes the connection.</p>
     </chapter>
     <chapter title="Check that it arrived" id="check">
         <p>Let two stations log in, connect a third client that sends nothing, and call

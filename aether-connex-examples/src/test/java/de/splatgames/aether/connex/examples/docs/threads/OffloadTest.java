@@ -4,8 +4,11 @@ import de.splatgames.aether.connex.Connex;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.PhaseBoundaryRefusedException;
+import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.registry.Protocol;
+import de.splatgames.aether.connex.examples.docs.connections.OnlineStations;
 import de.splatgames.aether.connex.examples.docs.station.Login;
+import de.splatgames.aether.connex.examples.docs.station.LoginAccepted;
 import de.splatgames.aether.connex.examples.docs.station.LoginListener;
 import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
@@ -26,15 +29,19 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class OffloadTest {
@@ -106,7 +113,7 @@ class OffloadTest {
     void aReadingThatIsBeingStoredIsStoredAfterTheConnectionHasEnded() throws Exception {
         final SlowDatabase database = new SlowDatabase();
         final CountDownLatch gone = new CountDownLatch(1);
-        final Protocol protocol = OffloadedProtocol.create();
+        final Protocol protocol = OffloadedProtocol.create(DispatchMode.ORDERED_OFFLOAD);
         try (Connex.Server server = Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
                 (phase, connection) -> {
                     connection.onClose(closed -> gone.countDown());
@@ -132,7 +139,7 @@ class OffloadTest {
     void enterPhaseIsRefusedInAnOffloadedListener() throws Exception {
         final CompletableFuture<PhaseBoundaryRefusedException> refused = new CompletableFuture<>();
         final CompletableFuture<Connection> closed = new CompletableFuture<>();
-        final Protocol protocol = OffloadedProtocol.create();
+        final Protocol protocol = OffloadedProtocol.create(DispatchMode.ORDERED_OFFLOAD);
 
         class Hasty implements LoginListener, ReadingListener {
 
@@ -160,8 +167,8 @@ class OffloadTest {
 
         try (Connex.Server server = Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
                 (phase, connection) -> new Hasty(connection))) {
-            final Connection station = Connex.client(protocol, server.localAddress(),
-                    StationProtocol.MAX_FRAME_LENGTH,
+            final Connection station = Connex.client(OffloadedProtocol.create(DispatchMode.EVENT_LOOP),
+                    server.localAddress(), StationProtocol.MAX_FRAME_LENGTH,
                     (phase, connection) -> new OffloadedStation(connection, new CompletableFuture<>(), answer -> { }));
             station.onClose(closed::complete);
             station.send(new Login("north-pier", "secret"));
@@ -250,6 +257,84 @@ class OffloadTest {
             for (final Future<ReadingStored> answer : answers) {
                 assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo(new ReadingStored(1));
             }
+        }
+    }
+
+    /** The server sends more right behind its answer, while another thread sends to every station that is ready. */
+    @Test
+    void everyStationReceivesWhatFollowsTheAnswer() throws Exception {
+        final int logins = 400;
+        final int toAll = 99;
+        final OnlineStations stations = new OnlineStations();
+        final AtomicInteger names = new AtomicInteger();
+        final AtomicBoolean stopped = new AtomicBoolean();
+        final Thread everybody = new Thread(() -> {
+            while (!stopped.get()) {
+                stations.sendToAll(new ReadingStored(toAll));
+                LockSupport.parkNanos(20_000);
+            }
+        });
+        final Protocol protocol = OffloadedProtocol.create(DispatchMode.ORDERED_OFFLOAD);
+        try (Connex.Server server = Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
+                (phase, connection) -> phase.equals(StationProtocol.LOGIN) ? (LoginListener) login -> {
+                    stations.add("station " + names.incrementAndGet(), connection);
+                    connection.requestPhase(StationProtocol.REPORTING);
+                    connection.send(new LoginAccepted(60));
+                    stations.ready(connection);
+                    for (int number = 1; number <= 5; number++) {
+                        connection.send(new ReadingStored(number));
+                    }
+                } : (ReadingListener) reading -> { });
+             ExecutorService clients = Executors.newFixedThreadPool(8)) {
+            everybody.start();
+            final List<Future<List<Integer>>> received = new ArrayList<>();
+            for (int login = 0; login < logins; login++) {
+                received.add(clients.submit(() -> {
+                    final BlockingQueue<ReadingStored> packets = new LinkedBlockingQueue<>();
+                    final Connection station = connect(server, packets);
+                    try {
+                        final List<Integer> numbers = new ArrayList<>();
+                        while (numbers.size() < 5) {
+                            final ReadingStored packet = packets.poll(5, TimeUnit.SECONDS);
+                            if (packet == null) {
+                                clients.shutdownNow();
+                                return numbers;
+                            }
+                            if (packet.number() != toAll) {
+                                numbers.add(packet.number());
+                            }
+                        }
+                        return numbers;
+                    } finally {
+                        station.close();
+                    }
+                }));
+            }
+            for (final Future<List<Integer>> numbers : received) {
+                assertThat(numbers.get(50, TimeUnit.SECONDS)).containsExactly(1, 2, 3, 4, 5);
+            }
+        } finally {
+            stopped.set(true);
+            everybody.join();
+        }
+    }
+
+    @Test
+    void aRefusedLoginEndsAtOnce() throws Exception {
+        final StationDatabase nobody = new StationDatabase() {
+            @Override
+            public boolean knows(final Login login) {
+                return false;
+            }
+
+            @Override
+            public void insert(final String station, final Reading reading) {
+                throw new AssertionError("nobody has logged in");
+            }
+        };
+        try (Connex.Server server = OffloadedServer.start(ANY_PORT, nobody)) {
+            assertThatThrownBy(() -> connect(server, new LinkedBlockingQueue<>()))
+                    .isInstanceOf(ExecutionException.class).hasRootCauseMessage("Connection closed");
         }
     }
 

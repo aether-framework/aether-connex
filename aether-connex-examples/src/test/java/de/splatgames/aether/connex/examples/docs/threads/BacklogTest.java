@@ -7,6 +7,7 @@ import de.splatgames.aether.connex.api.connection.ListenerFactory;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.examples.docs.station.Collector;
 import de.splatgames.aether.connex.examples.docs.station.Login;
@@ -125,7 +126,7 @@ class BacklogTest {
                 }
             }
         };
-        final Protocol protocol = OffloadedProtocol.create();
+        final Protocol protocol = OffloadedProtocol.create(DispatchMode.ORDERED_OFFLOAD);
         final ConnexChannel connex = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
                 StationProtocol.MAX_FRAME_LENGTH);
         final MultiThreadIoEventLoopGroup group = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());

@@ -3,6 +3,7 @@ package de.splatgames.aether.connex.examples.docs.tls;
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.connection.ListenerFactory;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
@@ -17,7 +18,8 @@ import java.util.function.Consumer;
 // @start region="encrypt-a-server-with-tls-channel"
 final class CollectorChannel extends ChannelInitializer<Channel> {
 
-    private final Protocol protocol = SecureProtocol.create();
+    private final Protocol protocol =
+            SecureProtocol.create(SecurityLevel.ENCRYPTED);
     private final ConnexChannel connex = ConnexChannel.forProtocol(
             this.protocol, PacketDirection.TO_ACCEPTOR,
             StationProtocol.MAX_FRAME_LENGTH);

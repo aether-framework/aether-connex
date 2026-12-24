@@ -67,8 +67,8 @@ handle the exception.</code-block>
 to it 1503 ms ago, so every connection on that loop is waiting. It is
 blocked in station.LogMain$SlowCollector.onLogin(LogMain.java:66).</code-block>
         <p>Up to 16 lines of the stack trace follow. The first line of your own code in it is the place to change:
-            <a href="run-slow-work-off-the-event-loop.topic">move the slow work off the event loop</a>. Both ends share this setting of
-            the phase, so listeners at both ends then call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+            <a href="run-slow-work-off-the-event-loop.topic">move the slow work off the event loop</a>. Do this only at the end that
+            is blocked. Its listeners then call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
         <p>Set this level before the connections open. A connection that is already open when you change it is not watched. The
             watch uses one extra thread and hands each event loop a small task about twice per second.</p>
         <p>A loop counts as blocked after one second. The line appears at one of the next checks, at most about two seconds after the wait

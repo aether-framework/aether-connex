@@ -43,9 +43,10 @@
         <p>Pass the changed attributes as the second argument of <code>declarePhase</code>. This phase runs its listeners on separate
             threads:</p>
         <code-block lang="java" src="regions/build-the-protocol-table-offload.java"/>
-        <p>The attributes are part of the table, so they apply to the server and to the client. A listener that runs in an offloaded phase calls
-            <code>requestPhase</code> instead of <code>enterPhase</code>. It moves before it answers, so the answer must be registered in the new phase, too.
-            <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows both ends.</p>
+        <p>The attributes do not travel. They apply to the end that uses the table, so give the method a parameter if the ends differ. Offload a
+            phase only at the end whose listener waits.</p>
+        <p>A listener that runs in an offloaded phase calls <code>requestPhase</code> instead of <code>enterPhase</code>. It moves before it answers, so the answer
+            must be registered in the new phase, too. <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows both ends.</p>
         <p>The other security level, <code>ENCRYPTED</code>, does not switch encryption on. The connection then refuses to enter the phase
             without it, see <a href="how-encryption-fits-in.topic">how encryption fits in</a>.</p>
     </chapter>

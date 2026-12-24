@@ -1,5 +1,5 @@
-public static Protocol create() {
-    return phases()
+public static Protocol create(SecurityLevel level) {
+    return phases(level)
             .register(LOGIN, PacketDirection.TO_ACCEPTOR, 0,
                     Login.class, LoginListener.class, Login.CODEC)
             .register(LOGIN, PacketDirection.TO_INITIATOR, 0,

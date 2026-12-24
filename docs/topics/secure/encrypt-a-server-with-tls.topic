@@ -59,11 +59,13 @@
             new connections.</p>
     </chapter>
     <chapter title="Require encryption in every phase" id="require-encryption">
-        <p>Write a class <code>SecureProtocol</code> that marks all phases as encrypted. If TLS is missing on one end, that end then refuses the
+        <p>Write a class <code>SecureProtocol</code> that marks all phases with a security level. Your programs pass <code>ENCRYPTED</code>. If TLS is missing on one end, that end then refuses the
             connection with <a href="diagnostic-codes.topic" anchor="ac3004"><code>AC3004</code></a> instead of sending tokens in the clear:</p>
         <code-block lang="java" src="regions/how-encryption-fits-in-phases.java"/>
         <p>The method <code>create</code> of the same class registers the packets as before:</p>
-        <code-block lang="java" src="regions/encrypt-a-server-with-tls-protocol.java" collapsible="true" collapsed-title="SecureProtocol.create()"/>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-protocol.java" collapsible="true" collapsed-title="SecureProtocol.create(level)"/>
+        <p>Your tests pass <code>PLAINTEXT</code>, because <a href="what-to-test-in-a-protocol.topic" anchor="encrypted-phases">the testkit
+            has no TLS</a>.</p>
         <p><a href="how-encryption-fits-in.topic" anchor="security-level">The security level</a> checks the connection and does not encrypt it.</p>
     </chapter>
     <chapter title="Report failures in one line" id="report-failures">

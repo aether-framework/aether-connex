@@ -5,6 +5,7 @@ heartbeat	detect-a-silent-peer.html
 keep alive timeout	detect-a-silent-peer.html
 reconnect	reconnect-after-a-lost-connection.html
 request response	wait-for-an-answer.html
+broadcast	send-to-many-connections.html
 broadcast to all clients	send-to-many-connections.html
 authentication token	let-only-known-peers-in.html
 login timeout	let-only-known-peers-in.html

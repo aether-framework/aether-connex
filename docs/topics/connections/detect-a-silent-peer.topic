@@ -64,8 +64,8 @@
             can also connect, send signs of life, and never log in. Give the login
             <a href="let-only-known-peers-in.topic" anchor="deadline">a time limit of its own</a>.</p>
         <p>If a listener blocks its thread for longer than the limit, arriving packets wait, and a good connection can be closed.
-            <a href="run-slow-work-off-the-event-loop.topic">Move slow work</a> to an offloaded phase. In its listeners, call
-            <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+            <a href="run-slow-work-off-the-event-loop.topic">An offloaded phase</a> helps the other connections, but not this one, because its signs of
+            life wait behind the slow listener. So give the work a time limit, and make the limit of the heartbeat longer.</p>
         <p>The keep-alive of TCP is no replacement. Connex does not turn it on, and operating systems often wait two hours before they use it.</p>
     </chapter>
     <chapter title="With a Netty bootstrap of your own" id="with-netty">

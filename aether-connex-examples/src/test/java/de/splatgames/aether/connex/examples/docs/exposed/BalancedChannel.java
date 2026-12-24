@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.examples.docs.exposed;
 
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
@@ -18,7 +19,8 @@ import java.util.function.Consumer;
 /** Prepares every connection that comes through the load balancer: the line, then TLS, then the protocol. */
 public final class BalancedChannel extends ChannelInitializer<Channel> {
 
-    private final Protocol protocol = SecureProtocol.create();
+    private final Protocol protocol =
+            SecureProtocol.create(SecurityLevel.ENCRYPTED);
     private final ConnexChannel connex = ConnexChannel.forProtocol(
             this.protocol, PacketDirection.TO_ACCEPTOR, StationProtocol.MAX_FRAME_LENGTH);
     private final CryptoStage tls;

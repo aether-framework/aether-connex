@@ -8,11 +8,11 @@
     <p>A listener that waits for a database must not run on the event loop, the thread that serves many connections. Listeners that never
         wait do not need this. For the others, declare the phase as offloaded, and Connex calls them on another thread:</p>
     <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-protocol.java" collapsible="true" collapsed-title="OffloadedProtocol.java" default-state="expanded"/>
-    <p>Here, a weather station (client) logs in at a collector (server) that looks it up in a database. Both programs use this table, in
-        which both phases are offloaded, in place of <code>StationProtocol.create()</code>. <a href="station-example.topic">The station example</a>
+    <p>Here, a weather station (client) logs in at a collector (server) that looks it up in a database. Both programs use this table
+        in place of <code>StationProtocol.create()</code>. <a href="station-example.topic">The station example</a>
         has the rest of <code>StationProtocol</code>, the packets, and their listener interfaces.</p>
-    <p><code>ORDERED_OFFLOAD</code> keeps the packets of a connection in order. A phase that you declare without the second argument stays on
-        the event loop, so offload only the phases whose listeners wait.</p>
+    <p>Only the collector, whose listeners wait, passes <code>ORDERED_OFFLOAD</code>, which keeps the packets of a connection in order. The
+        station passes <code>EVENT_LOOP</code>.</p>
     <warning><p>Several threads call the database at the same time. Take a connection from a pool for each call, and never share one
         database connection among all stations.</p></warning>
     <chapter title="Wait in the listener" id="wait-in-the-listener">
@@ -27,9 +27,8 @@
             </tab>
         </tabs>
         <p>In the collector, <code>decided</code> allows one login for each connection, and <code>closed</code> ends the login of a station that has
-            left. In the station, <code>ready</code> passes the answer to the thread that called <code>logIn</code>, and
-            <code>stored</code> receives each confirmation. If the collector refuses the login, <code>logIn</code> throws a
-            <code>TimeoutException</code> after five seconds. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+            left. The method <code>stored</code> of the station runs on its event loop and must not wait. If the collector refuses the login,
+            <code>logIn</code> throws an <code>ExecutionException</code>. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
         <p>Give every call that waits a time limit, for example a query time-out. A listener that never returns keeps its thread. If the call
             throws an exception at its limit, the connection closes, and the reading has no answer.
             <a href="handle-errors-in-listeners.topic">Catch what you expect</a> if the connection must stay open.</p>
@@ -48,25 +47,28 @@
             <a href="let-only-known-peers-in.topic" anchor="deadline">Limit the time for the login</a> at the server.</p>
     </chapter>
     <chapter title="Leave an offloaded phase" id="leave-an-offloaded-phase">
-        <p>In a listener of an offloaded phase, call <code>requestPhase</code>, not <code>enterPhase</code>. The event loop goes on reading while your
-            listener works, so only the event loop can decide where the phase ends. <code>enterPhase</code> throws a
+        <p>In a listener of an offloaded phase, call <code>requestPhase</code>, not <code>enterPhase</code>. <code>enterPhase</code> throws a
             <code>PhaseBoundaryRefusedException</code> with <a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a>, and the
-            connection stays open in the old phase.</p>
-        <p>Move first, then answer. <code>requestPhase</code> and <code>send</code> are two separate tasks for the event loop, and it can read a packet between
-            them. If the answer went first, a fast station could send its reading before the collector has moved. That reading would still be read in
-            <code>login</code> and <a href="packets-that-do-not-belong.topic">close the connection</a>.</p>
-        <p>Because of this order, the answer belongs to the new phase. The table registers <code>LoginAccepted</code> in <code>reporting</code>,
-            and with the same id in <code>login</code>, because the station is still there when the answer arrives. The station moves in
-            <code>onLoginAccepted</code> and sends no reading before.</p>
+            connection stays in the old phase.</p>
+        <p>Move first, then answer. The event loop can read a packet between <code>requestPhase</code> and <code>send</code>. If the answer went first, the reading of a fast station could arrive in <code>login</code> and
+            <a href="packets-that-do-not-belong.topic">close the connection</a>.</p>
+        <p>So the table registers <code>LoginAccepted</code> in <code>reporting</code>,
+            and with the same id in <code>login</code>, because the station is still there when the answer arrives.</p>
+    </chapter>
+    <chapter title="Send more right after the answer" id="send-after-the-answer">
+        <p>The collector can send packets of <code>reporting</code> directly after <code>LoginAccepted</code>, because the station
+            keeps its <code>login</code> on the event loop. There, <code>enterPhase</code> takes effect before the next packet is read.</p>
+        <p>If its <code>login</code> were offloaded, the station would move too late. The next packet would close the connection with
+            <a href="runtime-problems-and-fixes.topic" anchor="ac4010"><code>AC4010</code></a>. So never offload the phase in which an end waits for the
+            answer. If the station has slow work, offload only its <code>reporting</code>.</p>
+        <p>The mode does not travel. The two tables fit together if phases, ids, and codecs are equal. Other threads can send to the station
+            after the answer, as in <a href="send-to-many-connections.topic" anchor="add-after-login">the list of connected stations</a>.</p>
     </chapter>
     <chapter title="From an offloaded phase to the event loop" id="to-the-event-loop">
-        <p>If the next phase is not offloaded, two threads handle the packets of one connection for a moment. Packets of the old phase can still
-            wait for their listener while the first packet of the new phase is handled.</p>
-        <p>If only the login is offloaded, this cannot happen, because the station sends one <code>Login</code> and waits. In a phase with many
-            packets, give the peer a last packet of your own, such as <code>ReportsDone</code>. The peer sends nothing more until the answer has
-            come.</p>
-        <p>When your listener receives that packet, all earlier ones are finished, so it can move and answer. Register the answer in both
-            phases, as in the table of the login.</p>
+        <p>If the next phase is not offloaded, its first packet can be handled while packets of the old phase still wait for their
+            listener. After a login this cannot happen, because the station sends one <code>Login</code> and waits.</p>
+        <p>In a phase with many packets, let the peer end with a packet of your own, such as <code>ReportsDone</code>. After it, the peer waits for the
+            answer. When your listener receives it, all earlier packets are finished, so it can move and answer as after a login.</p>
     </chapter>
     <chapter title="What stays in order, and what shares a thread" id="order-and-threads">
         <p>A connection keeps one thread for its whole life. Its packets are handled one after the other, so <a
@@ -80,8 +82,8 @@
             <a href="when-packets-arrive-too-fast.topic">a connection that falls too far behind is closed</a>.</p>
     </chapter>
     <chapter title="When the connection ends during the work" id="connection-ends">
-        <p>A station can leave while its readings still wait in the queue. Do not build on what happens to these readings. The station
-            knows that a reading is stored only when it has the answer, and sends all others again after it has connected again.</p>
+        <p>A station can leave while its readings still wait in the queue. Do not build on what happens to them. The station
+            sends every reading without an answer again after it has connected again.</p>
         <p>The same happens when you close the server. The threads of the pool finish their work and end. Until then, they keep the
             program alive. <code>System.exit</code> would stop a listener in the middle of its work.</p>
     </chapter>

@@ -35,12 +35,12 @@ final class WaitingCollector
         this.store = store;
     }
 
-    /** The table of the reports with an offloaded login, whose answer has the same id in both phases. */
+    /** The table of the reports, whose answer to the login has the same id in both phases. */
     // @start region="compress-packets-offloaded-table"
-    static Protocol protocol() {
+    static Protocol protocol(DispatchMode login) {
         return new PacketRegistry()
                 .declarePhase(LOGIN, PhaseAttributes.defaults()
-                        .withDispatchMode(DispatchMode.ORDERED_OFFLOAD))
+                        .withDispatchMode(login))
                 .declarePhase(REPORTS)
                 .declareInitialPhase(LOGIN)
                 .declareTransition(LOGIN, REPORTS)

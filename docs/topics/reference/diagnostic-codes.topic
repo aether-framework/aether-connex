@@ -318,7 +318,7 @@ unread at the end of the frame.</code-block>
             <p>A listener of an offloaded phase called <code>enterPhase</code>. The connection stays in its old phase. Reported by the end whose listener made the call.</p>
             <code-block lang="plain text">a listener handling a packet of a phase declared ORDERED_OFFLOAD asked this
 connection to enter another phase, and the connection is left in "{phase}".</code-block>
-            <p>Call <code>requestPhase</code> there, then send the answer as a packet of the new phase. The peer must wait for it.</p>
+            <p>Leave the phase on the event loop if its listener never waits. Otherwise call <code>requestPhase</code>, then send the answer in the new phase.</p>
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4012">Find the cause of AC4012</a>.</p>
         </chapter>
         <chapter title="AC4013: offload backlog too long" id="ac4013">

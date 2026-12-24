@@ -74,7 +74,7 @@ class LaterAnswerTest {
             try (ExecutorService operator = Executors.newSingleThreadExecutor();
                  Connex.Server server = open(protocol,
                          connection -> operator.execute(() -> LaterAnswer.accept(connection)), collector::add)) {
-                final Connection connection = Connex.client(protocol, server.localAddress(),
+                final Connection connection = Connex.client(LaterAnswer.create(), server.localAddress(),
                         StationProtocol.MAX_FRAME_LENGTH,
                         (phase, established) -> new BothAnswers(established, stored::add));
                 connection.send(new Login("north-pier", "secret"));
@@ -140,7 +140,7 @@ class LaterAnswerTest {
 
         @Override
         public void onLoginAccepted(final LoginAccepted answer) {
-            this.connection.requestPhase(StationProtocol.REPORTING);
+            this.connection.enterPhase(StationProtocol.REPORTING);
             this.connection.send(new Reading(1, -125));
         }
 

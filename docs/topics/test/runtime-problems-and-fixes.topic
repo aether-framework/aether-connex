@@ -25,6 +25,8 @@
             <tr><td>The packet id</td><td>Cause</td><td>Correction</td></tr>
             <tr><td>belongs to the next phase</td><td>This end has not moved, or the peer moved too early.</td>
                 <td>Call <code>enterPhase</code> at both ends, at the same packet.</td></tr>
+            <tr><td>belongs to the next phase, but only in some runs</td><td>This end has offloaded the old phase.</td>
+                <td>Keep it on the event loop if this end waits there for an answer.</td></tr>
             <tr><td>belongs to the phase before</td><td>The peer has not moved.</td>
                 <td>Call <code>enterPhase</code> in the peer's listener.</td></tr>
             <tr><td>is not in your protocol</td><td>The peer has another version of the protocol.</td>
@@ -33,8 +35,8 @@
                 <td>Check the port and whether both ends use TLS.</td></tr>
         </table>
         <p>The page about <a href="move-to-the-next-phase.topic">moving to the next phase</a> shows the order of
-            <code>send</code> and <code>enterPhase</code> at both ends. A server moves only after it has accepted the login. If the message comes only sometimes, the
-            end that moves probably sends its answer from another thread. The entry for <code>AC4012</code> has the right order.</p>
+            <code>send</code> and <code>enterPhase</code> at both ends. A server moves only after it has accepted the login. If the message comes only sometimes, one
+            end probably moves on another thread, or the peer sent something before its answer. The entry for <code>AC4012</code> has the right order.</p>
         <p>On a public port, single messages of this kind come from strangers, and there is nothing to correct.</p>
     </chapter>
     <chapter title="registers no id for ... so this connection has nothing to send it as" id="registers-no-id">
@@ -103,13 +105,13 @@
             <code>Connection reset</code> means that the peer or the network ended the connection.</p>
     </chapter>
     <chapter title="AC4012: a listener ... asked this connection to enter another phase" id="ac4012">
-        <p>The phase is declared as <code>ORDERED_OFFLOAD</code>, so its listener runs on a separate thread. Call
-            <code>requestPhase</code> there instead of <code>enterPhase</code>.</p>
+        <p>This end declares the phase as <code>ORDERED_OFFLOAD</code>, so its listener runs on a separate thread. If the listener has no slow work, build
+            the table of this end with <code>EVENT_LOOP</code> and keep <code>enterPhase</code>. This is right for a client that waits for the
+            answer to its login. If the listener has to wait, call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
         <p>The move then happens a moment later. So call <code>requestPhase</code> first and send your answer after it, as a packet of the
             new phase. The peer enters that phase right after its last packet of the old one, and waits for the answer before it sends more.</p>
-        <p>The connection is still open and in the old phase, so the next packet of the peer often ends in <code>AC4010</code>. The
-            setting belongs to the protocol and applies to both ends. A client gets this message even if only the server
-            <a href="run-slow-work-off-the-event-loop.topic">has slow work to do</a>.</p>
+        <p>The connection is still open and in the old phase, so the next packet of the peer often ends in <code>AC4010</code>. Each
+            end chooses the setting for its own table, so <a href="run-slow-work-off-the-event-loop.topic">offload only the end with the slow work</a>.</p>
     </chapter>
     <chapter title="AC4013: the packets of a phase are not handled fast enough" id="ac4013">
         <p>The peer sent packets of an offloaded phase faster than your listener handled them, and the connection closed.

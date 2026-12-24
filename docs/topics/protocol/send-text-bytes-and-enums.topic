@@ -19,6 +19,8 @@
         <code-block lang="plain text" src="samples/packets/text-lengths.txt"/>
         <p>If your form allows 50 characters, 200 bytes are enough for ordinary text of any language. Some characters, such as combined emojis,
             consist of several and need more. So let the form check the bytes, too.</p>
+        <p>The maximum does not count characters: a peer can send 200 plain letters. If 50 is a rule, count with <code>codePointCount</code> after reading, and refuse with
+            <a href="read-untrusted-data-in-a-codec.topic" anchor="refuse-with-the-right-exception">a <code>ProtocolViolationException</code></a>.</p>
     </chapter>
     <chapter title="Refuse a longer value before you send it" id="check-before-sending">
         <p>The maximum works only on the end that reads. <code>writeString</code> and <code>writeByteArray</code> have none, so a

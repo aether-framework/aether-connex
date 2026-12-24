@@ -52,6 +52,7 @@
     <chapter title="Give each version its own phase" id="one-phase-per-version">
         <p>This is the way if the server sends the changed packet, or if many packets change. Keep the old packets as they are, and register the new ones in a second phase. The first packet of a connection carries the version, and the collector leads each station into the phase that it understands. <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> has the code.</p>
         <p>You do not write the listener twice. The phase of the old version can register the packet class of today with a codec that reads the old bytes. Then the collector is updated first and the stations follow when they can.</p>
+        <p>A new field or a larger maximum makes a packet longer, so <a href="choose-limits.topic">calculate the maximum frame length</a> again.</p>
     </chapter>
     <chapter title="Prepare the first release" id="prepare-the-first-release">
         <p>Connex exchanges no version by itself. A version packet costs little in the first release, and it is harder to add when stations are already in the field. If you are already there, <a href="let-both-ends-agree-on-a-version.topic" anchor="add-the-version-packet-later">add it later</a>. Never change that packet afterwards, because it is the one that both ends must understand before they know anything about each other.</p>

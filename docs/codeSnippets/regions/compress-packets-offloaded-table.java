@@ -1,7 +1,7 @@
-static Protocol protocol() {
+static Protocol protocol(DispatchMode login) {
     return new PacketRegistry()
             .declarePhase(LOGIN, PhaseAttributes.defaults()
-                    .withDispatchMode(DispatchMode.ORDERED_OFFLOAD))
+                    .withDispatchMode(login))
             .declarePhase(REPORTS)
             .declareInitialPhase(LOGIN)
             .declareTransition(LOGIN, REPORTS)

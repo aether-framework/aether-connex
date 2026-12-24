@@ -13,8 +13,8 @@
         connection at that reading, and packets that it has already sent are lost with it. With it, the next reading is handled. The
         station gets no <code>ReadingStored</code> for the failed one, so it knows which one to send again.</p>
     <p>The storage in this example is fast. If yours waits for a disk or a database,
-        <a href="run-slow-work-off-the-event-loop.topic">run the phase off the event loop</a>. The listeners of that phase then change it
-        with <code>requestPhase</code>, at both ends.</p>
+        <a href="run-slow-work-off-the-event-loop.topic">run the phase off the event loop</a>. At this end, the listeners
+        of that phase then change it with <code>requestPhase</code>.</p>
     <p>The packets and the other listeners are in <a href="station-example.topic">the station example</a>.
         The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="What the peer sees" id="what-the-peer-sees">

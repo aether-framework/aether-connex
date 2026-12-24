@@ -18,6 +18,7 @@ import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
+import de.splatgames.aether.connex.testkit.EmbeddedProtocolTest;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.DecoderException;
@@ -255,12 +256,27 @@ class TlsTest {
     void connexClientCannotOpenAnEncryptedPhase() throws Exception {
         try (Connex.Server server = Connex.server(StationProtocol.create(), ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
                 collectorListeners())) {
-            assertThatThrownBy(() -> Connex.client(SecureProtocol.create(), server.localAddress(),
-                    StationProtocol.MAX_FRAME_LENGTH, (phase, connection) -> new Station(connection,
+            assertThatThrownBy(() -> Connex.client(SecureProtocol.create(SecurityLevel.ENCRYPTED),
+                    server.localAddress(), StationProtocol.MAX_FRAME_LENGTH,
+                    (phase, connection) -> new Station(connection,
                             new CompletableFuture<>(), answer -> { })))
                     .hasMessageContaining("AC3004")
                     .hasMessageContaining("phase \"login\" requires a channel that is ENCRYPTED");
         }
+    }
+
+    /** A tier of the testkit has no TLS, so a test builds the same table with the other level. */
+    @Test
+    void aTestWithoutTlsUsesTheTableInPlaintext() {
+        final class Tier extends EmbeddedProtocolTest {
+            private void open(final SecurityLevel level) {
+                connect(SecureProtocol.create(level), collectorListeners(), (phase, connection) ->
+                        new Station(connection, new CompletableFuture<>(), answer -> { }),
+                        StationProtocol.MAX_FRAME_LENGTH);
+            }
+        }
+        assertThatThrownBy(() -> new Tier().open(SecurityLevel.ENCRYPTED)).hasMessageContaining("AC3004");
+        new Tier().open(SecurityLevel.PLAINTEXT);
     }
 
     @Test

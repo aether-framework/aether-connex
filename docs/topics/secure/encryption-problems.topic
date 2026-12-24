@@ -86,14 +86,16 @@
             server it should check. Use one from a <code>TrustManagerFactory</code> and none of your own.</p>
     </chapter>
     <chapter title="AC3004: phase &quot;login&quot; requires a channel that is ENCRYPTED" id="ac3004">
-        <p>The phase requires encryption, and the connection has none at this moment. There are three causes:</p>
+        <p>The phase requires encryption, and the connection has none at this moment. There are four causes:</p>
         <list>
             <li><p>The end uses <code>Connex.server</code> or <code>Connex.client</code>, which have no TLS. It needs a bootstrap of its own.</p></li>
             <li><p><code>install</code> runs before the connection is handed to TLS. Swap the two calls.</p></li>
             <li><p>The connection starts in the clear, and the stage answers <code>null</code> for this phase. <code>TlsCryptoStage</code> does
                 that for every phase but the first.</p></li>
+            <li><p>A test runs the protocol on a base class of the testkit, which has no TLS.
+                <a href="encrypt-a-server-with-tls.topic" anchor="require-encryption">Build the table for the test</a> with <code>PLAINTEXT</code>.</p></li>
         </list>
-        <p>To tell the last two apart, look at the result of the call that hands the connection over. It returns <code>false</code> if the
+        <p>To tell the second and the third apart, look at the result of the call that hands the connection over. It returns <code>false</code> if the
             stage did not answer.</p>
     </chapter>
     <chapter title="AC1018 Phase &quot;login&quot; requires ENCRYPTED and is declared to be followed by phase &quot;reporting&quot;" id="ac1018">
