@@ -41,7 +41,6 @@ class HandoverTest {
     private static final InetSocketAddress ANY_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
-    // @start region="hand-a-connection-to-another-protocol-table"
     static Protocol loginOnly() {
         return new PacketRegistry()
                 .declarePhase(StationProtocol.LOGIN)
@@ -55,7 +54,6 @@ class HandoverTest {
                         LoginAccepted.CODEC)
                 .build();
     }
-    // @end
 
     @Test
     void linesOfTextArriveAfterTheLoginOnTheSameConnection() throws Exception {
