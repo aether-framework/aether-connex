@@ -36,9 +36,10 @@ public final class LineCollector implements LoginListener {
             return;
         }
         this.connection.send(new LoginAccepted(60));
-        this.connex.uninstall(this.channel);
-        this.channel.pipeline().addLast(new LineBasedFrameDecoder(256),
+        this.channel.pipeline().addLast(
+                new LineBasedFrameDecoder(256, true, true),
                 new StringDecoder(StandardCharsets.UTF_8), this.lines);
+        this.connex.uninstall(this.channel);
     }
 }
 // @end

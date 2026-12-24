@@ -3,11 +3,14 @@
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
        id="write-a-transport-driver" title="Add a transport of your own">
-    <link-summary id="summary">Write a driver that makes Connex use other Netty channel types, register it in a service file, and select it by name.</link-summary>
+    <link-summary id="summary">Make Connex use a Netty transport that it does not know: write a driver, register it, and select it by name.</link-summary>
     <web-summary rel="summary"/>
-    <p>Implement <code>TransportDriver</code> and name the class in a service file. <code>Connex.server</code> and <code>Connex.client</code>
-        find it on the class path. This driver opens sockets that speak IPv4 only:</p>
+    <p>You need this only for a Netty transport that Connex does not know. For epoll, io_uring, and kqueue,
+        <a href="use-a-native-transport.topic">add a library</a> instead. This driver, a class that
+        implements <code>TransportDriver</code>, opens sockets that speak IPv4 only:</p>
     <code-block lang="java" src="regions/write-a-transport-driver-driver.java" collapsible="true" collapsed-title="Ipv4TransportDriver.java" default-state="expanded"/>
+    <p><code>Connex.server</code> and <code>Connex.client</code> find it on the class path when a service file names it. The example is small on purpose. To use only IPv4 in the whole program, the Java property
+        <code>java.net.preferIPv4Stack=true</code> is enough.</p>
     <p>The two channel types are small classes of your own, one for the client and one for the server:</p>
     <code-block lang="java" src="regions/write-a-transport-driver-client-channel.java"/>
     <p>The server class extends <code>NioServerSocketChannel</code> in the same way. Both need a public constructor without parameters,
@@ -35,7 +38,8 @@
         <p>Write the name in lower case. Connex converts the value of the property to lower case before it compares.</p>
     </chapter>
     <chapter title="What a driver must keep to" id="what-a-driver-must-keep-to">
-        <p>The three answers belong together. Netty refuses a channel that the event loop cannot run, and it does so only when the server
+        <p><code>ioHandlerFactory()</code>, <code>serverChannelType()</code>, and <code>clientChannelType()</code> must come from the same
+            transport. Netty refuses a channel that the event loop cannot run, and it does so only when the server
             binds or the client connects.</p>
         <p>If your transport needs a native library or a certain system, answer <code>false</code> in <code>isAvailable()</code> and return the reason from
             <code>unavailabilityCause()</code>. Throw nothing there. The reason appears in the description of the transports.</p>
@@ -44,7 +48,8 @@
         <p>Return a new factory from each call of <code>ioHandlerFactory()</code>. One driver object serves the whole program and is asked
             by several threads, so keep no state in it.</p>
         <p>The transport must carry a stream of bytes, and it must take the <code>InetSocketAddress</code> that you pass to
-            <code>Connex.server</code>. For other addresses, <a href="use-your-own-netty-bootstrap.topic">open the channel yourself</a>.</p>
+            <code>Connex.server</code>. For other addresses, <a href="use-your-own-netty-bootstrap.topic">open the channel yourself</a>.
+            In a bootstrap of your own, you name the channel types yourself and need no driver.</p>
     </chapter>
     <chapter title="Check it" id="check-it">
         <p>Start your program with the pinned name and print <code>Transports.describe()</code>. The star must stand before your driver:</p>

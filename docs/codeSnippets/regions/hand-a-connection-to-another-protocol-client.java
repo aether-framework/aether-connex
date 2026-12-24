@@ -10,9 +10,9 @@ public final class LineStation implements LoginAnswerListener {
 
     @Override
     public void onLoginAccepted(LoginAccepted answer) {
-        this.connex.uninstall(this.channel);
         this.channel.pipeline().addLast(
                 new StringEncoder(StandardCharsets.UTF_8));
+        this.connex.uninstall(this.channel);
         this.channel.writeAndFlush("battery low\nfan stopped\n");
     }
 }

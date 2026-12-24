@@ -3,15 +3,17 @@
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
        id="add-your-own-netty-handler" title="Add your own Netty handler">
-    <link-summary id="summary">Find the right place in the pipeline for a time-out, a counter for whole frames, or a handler that sees every failure.</link-summary>
+    <link-summary id="summary">Find the right place in the pipeline for a time-out, a counter for whole frames, or a handler that sees failures.</link-summary>
     <web-summary rel="summary"/>
-    <p>Put a handler for raw bytes before Connex, one for whole frames into the slot <code>USER_HANDLER</code>, and one for failures behind
-        Connex. This <code>initChannel</code> of a server does all three:</p>
+    <p>If you only want a time-out, you need no handler: <a href="detect-a-silent-peer.topic">detect a silent peer</a> with a timer. For
+        everything else, put raw bytes before Connex, whole frames into <code>USER_HANDLER</code>, and failures behind Connex:</p>
     <code-block lang="java" src="regions/add-your-own-netty-handler-install.java"/>
-    <p>The channel comes from <a href="use-your-own-netty-bootstrap.topic">a bootstrap of your own</a>. With <code>Connex.server</code>, you
-        cannot reach the pipeline.</p>
+    <p>This is the <code>initChannel</code> of a collector (server) for weather stations (clients). The channel comes from
+        <a href="use-your-own-netty-bootstrap.topic">a bootstrap of your own</a>, because <code>Connex.server</code> does not give you the
+        pipeline. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="What each place sees" id="what-each-place-sees">
-        <p>Received bytes go through the pipeline from top to bottom, and sent packets from bottom to top. The names of Connex are constants in
+        <p>The pipeline is the chain of Netty handlers of one connection. Received bytes go through it from top to bottom, and sent packets
+            from bottom to top. The names of Connex are constants in
             <code>PipelineSlots</code>:</p>
         <table>
             <tr><td>Place</td><td>Sees</td><td>Use it for</td></tr>
@@ -23,23 +25,33 @@
             <tr><td>your name, after <code>install</code></td><td>failures, and frames that you send</td><td>logs, slow peers</td></tr>
         </table>
         <p>No handler sees a packet as a Java object. The dispatcher decodes it and calls your listener, and nothing goes further down the
-            pipeline.</p>
+            pipeline. Work with packets belongs in the listener.</p>
         <p>Give your handlers names with <code>PipelineSlots.userSlot</code>. It returns the name, or fails with
-            <a href="diagnostic-codes.topic" anchor="ac1012"><code>AC1012</code></a> if Connex uses it.</p>
+            <a href="diagnostic-codes.topic" anchor="ac1012"><code>AC1012</code></a> if Connex uses it. A fourth name,
+            <code>ENCRYPTION_HANDOVER</code>, is used only if a connection starts TLS after its first packets.</p>
+    </chapter>
+    <chapter title="Close a connection that is silent" id="time-out">
+        <p>The <code>ReadTimeoutHandler</code> of Netty closes the connection when no byte has arrived for the given time. It stands before
+            Connex, so it also sees a peer that sends nothing after connecting. Choose a time that is longer than the longest pause of an honest
+            peer.</p>
     </chapter>
     <chapter title="Read whole frames" id="whole-frames">
-        <p>This handler counts the bytes of all frames. A frame is a <code>ByteBuf</code> that starts with the <tooltip term="packet id">packet
+        <p>This handler counts the bytes of all frames. A frame is a <code>ByteBuf</code>, Netty's buffer, that starts with the <tooltip term="packet id">packet
             id</tooltip>:</p>
         <code-block lang="java" src="regions/add-your-own-netty-handler-counter.java" collapsible="true" collapsed-title="FrameCounter.java" default-state="expanded"/>
         <p>Install it after <code>install</code> with <code>addBefore</code>, as in the first example. Earlier, there is no dispatcher that it
             could stand before.</p>
-        <p>Pass each frame on, or release it. A frame that you do neither with is a memory leak, and its packet is lost.</p>
+        <p>Pass each frame on, or call <code>release()</code> on it, because Netty counts who still uses a buffer. Do one of the two, never
+            both. If you do neither, its memory is lost. The packet of a frame that you do not pass on is lost, too.</p>
     </chapter>
-    <chapter title="See every failure" id="failures">
-        <p>A refused packet, an exception of a listener, and a time-out all arrive in <code>exceptionCaught</code> of the last handler:</p>
-        <code-block lang="java" src="regions/add-your-own-netty-handler-failures.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
-        <p>Connex and the <code>ReadTimeoutHandler</code> close the connection themselves. This handler only reports. <a
-            href="handle-errors-in-listeners.topic">Handle errors in listeners</a> tells the failures apart.</p>
+    <chapter title="See failures" id="failures">
+        <p>A refused packet, an exception of a listener, and a time-out all arrive in <code>exceptionCaught</code> of the last handler. This
+            one writes a line for each, and <code>log</code> can be <code>LOGGER::warn</code> of SLF4J:</p>
+        <code-block lang="java" src="regions/handle-errors-failure-log.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
+        <p>Connex and the <code>ReadTimeoutHandler</code> close the connection themselves. A failure in a handler of your own does not, and a
+            frame can be missing after it. So this handler closes the connection, too.</p>
+        <p>An exception from the <code>write</code> method of a handler does not arrive here. Catch it there. What each kind of failure means
+            stands in <a href="handle-errors-in-listeners.topic" anchor="tell-the-failures-apart">Handle errors in listeners</a>.</p>
     </chapter>
     <chapter title="Rules for every handler" id="rules">
         <p>Handlers run on the <a href="which-thread-runs-your-code.topic">event loop</a>, so they must not wait. Create a new handler for each channel unless it is marked with Netty's
@@ -48,15 +60,14 @@
             packet. Send with <code>connection.send</code>.</p>
     </chapter>
     <chapter title="Check it" id="check-it">
-        <p>Let a station log in and then send nothing. With a time-out of one second, <code>FailureLog</code> reports
-            <code>silent in reporting</code>, and the station is disconnected.</p>
-        <p>Then send the bytes 1 and 5 from a plain socket, which is a frame with the unknown id 5. The log receives
-            <code>AC4010 in login</code>, and the socket reads the end of the stream.</p>
+        <p>Let a weather station (client) log in and then send nothing. With a time-out of one second, <code>FailureLog</code> writes
+            a line that starts with <code>Silent</code> and ends with the phase <code>reporting</code>, and the station is disconnected.</p>
+        <p>Then send the bytes 1 and 5 from a plain socket, which is a frame with the unknown id 5. The log receives a line with
+            <code>AC4010</code> and the phase <code>login</code>, and the socket reads the end of the stream.</p>
     </chapter>
     <seealso>
         <category ref="tasks">
             <a href="compress-packets.topic"/>
-            <a href="detect-a-silent-peer.topic"/>
         </category>
         <category ref="api">
             <a href="%api%/de/splatgames/aether/connex/PipelineSlots.html">PipelineSlots</a>

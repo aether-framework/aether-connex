@@ -28,15 +28,16 @@
         <p><code>Connex.server</code> and <code>Connex.client</code> have no callback for failures. To count them, or to raise an alarm,
             <a href="use-your-own-netty-bootstrap.topic">use your own Netty bootstrap</a> and put a handler behind those of
             Connex. This one sorts the failures by who has to act:</p>
-        <code-block lang="java" src="regions/handle-errors-failure-log.java"/>
+        <code-block lang="java" src="regions/handle-errors-failure-log.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
         <p>Add it after <code>install</code> in the initializer of your <code>ServerBootstrap</code>. <code>connex</code> is your
             <code>ConnexChannel</code>, and <code>log</code> can be <code>LOGGER::warn</code> of SLF4J:</p>
         <code-block lang="java" src="regions/handle-errors-initializer.java"/>
         <p>The order matters, because exceptions travel to the handlers that come later. The method always runs on the event loop, also
             for a listener of an offloaded phase, so it must not block.</p>
-        <p>The handler does not call <code>close</code>: Connex closes the connection itself after its failures, and Netty after a network
-            failure. Only <a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a> leaves the connection open, in its old
-            phase. An exception of another handler of yours does not close it either.</p>
+        <p>The last line closes the connection. Connex and Netty have already closed it after most failures, and a second
+            <code>close</code> does no harm. A failure in a handler of your own does not close it, and a frame can be missing after it. A move that
+            an offloaded listener makes with <code>enterPhase</code> does not close it either
+            (<a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a>).</p>
     </chapter>
     <chapter title="Tell the failures apart" id="tell-the-failures-apart">
         <p>The type of the exception says whose mistake it is:</p>

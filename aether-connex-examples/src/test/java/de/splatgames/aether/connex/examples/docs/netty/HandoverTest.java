@@ -13,6 +13,7 @@ import de.splatgames.aether.connex.examples.docs.station.LoginListener;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
@@ -27,10 +28,14 @@ import org.junit.jupiter.api.Timeout;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,7 +65,8 @@ class HandoverTest {
         final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
         final CompletableFuture<Connection> closed = new CompletableFuture<>();
         final Protocol protocol = loginOnly();
-        final ConnexChannel server = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
+        final Consumer<String> log = lines::add;
+        final ConnexChannel connex = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
                 StationProtocol.MAX_FRAME_LENGTH);
         final ConnexChannel client = ConnexChannel.forProtocol(protocol, PacketDirection.TO_INITIATOR,
                 StationProtocol.MAX_FRAME_LENGTH);
@@ -71,9 +77,9 @@ class HandoverTest {
                         @Override
                         protected void initChannel(final Channel channel) {
                             // @start region="hand-a-connection-to-another-protocol-install"
-                            server.install(channel, (phase, connection) ->
-                                    new LineCollector(server, channel, connection,
-                                            new LineHandler(lines::add)));
+                            connex.install(channel, (phase, connection) ->
+                                    new LineCollector(connex, channel, connection,
+                                            new LineHandler(log)));
                             // @end
                         }
                     }).bind(ANY_PORT).sync().channel();
@@ -102,6 +108,37 @@ class HandoverTest {
         } finally {
             group.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync();
         }
+    }
+
+    @Test
+    void linesThatCameTogetherWithTheLoginAreNotLost() {
+        final List<String> lines = new ArrayList<>();
+        final EmbeddedChannel channel = handedOver(lines, "early\nsecond\n");
+        channel.writeInbound(Unpooled.copiedBuffer("next\n", StandardCharsets.UTF_8));
+        assertThat(lines).containsExactly("early", "second", "next");
+        assertThat(channel.outboundMessages()).isNotEmpty();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aLineThatNeverEndsIsRefused() {
+        final EmbeddedChannel channel = handedOver(new ArrayList<>(), "");
+        channel.writeInbound(Unpooled.wrappedBuffer(new byte[257]));
+        channel.runPendingTasks();
+        assertThat(channel.isOpen()).isFalse();
+        channel.finishAndReleaseAll();
+    }
+
+    /** A collector that has read the login of the station and {@code behind} in one piece. */
+    private static EmbeddedChannel handedOver(final List<String> lines, final String behind) {
+        final ConnexChannel connex = ConnexChannel.forProtocol(loginOnly(), PacketDirection.TO_ACCEPTOR,
+                StationProtocol.MAX_FRAME_LENGTH);
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        connex.install(channel, (phase, connection) ->
+                new LineCollector(connex, channel, connection, new LineHandler(lines::add)));
+        channel.writeInbound(Unpooled.copiedBuffer("\u0013\0\nnorth-pier\6secret" + behind, StandardCharsets.UTF_8));
+        assertThat(channel.isOpen()).isTrue();
+        return channel;
     }
 
     @Test

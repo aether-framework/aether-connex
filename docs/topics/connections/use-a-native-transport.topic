@@ -5,8 +5,8 @@
        id="use-a-native-transport" title="Use a native transport">
     <link-summary id="summary">Add epoll, io_uring, or kqueue to your build, see which transport your program uses, and pin one with a system property.</link-summary>
     <web-summary rel="summary"/>
-    <p>Add <code>%transport%</code> and one native library of Netty to your build. <code>Connex.server</code> and
-        <code>Connex.client</code> then use epoll, io_uring, or kqueue by themselves, without a change in your code. On Linux:</p>
+    <p>Most programs do not need this: without it, Connex uses <code>nio</code>, which runs on every system. Under heavy load, a transport
+        made for your system can help. To try one on Linux, add two libraries to your build:</p>
     <tabs group="build-tool">
         <tab title="Maven" group-key="maven">
             <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
@@ -29,8 +29,10 @@
 }]]></code-block>
         </tab>
     </tabs>
-    <p>You need both. The first brings only Java classes, and without the native library your program keeps running on the portable
-        transport of Java, <code>nio</code>. Without either of them, everything works, too: a native transport is an option, not a requirement.</p>
+    <p>A transport is the way in which Netty talks to the operating system. Linux has epoll and io_uring, and macOS has kqueue.
+        <code>Connex.server</code> and <code>Connex.client</code> choose it by themselves, without a change in your code.</p>
+    <p>You need both libraries. <code>%transport%</code> brings only Java classes, and without the native library your program keeps running on
+        <code>nio</code>, the portable transport of Java.</p>
     <chapter title="Choose the library for your system" id="choose-the-library">
         <p>All libraries have the group <code>io.netty</code>. The classifier names the system and the processor:</p>
         <table>
@@ -53,6 +55,7 @@
         <code-block lang="plain text" src="samples/netty/describe.txt"/>
         <p>Connex takes the transport with the highest preference that can run. Here, io_uring is first, but the container does not allow it, so
             epoll is used. Many containers block io_uring. The reason stands behind each transport that cannot run.</p>
+        <p>Whether a native transport helps, only <a href="measure-a-server.topic">a measurement of your own server</a> can tell.</p>
     </chapter>
     <chapter title="Pin one transport" id="pin-one-transport">
         <p>Set the system property <code>aether.connex.transport</code> to use a certain transport, for example to compare two of them on your
@@ -72,7 +75,7 @@
             <tr><td>only <code>nio</code></td><td><code>%transport%</code> is missing</td></tr>
             <tr><td><code>could not load a native library</code></td><td>the library is missing, or has the wrong classifier</td></tr>
             <tr><td><code>Operation not permitted</code></td><td>the container or the system forbids io_uring</td></tr>
-            <tr><td>only native ones, or only <code>nio</code>, in a single jar</td><td>the service files were not merged</td></tr>
+            <tr><td>some of them are missing, but only when you start the single jar</td><td>the service files were not merged</td></tr>
         </table>
         <p>The last row concerns programs that pack all libraries into one jar. Core and <code>%transport%</code> both contain
             <path>META-INF/services/de.splatgames.aether.connex.transport.TransportDriver</path>. Let your build tool merge the two files, not
@@ -82,7 +85,6 @@
     </chapter>
     <seealso>
         <category ref="tasks">
-            <a href="measure-a-server.topic"/>
             <a href="write-a-transport-driver.topic"/>
         </category>
         <category ref="reference">

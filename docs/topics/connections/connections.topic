@@ -37,7 +37,7 @@
                     <title>Netty</title>
                     <a href="use-your-own-netty-bootstrap.topic" summary="Socket options, shared threads, and TLS."/>
                     <a href="add-your-own-netty-handler.topic" summary="Where your handler goes in the pipeline."/>
-                    <a href="hand-a-connection-to-another-protocol.topic" summary="One port, two protocols."/>
+                    <a href="hand-a-connection-to-another-protocol.topic" summary="Log in with Connex, then speak something else."/>
                     <a href="use-a-native-transport.topic" summary="Run on epoll or another native transport."/>
                     <a href="write-a-transport-driver.topic" summary="Add a transport that Connex does not know."/>
                 </group>

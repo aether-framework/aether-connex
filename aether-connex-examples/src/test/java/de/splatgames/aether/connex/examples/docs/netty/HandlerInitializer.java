@@ -4,6 +4,7 @@ import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.PipelineSlots;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.connection.ListenerFactory;
+import de.splatgames.aether.connex.examples.docs.diagnose.FailureLog;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPipeline;
@@ -11,7 +12,7 @@ import io.netty.handler.timeout.ReadTimeoutHandler;
 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /** Puts three handlers of the application around the handlers of Connex. */
 final class HandlerInitializer extends ChannelInitializer<Channel> {
@@ -21,10 +22,10 @@ final class HandlerInitializer extends ChannelInitializer<Channel> {
     private final long silenceMillis;
     private final LongAdder received;
     private final LongAdder sent;
-    private final Consumer<String> log;
+    private final BiConsumer<String, Throwable> log;
 
     HandlerInitializer(final ConnexChannel connex, final ListenerFactory listeners, final long silenceMillis,
-                       final LongAdder received, final LongAdder sent, final Consumer<String> log) {
+                       final LongAdder received, final LongAdder sent, final BiConsumer<String, Throwable> log) {
         this.connex = connex;
         this.listeners = listeners;
         this.silenceMillis = silenceMillis;

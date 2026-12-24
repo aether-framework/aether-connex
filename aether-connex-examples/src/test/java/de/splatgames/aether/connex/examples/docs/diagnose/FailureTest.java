@@ -31,6 +31,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -111,22 +112,24 @@ class FailureTest {
         final byte[] login = "\0\nnorth-pier\6secret".getBytes(StandardCharsets.US_ASCII);
         final NotSslRecordException raw = new NotSslRecordException(
                 "not an SSL/TLS record: " + HexFormat.of().formatHex(login));
-        final EmbeddedChannel channel = new EmbeddedChannel();
-        final Connection connection = ConnexChannel.forProtocol(this.protocol, PacketDirection.TO_ACCEPTOR,
-                StationProtocol.MAX_FRAME_LENGTH).install(channel,
-                (phase, installing) -> new Collector(installing, known -> true, reading -> { }));
-        channel.pipeline().addLast(new FailureLog(connection, (line, failure) -> {
-            final StringWriter printed = new StringWriter().append(line);
-            if (failure != null) {
-                failure.printStackTrace(new PrintWriter(printed));
-            }
-            this.log.add(printed.toString());
-        }));
-        channel.pipeline().fireExceptionCaught(new DecoderException(raw));
-        channel.pipeline().fireExceptionCaught(raw);
+        for (final Exception refused : List.of(new DecoderException(raw), raw)) {
+            final EmbeddedChannel channel = new EmbeddedChannel();
+            final Connection connection = ConnexChannel.forProtocol(this.protocol, PacketDirection.TO_ACCEPTOR,
+                    StationProtocol.MAX_FRAME_LENGTH).install(channel,
+                    (phase, installing) -> new Collector(installing, known -> true, reading -> { }));
+            channel.pipeline().addLast(new FailureLog(connection, (line, failure) -> {
+                final StringWriter printed = new StringWriter().append(line);
+                if (failure != null) {
+                    failure.printStackTrace(new PrintWriter(printed));
+                }
+                this.log.add(printed.toString());
+            }));
+            channel.pipeline().fireExceptionCaught(refused);
+            assertThat(channel.isOpen()).isFalse();
+            channel.finishAndReleaseAll();
+        }
         assertThat(this.log).hasSize(2).allSatisfy(line -> assertThat(line).startsWith("TLS refused ")
                 .doesNotContain("secret", HexFormat.of().formatHex("secret".getBytes(StandardCharsets.US_ASCII))));
-        channel.finishAndReleaseAll();
     }
 
     @Test
