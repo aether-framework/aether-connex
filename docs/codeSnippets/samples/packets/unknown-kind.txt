@@ -1,0 +1,1 @@
+AC2006 Ordinal 3 names no constant of Kind, which declares 3.

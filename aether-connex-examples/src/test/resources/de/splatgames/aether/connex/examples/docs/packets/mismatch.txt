@@ -1,0 +1,5 @@
+write puts out                     the reader gets
+number, speed, sensor              WindReading[number=7, speed=125, sensor=mast]
+speed, number, sensor              WindReading[number=125, speed=7, sensor=mast]
+number, speed                      closed with AC2004
+number, speed, sensor, one more    closed with AC4011

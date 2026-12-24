@@ -1,0 +1,2 @@
+AC2007 A list declared 25 elements and this codec accepts at most 24.
+AC2008 A map carries a duplicate key in entry 2 of 2, 1 bytes long, so one of the two entries would be lost.

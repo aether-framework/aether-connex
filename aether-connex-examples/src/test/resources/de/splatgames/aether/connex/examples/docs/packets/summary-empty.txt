@@ -1,0 +1,3 @@
+00   readings: 0 elements
+00   batteryPercent: 0 entries
+00   remark: absent

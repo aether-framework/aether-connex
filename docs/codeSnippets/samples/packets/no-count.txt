@@ -1,0 +1,2 @@
+AC2009 The codec given as element (de.splatgames.aether.connex.codec.Codecs$StringCodec) does not say how many elements one decode of it can yield, so the budget of the composition around it cannot be worked out.
+Fix: Wrap it as CodecCombinators.declaring(codec, maxElements), stating the largest number of elements one decode of it can ever yield - one, for a codec over a single value.

@@ -1,0 +1,4 @@
+13                                frame length: 19 bytes follow
+00                                packet id 0, Login in the phase login
+0a 6e 6f 72 74 68 2d 70 69 65 72  station: 10 bytes, "north-pier"
+06 73 65 63 72 65 74              token: 6 bytes, "secret"

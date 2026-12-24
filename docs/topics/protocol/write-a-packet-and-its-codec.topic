@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="write-a-packet-and-its-codec" title="Write a packet and its codec">
+    <link-summary id="summary">Write a packet as a record, with a write method, a codec that reads it back within limits, and a listener, and register it on both ends.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A packet is a record that writes its own fields and knows which method of a listener receives it. Its
+        <tooltip term="codec">codec</tooltip> reads the same fields back, in the same order. Here, a weather station reports the wind:</p>
+    <code-block lang="java" src="regions/write-a-packet-and-its-codec-packet.java"/>
+    <p><code>read</code> and <code>write</code> name the fields in the same order, and both halves share one limit for the text.
+        The class has no packet id, because the id belongs to the protocol.</p>
+    <chapter title="Receive it in a listener" id="listener">
+        <p>The listener is an interface with one method for each packet. <code>handle</code> calls that method, so your code never asks what
+            kind of packet arrived:</p>
+        <code-block lang="java" src="regions/write-a-packet-and-its-codec-listener.java"/>
+        <p>The method runs on the <a href="which-thread-runs-your-code.topic">event loop</a> of the connection, so it must not block. Write
+            no <code>default</code> method. Then the compiler points at every listener that lacks a method for a new packet.</p>
+    </chapter>
+    <chapter title="Register it once for both ends" id="register">
+        <p>Registration connects the packet with a phase, a direction, and an id. <code>TO_ACCEPTOR</code> means that the station
+            sends it to the end that accepted the connection, the collector. Server and client both use this class:</p>
+        <code-block lang="java" src="regions/write-a-packet-and-its-codec-protocol.java"/>
+        <p>A real station logs in first. <a href="build-the-protocol-table.topic">Build the protocol table</a> shows a protocol with
+            several phases and what is checked when you build it.</p>
+    </chapter>
+    <chapter title="Keep both halves equal" id="keep-both-halves-equal">
+        <p>The compiler does not compare <code>read</code> with <code>write</code>. If they differ, the result depends on the bytes. All of
+            these were read with the codec of the example:</p>
+        <code-block lang="plain text" src="samples/packets/mismatch.txt"/>
+        <p>The second line is the dangerous one, because nothing closes and nothing is logged. A test with random values finds it.
+            <code>CodecProperties</code> comes with <code>%testkit%</code>:</p>
+        <code-block lang="java" src="regions/write-a-packet-and-its-codec-test.java"/>
+        <p><a href="test-a-codec-with-generated-values.topic">Test a codec with generated values</a> explains what it checks and how to
+            read a failure.</p>
+    </chapter>
+    <chapter title="Know what a limit does on each end" id="limits">
+        <p><code>readString(16)</code> compares the announced length with 16 before it reserves memory. A peer that sends a longer name
+            loses its connection with <code>AC2003</code>, and the listener is not called.</p>
+        <p><code>writeString</code> has no maximum. Without the check in the constructor, your own station would send a name that is too long
+            and lose the connection. With the check, the mistake is an exception in the line that made it.</p>
+        <p>A codec serves all connections at the same time, so it must not keep anything in fields.
+            <a href="choose-limits.topic">Choose limits for your data</a> helps with the numbers.</p>
+    </chapter>
+    <chapter title="Check that it arrives" id="check-that-it-arrives">
+        <p>This test starts both ends on a free port, sends one reading, and waits at most five seconds for it:</p>
+        <code-block lang="java" src="regions/write-a-packet-and-its-codec-arrives.java"/>
+        <p>The queue is needed because the listener runs on another thread than the test. If nothing arrives,
+            <a href="find-out-why-a-packet-did-not-arrive.topic">find out why a packet did not arrive</a> lists the causes in order.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="choose-how-to-declare-packets.topic"/>
+            <a href="what-goes-over-the-wire.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="buffer-reads-and-writes.topic"/>
+        </category>
+    </seealso>
+</topic>

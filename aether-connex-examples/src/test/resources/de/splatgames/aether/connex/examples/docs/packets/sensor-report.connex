@@ -1,0 +1,8 @@
+connex schema 1
+package de.splatgames.aether.connex.examples.docs.packets.schema
+
+# What one sensor of a station reports.
+packet SensorReport reporting TO_ACCEPTOR
+  scalar number VAR_INT
+  scalar tenthsOfDegree VAR_INT_ZIG_ZAG
+  text sensor 16
