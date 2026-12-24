@@ -1,0 +1,66 @@
+package de.splatgames.aether.connex.examples.docs.tls;
+
+import de.splatgames.aether.connex.PipelineSlots;
+import de.splatgames.aether.connex.crypto.CryptoStage;
+import io.netty.buffer.ByteBufAllocator;
+import io.netty.channel.Channel;
+import io.netty.handler.ssl.ClientAuth;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.handler.ssl.SslHandler;
+
+import java.net.InetSocketAddress;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManager;
+
+/** TLS from the first byte, in which both ends present a certificate. */
+public final class ClientCertificates {
+
+    private ClientCertificates() {
+    }
+
+    // @start region="start-tls-after-a-first-packet-collector-stage"
+    public static CryptoStage collector(ServerKey own, TrustManager stations)
+            throws SSLException {
+        SslContext context = SslContextBuilder.forServer(own.key(), own.chain())
+                .trustManager(stations)
+                .clientAuth(ClientAuth.REQUIRE)
+                .protocols("TLSv1.3")
+                .build();
+        return handover -> handover.leaving() == null
+                ? context.newHandler(ByteBufAllocator.DEFAULT) : null;
+    }
+    // @end
+
+    // @start region="start-tls-after-a-first-packet-station-stage"
+    public static CryptoStage station(ServerKey own, TrustManager collectors)
+            throws SSLException {
+        SslContext context = SslContextBuilder.forClient()
+                .keyManager(own.key(), own.chain())
+                .trustManager(collectors)
+                .endpointIdentificationAlgorithm("HTTPS")
+                .protocols("TLSv1.3")
+                .build();
+        return handover -> {
+            if (handover.leaving() != null) {
+                return null;
+            }
+            var peer = (InetSocketAddress) handover.remoteAddress();
+            return context.newHandler(ByteBufAllocator.DEFAULT,
+                    peer.getHostString(), peer.getPort());
+        };
+    }
+    // @end
+
+    // @start region="start-tls-after-a-first-packet-name"
+    static String stationName(Channel channel) throws SSLPeerUnverifiedException {
+        SslHandler tls = (SslHandler) channel.pipeline()
+                .get(PipelineSlots.ENCRYPTION_HANDOVER);
+        X509Certificate certificate = (X509Certificate) tls.engine().getSession()
+                .getPeerCertificates()[0];
+        return certificate.getSubjectX500Principal().getName();
+    }
+    // @end
+}
