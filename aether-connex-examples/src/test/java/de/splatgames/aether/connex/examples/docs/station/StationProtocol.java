@@ -8,11 +8,9 @@ import de.splatgames.aether.connex.api.registry.Protocol;
 /** The protocol of the weather station and the collector, which both ends use. */
 public final class StationProtocol {
 
-    // @start region="station-phases"
     public static final PhaseId LOGIN = PhaseId.of("login");
     public static final PhaseId REPORTING = PhaseId.of("reporting");
     public static final int MAX_FRAME_LENGTH = 1024;
-    // @end
 
     private StationProtocol() {
     }

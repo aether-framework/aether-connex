@@ -5,7 +5,6 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** The first packet of a station: who it is, and the token that proves it. */
-// @start region="station-login"
 public record Login(String station, String token)
         implements Packet<LoginListener> {
 
@@ -23,4 +22,3 @@ public record Login(String station, String token)
         listener.onLogin(this);
     }
 }
-// @end

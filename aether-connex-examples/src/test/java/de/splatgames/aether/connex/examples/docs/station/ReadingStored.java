@@ -5,7 +5,6 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** The answer of the collector to a reading: the number of the reading it stored. */
-// @start region="station-reading-stored"
 public record ReadingStored(int number)
         implements Packet<ReadingAnswerListener> {
 
@@ -23,4 +22,3 @@ public record ReadingStored(int number)
         listener.onReadingStored(this);
     }
 }
-// @end

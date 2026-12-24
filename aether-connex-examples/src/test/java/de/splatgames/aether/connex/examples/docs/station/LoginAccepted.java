@@ -5,7 +5,6 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** The answer of the collector to a login it accepts. */
-// @start region="station-login-accepted"
 public record LoginAccepted(int secondsBetweenReadings)
         implements Packet<LoginAnswerListener> {
 
@@ -23,4 +22,3 @@ public record LoginAccepted(int secondsBetweenReadings)
         listener.onLoginAccepted(this);
     }
 }
-// @end

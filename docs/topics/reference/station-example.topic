@@ -61,8 +61,8 @@
             enters the second phase:</p>
         <code-block lang="java" collapsible="true" collapsed-title="Collector.java" default-state="expanded" src="regions/station-example-collector.java"/>
         <p>The program opens port 4100, knows the station <code>north-pier</code> with the token <code>secret</code>, and prints each reading. The
-            listener factory runs once for each phase. It can return a new <code>Collector</code> each time, because that object keeps no data
-            between the phases:</p>
+            listener factory runs once for each phase of each connection. It can return a new <code>Collector</code>
+            each time, because that object keeps no data between the phases:</p>
         <code-block lang="java" collapsible="true" collapsed-title="CollectorProgram.java" default-state="expanded" src="regions/station-example-collector-program.java"/>
         <p>A real collector looks up the token in a store of its own. It also needs <a href="encrypt-a-server-with-tls.topic">TLS</a>, because here
             anybody on the network path can read the token.</p>

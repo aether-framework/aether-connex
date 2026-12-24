@@ -5,7 +5,6 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** One measurement: its number, counted by the station, and the temperature in tenths of a degree Celsius. */
-// @start region="station-reading"
 public record Reading(int number, int tenthsOfDegree)
         implements Packet<ReadingListener> {
 
@@ -23,4 +22,3 @@ public record Reading(int number, int tenthsOfDegree)
         listener.onReading(this);
     }
 }
-// @end
