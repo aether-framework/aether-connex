@@ -5,10 +5,10 @@
        id="split-a-protocol-into-phases" title="Split a protocol into phases">
     <link-summary id="summary">Turn a list of messages into phases: when a step needs a phase of its own, when a flag is enough, and how to end a phase safely.</link-summary>
     <web-summary rel="summary"/>
-    <p>Start a new <tooltip term="phase">phase</tooltip> where the set of allowed packets changes for the whole connection. If only the effect of a packet changes, a field is enough.
+    <p>Start a new <tooltip term="phase">phase</tooltip> where the set of allowed packets changes for the whole connection. If only the effect of a packet changes, a flag is enough.
         Begin with the list of your messages, and write down when each one is allowed.</p>
     <chapter title="From a list to phases" id="from-a-list">
-        <p>A weather station and its collector exchange these messages. The last column is the one that decides:</p>
+        <p>A weather station (client) and its collector (server) exchange these messages. The last column is the one that decides:</p>
         <table>
             <tr><td>Message</td><td>Sender</td><td>Allowed</td></tr>
             <tr><td><code>Login</code></td><td>station</td><td>once, at the start</td></tr>
@@ -21,14 +21,13 @@
             <step><p>Group the messages that are allowed at the same time. Here, that gives a group before the login and one after it.</p></step>
             <step><p>Name each group after what happens in it: <code>login</code> and <code>reporting</code>.</p></step>
             <step><p>For each group except the last, find the one packet that ends it. Here it is <code>LoginAccepted</code>.</p></step>
-            <step><p>Draw the ways between the groups. <code>login</code> leads to <code>reporting</code>, and nothing leads back.</p></step>
+            <step><p>Draw the ways between the groups. Each is a transition: <code>login</code> leads to <code>reporting</code>, and nothing leads back.</p></step>
         </procedure>
         <p>If you do not find a packet that ends a group, add one. Without it, the two ends cannot change at the same place in the
             conversation. The result is ready to be typed in as <a href="build-the-protocol-table.topic">the protocol table</a>.</p>
     </chapter>
     <chapter title="Choose a phase or a flag" id="phase-or-flag">
-        <p>A phase protects a whole group of packets and costs a transition on both ends. A field in your
-            listener costs nothing and protects only the method that reads it. Compare a few cases:</p>
+        <p>A phase protects a whole group of packets and costs a transition on both ends. A flag, which is a field in your listener, costs nothing on the wire and protects only the method that reads it. Compare a few cases:</p>
         <table>
             <tr><td>Situation</td><td>Use</td><td>Reason</td></tr>
             <tr><td>Readings only after a login</td><td>a phase</td><td>a stranger must not reach any listener for readings</td></tr>
@@ -43,11 +42,16 @@
     </chapter>
     <chapter title="End a phase while packets are under way" id="under-way">
         <p>At the end of <code>login</code>, nothing is under way, because the station waits for the answer. That is different if the collector wants to end
-            <code>reporting</code>, for example to put a station into <code>service</code>. Readings can already be on
+            <code>reporting</code>, for example to put a station into maintenance, a phase named <code>service</code>. Readings can already be on
             their way when it decides.</p>
         <p>Let the end that is still sending finish the phase. The collector asks with <code>StartService</code> and stays where it is.
             The station answers with <code>ServiceReady</code>, its last packet of <code>reporting</code>, and both
-            ends move at that packet:</p>
+            ends move at that packet.</p>
+        <p>The table gets a new phase, one new packet for each direction, and <code>ReadingStored</code> in both phases:</p>
+        <code-block lang="java" src="regions/split-a-protocol-into-phases-table.java"/>
+        <p>The collector starts with
+            <code>connection.send(new StartService())</code>. <code>enterPhase</code> moves only the end that calls it, and
+            <code>inService</code> is your own code for the time after the move:</p>
         <tabs group="end">
             <tab title="Server" group-key="server">
                 <code-block lang="java" src="regions/split-a-protocol-into-phases-collector.java"/>
@@ -59,6 +63,8 @@
         <p>TCP keeps the order, so every reading arrives before <code>ServiceReady</code> and is still read in <code>reporting</code>. The answers
             to those readings can reach the station after it has moved. For that reason, <code>ReadingStored</code> is registered in
             <code>service</code> as well.</p>
+        <p>The station must stop its readings before it sends <code>ServiceReady</code>. A timer that sends one later closes the
+            connection, because <code>Reading</code> is not registered in <code>service</code>.</p>
         <p>If the station never answers, the collector waits in <code>reporting</code> without end. Set
             <a href="detect-a-silent-peer.topic">a time limit of your own</a> and close the connection when it runs out.</p>
     </chapter>
@@ -67,7 +73,7 @@
         <list>
             <li><p>Does every phase except the last have one packet that ends it?</p></li>
             <li><p>Does the first phase hold only what a stranger is allowed to send?</p></li>
-            <li><p>Can the end that moves second have packets under way, and does the other end still accept them?</p></li>
+            <li><p>Does the new phase still accept what the end that moves second has sent before its move?</p></li>
             <li><p>Does each phase have a time limit where one end waits for the other?</p></li>
         </list>
         <p>The third question is best answered by a test in which

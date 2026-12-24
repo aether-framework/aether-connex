@@ -23,9 +23,13 @@
         </primary>
         <secondary>
             <title>How does it become bytes?</title>
+            <a href="what-goes-over-the-wire.topic" summary="One packet, byte by byte."/>
             <a href="write-a-packet-and-its-codec.topic" summary="One record, written and read."/>
+            <a href="choose-an-encoding-for-numbers.topic" summary="A temperature, a time, a counter."/>
+            <a href="send-text-bytes-and-enums.topic" summary="A name, a photo, a status."/>
             <a href="send-lists-maps-and-optional-values.topic" summary="Collections with a limit."/>
-            <a href="choose-limits.topic" summary="How large is large enough?"/>
+            <a href="send-nested-and-alternative-values.topic" summary="A record inside a record, or one of several."/>
+            <a href="choose-limits.topic" summary="Numbers for frames, text, and lists."/>
             <a href="send-data-larger-than-a-frame.topic" summary="Send a photo in parts."/>
         </secondary>
         <misc>

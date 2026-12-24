@@ -30,6 +30,7 @@ public final class ServiceProtocol {
                 .declareInitialPhase(reporting)
                 .register(reporting, PacketDirection.TO_ACCEPTOR, 1,
                         Reading.class, ReadingListener.class, Reading.CODEC);
+        // @start region="split-a-protocol-into-phases-table"
         registry.declarePhase(SERVICE)
                 .declareTransition(reporting, SERVICE)
                 .register(reporting, PacketDirection.TO_INITIATOR, 2,
@@ -44,6 +45,7 @@ public final class ServiceProtocol {
                 .register(SERVICE, PacketDirection.TO_INITIATOR, 1,
                         ReadingStored.class, ReadingAnswerListener.class,
                         ReadingStored.CODEC);
+        // @end
         return registry.build();
     }
 }

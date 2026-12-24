@@ -6,15 +6,14 @@
     <link-summary id="summary">A packet that the current phase does not register never reaches a listener, and each phase decides what happens to the connection.</link-summary>
     <web-summary rel="summary"/>
     <p>A <tooltip term="packet">packet</tooltip> that the current <tooltip term="phase">phase</tooltip> does not register never
-        reaches a listener. By default, the connection closes. This is how a collector treats
-        the packets of a weather station during and after its login:</p>
+        reaches a listener. By default, the connection closes. This is how a collector (server) treats the packets of a weather station (client) during and after its login:</p>
     <table>
         <tr><td>Packet from the station</td><td>In <code>login</code></td><td>In <code>reporting</code></td></tr>
         <tr><td><code>Login</code>, id 0</td><td>reaches the listener</td><td>closes the connection</td></tr>
         <tr><td><code>Reading</code>, id 1</td><td>closes the connection</td><td>reaches the listener</td></tr>
         <tr><td>unknown, id 9</td><td>closes the connection</td><td>closes the connection</td></tr>
     </table>
-    <p>The answer comes from the table that you registered, so no listener has to ask "is this station logged in?". A stranger who
+    <p>The table that you registered decides this, so no listener has to ask "is this station logged in?". A stranger who
         sends a reading first does not get as far as your code.</p>
     <chapter title="What the collector looks at" id="what-is-checked">
         <p>The collector reads the <tooltip term="packet id">packet id</tooltip> and looks it up for the current phase and the direction
@@ -22,10 +21,11 @@
             codec is known for it.</p>
         <p>An id that exists in another phase is treated like an id that does not exist at all. Each direction has its own
             ids. In <code>login</code>, id 0 from the station is always read as <code>Login</code>, although the collector's answer also has id 0.</p>
+        <p>The station checks the packets of the collector in the same way, and the policy of the phase applies to both ends.</p>
     </chapter>
-    <chapter title="Three answers for one reading" id="three-answers">
-        <p>A phase has a policy for such packets: close the connection, drop the packet, or drop it and call you. Suppose a station sends one <code>Reading</code> during <code>login</code> and
-            its <code>Login</code> right after it:</p>
+    <chapter title="Three outcomes for one reading" id="three-answers">
+        <p>A phase has a policy for such packets: close the connection, drop the packet, or drop it and call you. Suppose a
+            station that is not built with your table sends one <code>Reading</code> during <code>login</code> and its <code>Login</code> right after it:</p>
         <table>
             <tr><td>Policy</td><td>Reading</td><td>Login after it</td></tr>
             <tr><td><code>close()</code>, the default</td><td>lost, <code>AC4010</code></td>
@@ -41,8 +41,7 @@
 and this phase closes on a packet it does not expect.</code-block>
     </chapter>
     <chapter title="The right policy for a phase" id="choose-a-policy">
-        <p>Keep <code>close()</code> unless you know an honest peer that sends such packets. A peer that is out of step rarely finds back
-            by itself, and in a phase before the login it can be a stranger.</p>
+        <p>Keep <code>close()</code> unless you know an honest peer that sends such packets. A peer that is out of step stays out of step, and before the login it can be a stranger.</p>
         <p>Choose <code>drop()</code> where a lost packet does no harm. For example, newer stations also send a wind report that this
             collector does not know. The price is silence: a wrong id in your own code looks the same. A peer can
             also send such packets without end and stay connected.</p>
@@ -51,12 +50,12 @@ and this phase closes on a packet it does not expect.</code-block>
         <code-block lang="java" src="regions/packets-that-do-not-belong-policy.java"/>
     </chapter>
     <chapter title="Count what was refused" id="count-what-was-refused">
-        <p>A callback learns the phase, the direction, and the packet id, but not the content. It decides nothing. The
-            connection stays open, and the packet is lost as with <code>drop()</code>. That is enough to count:</p>
+        <p>A callback learns the phase, the direction, and the packet id, but not the content. It decides nothing. The connection stays open unless the callback throws, and the packet is lost as with <code>drop()</code>. That is enough to count:</p>
         <code-block lang="java" src="regions/packets-that-do-not-belong-count.java"/>
         <p>Pass it as <code>UnexpectedPacketPolicy.custom(earlyPackets)</code>. After the early reading of the example,
             <code>report()</code> returns:</p>
         <code-block lang="plain text" src="samples/phases/early-packets.txt"/>
+        <p><code>TO_ACCEPTOR</code> means that the packet was on its way to the end that accepted the connection, here the collector.</p>
         <p>The callback runs on the <a href="which-thread-runs-your-code.topic">event loop</a> of the connection, so it must not
             block. Connections that share the protocol call it from several threads, which is why the example uses a
             <code>LongAdder</code>.</p>
