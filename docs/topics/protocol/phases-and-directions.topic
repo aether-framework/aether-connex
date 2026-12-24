@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="phases-and-directions" title="Phases and directions">
+    <link-summary id="summary">See how phase, direction, and packet id together say what a message means, and why the same id can stand for two packets.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A phase is a step in the life of a connection, and each phase has its own packets. A collector that waits for a login therefore knows
+        only the login packet. Here is the whole conversation of a weather station with its collector:</p>
+    <table>
+        <tr><td>Phase and id</td><td>From the station</td><td>From the collector</td></tr>
+        <tr><td><code>login</code>, id 0</td><td><code>Login</code></td><td><code>LoginAccepted</code></td></tr>
+        <tr><td><code>reporting</code>, id 1</td><td><code>Reading</code></td><td><code>ReadingStored</code></td></tr>
+    </table>
+    <p>This table is the protocol. Each packet has a place in it, made of a phase, a direction, and a number. A packet
+        that arrives in another phase has no place, and it never reaches your code.</p>
+    <chapter title="Why a packet belongs to a phase" id="why-phases">
+        <p>Without phases, every packet can arrive at any time. The method that stores a reading then has to ask first whether the station
+            is logged in. So does every method that you add later, and the one that forgets the question accepts readings from
+            strangers.</p>
+        <p>With phases, the question is answered before your code runs. <code>Reading</code> is registered only in <code>reporting</code>, and only
+            a login leads there. A listener for readings can rely on the login, because it is never called without one.</p>
+        <p>A connection is in exactly one phase at a time and starts in the one that the protocol names as the first. Readings and
+            logins do not mix, not even for a moment.</p>
+    </chapter>
+    <chapter title="Two directions, two sets of ids" id="directions">
+        <p>The end that opens a connection is the initiator, here the station. The end that accepts it is the acceptor, here the
+            collector. The direction of a packet is named after the end that receives it:</p>
+        <table>
+            <tr><td>Direction</td><td>Sent by</td><td>Read by</td></tr>
+            <tr><td><code>TO_ACCEPTOR</code></td><td>the client, <code>Connex.client</code></td><td>the server, <code>Connex.server</code></td></tr>
+            <tr><td><code>TO_INITIATOR</code></td><td>the server, <code>Connex.server</code></td><td>the client, <code>Connex.client</code></td></tr>
+        </table>
+        <p>The names say who connected, not who is more important. If the collector called its stations, the collector
+            would be the initiator, and the readings would travel <code>TO_INITIATOR</code>.</p>
+        <p>Ids count separately in each direction. <code>Login</code> and <code>LoginAccepted</code> both have id 0 and never get confused, because each
+            end reads only one direction. A packet that both ends send is registered twice, once for each direction.</p>
+    </chapter>
+    <chapter title="One id, two meanings" id="one-id-two-meanings">
+        <p>Ids also start again in every phase. This variant of the protocol gives id 0 to <code>Login</code> in one phase and to
+            <code>Reading</code> in the next:</p>
+        <code-block lang="java" src="regions/phases-and-directions-same-id.java"/>
+        <p>Suppose a station sends two packets, and both begin with id 0. The collector accepts the login and moves to
+            <code>reporting</code> before it reads the second one:</p>
+        <table>
+            <tr><td>Arrives</td><td>Phase of the collector</td><td>Read as</td></tr>
+            <tr><td>first packet, id 0</td><td><code>login</code></td><td><code>Login</code></td></tr>
+            <tr><td>second packet, id 0</td><td><code>reporting</code></td><td><code>Reading</code></td></tr>
+        </table>
+        <p>The number alone means nothing, so a capture of the network can only be read together with the phase. That is why the
+            examples on this site give <code>Reading</code> the id 1. Different numbers are easier to tell apart in a log, but they
+            are not required.</p>
+    </chapter>
+    <chapter title="One table for both ends" id="one-table">
+        <p>Server and client use the same protocol, and each takes the half that it needs. What one end writes, the other reads.
+            You never build a second table with the directions swapped. If both programs are written in Java, put the protocol into a
+            module that both depend on.</p>
+        <p>The ends do not compare their tables. If one program has an older table, a packet can be refused, or be read as
+            something else. How to <a href="change-a-protocol-safely.topic">change a protocol that is in use</a> matters from the first
+            release on.</p>
+    </chapter>
+    <chapter title="Each end keeps its own phase" id="own-phase">
+        <p>The phase is not part of a packet, and no message announces a change. Each end changes its own: the collector does so
+            when it accepts the login, and the station when it receives the answer. Between these two moments they are in
+            different phases.</p>
+        <p>That is harmless as long as nobody sends too early. A station that waits for <code>LoginAccepted</code> always finds the collector in
+            <code>reporting</code>. A station that sends its reading without waiting relies on the login being accepted.
+            If it is not, the reading meets a closed connection.</p>
+        <p>So every phase needs a packet that ends it, and both ends must know which one it is.
+            <a href="move-to-the-next-phase.topic">Move to the next phase</a> shows the code for both ends.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="split-a-protocol-into-phases.topic"/>
+            <a href="build-the-protocol-table.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="packets-that-do-not-belong.topic"/>
+            <a href="what-goes-over-the-wire.topic"/>
+        </category>
+    </seealso>
+</topic>
