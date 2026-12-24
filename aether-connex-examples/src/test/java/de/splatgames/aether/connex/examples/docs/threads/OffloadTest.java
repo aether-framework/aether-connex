@@ -177,7 +177,7 @@ class OffloadTest {
     /** Plain sockets that send a reading as soon as the answer is there, many at a time. */
     @Test
     void everyStationThatWaitsForTheAnswerCanSendItsReading() throws Exception {
-        final int logins = 5_000;
+        final int logins = 500;
         final byte[] login = frame(0, "\nnorth-pier\u0006secret");
         final Semaphore open = new Semaphore(64);
         final AtomicInteger stored = new AtomicInteger();

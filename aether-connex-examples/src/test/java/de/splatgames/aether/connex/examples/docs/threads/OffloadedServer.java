@@ -7,12 +7,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 
 /** Starts the collector whose listeners are allowed to block. */
+// @start region="run-slow-work-off-the-event-loop-start"
 public final class OffloadedServer {
 
     private OffloadedServer() {
     }
 
-    // @start region="run-slow-work-off-the-event-loop-start"
     public static Connex.Server start(InetSocketAddress address,
                                       StationDatabase database)
             throws IOException {
@@ -21,5 +21,5 @@ public final class OffloadedServer {
                 (phase, connection) ->
                         new DatabaseCollector(connection, database));
     }
-    // @end
 }
+// @end

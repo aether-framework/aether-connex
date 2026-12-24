@@ -22,7 +22,8 @@
         <a href="use-your-own-netty-bootstrap.topic">a bootstrap of your own</a>, and the factory passes it to the listener. <code>connex</code> is the <code>ConnexChannel</code> of the server, and
         <code>log</code> receives each line:</p>
     <code-block lang="java" src="regions/hand-a-connection-to-another-protocol-install.java"/>
-    <p>The packets and their listeners are in <a href="station-example.topic">the station example</a>. The imports are in
+    <p>The station installs its own <code>ConnexChannel</code> in the same way, with <code>new LineStation(connex, channel)</code> as the listener.
+        The packets and their listeners are in <a href="station-example.topic">the station example</a>. The imports are in
         <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="Receive the lines" id="receive-the-lines">
         <p>After the switch, your handlers are alone in the pipeline. This one receives each line and closes the connection if something

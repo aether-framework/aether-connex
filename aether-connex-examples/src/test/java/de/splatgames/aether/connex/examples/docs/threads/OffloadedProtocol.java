@@ -13,39 +13,43 @@ import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingAnswerListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
-
-import static de.splatgames.aether.connex.examples.docs.station.StationProtocol.LOGIN;
-import static de.splatgames.aether.connex.examples.docs.station.StationProtocol.REPORTING;
+import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
 /** The table of the station with listeners that are allowed to block, in both phases. */
+// @start region="run-slow-work-off-the-event-loop-protocol"
 public final class OffloadedProtocol {
 
     private OffloadedProtocol() {
     }
 
-    // @start region="run-slow-work-off-the-event-loop-protocol"
     public static Protocol create() {
         PhaseAttributes offloaded = PhaseAttributes.defaults()
                 .withDispatchMode(DispatchMode.ORDERED_OFFLOAD);
         return new PacketRegistry()
-                .declarePhase(LOGIN, offloaded)
-                .declarePhase(REPORTING, offloaded)
-                .declareInitialPhase(LOGIN)
-                .declareTransition(LOGIN, REPORTING)
-                .register(LOGIN, PacketDirection.TO_ACCEPTOR, 0,
+                .declarePhase(StationProtocol.LOGIN, offloaded)
+                .declarePhase(StationProtocol.REPORTING, offloaded)
+                .declareInitialPhase(StationProtocol.LOGIN)
+                .declareTransition(StationProtocol.LOGIN,
+                        StationProtocol.REPORTING)
+                .register(StationProtocol.LOGIN,
+                        PacketDirection.TO_ACCEPTOR, 0,
                         Login.class, LoginListener.class, Login.CODEC)
-                .register(LOGIN, PacketDirection.TO_INITIATOR, 0,
+                .register(StationProtocol.LOGIN,
+                        PacketDirection.TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class,
                         LoginAccepted.CODEC)
-                .register(REPORTING, PacketDirection.TO_INITIATOR, 0,
+                .register(StationProtocol.REPORTING,
+                        PacketDirection.TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class,
                         LoginAccepted.CODEC)
-                .register(REPORTING, PacketDirection.TO_ACCEPTOR, 1,
+                .register(StationProtocol.REPORTING,
+                        PacketDirection.TO_ACCEPTOR, 1,
                         Reading.class, ReadingListener.class, Reading.CODEC)
-                .register(REPORTING, PacketDirection.TO_INITIATOR, 1,
+                .register(StationProtocol.REPORTING,
+                        PacketDirection.TO_INITIATOR, 1,
                         ReadingStored.class, ReadingAnswerListener.class,
                         ReadingStored.CODEC)
                 .build();
     }
-    // @end
 }
+// @end

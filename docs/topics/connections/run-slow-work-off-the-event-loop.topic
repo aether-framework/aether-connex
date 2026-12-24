@@ -9,7 +9,8 @@
         wait do not need this. For the others, declare the phase as offloaded, and Connex calls them on another thread:</p>
     <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-protocol.java" collapsible="true" collapsed-title="OffloadedProtocol.java" default-state="expanded"/>
     <p>Here, a weather station (client) logs in at a collector (server) that looks it up in a database. Both programs use this table, in
-        which both phases are offloaded. It replaces the table in <a href="station-example.topic">the station example</a>, which also has the packets and their listeners.</p>
+        which both phases are offloaded, in place of <code>StationProtocol.create()</code>. <a href="station-example.topic">The station example</a>
+        has the rest of <code>StationProtocol</code>, the packets, and their listener interfaces.</p>
     <p><code>ORDERED_OFFLOAD</code> keeps the packets of a connection in order. A phase that you declare without the second argument stays on
         the event loop, so offload only the phases whose listeners wait.</p>
     <warning><p>Several threads call the database at the same time. Take a connection from a pool for each call, and never share one
@@ -27,16 +28,20 @@
         </tabs>
         <p>In the collector, <code>decided</code> allows one login for each connection, and <code>closed</code> ends the login of a station that has
             left. In the station, <code>ready</code> passes the answer to the thread that called <code>logIn</code>, and
-            <code>stored</code> receives each confirmation. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+            <code>stored</code> receives each confirmation. If the collector refuses the login, <code>logIn</code> throws a
+            <code>TimeoutException</code> after five seconds. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
         <p>Give every call that waits a time limit, for example a query time-out. A listener that never returns keeps its thread. If the call
             throws an exception at its limit, the connection closes, and the reading has no answer.
             <a href="handle-errors-in-listeners.topic">Catch what you expect</a> if the connection must stay open.</p>
     </chapter>
     <chapter title="Start both ends" id="start-both-ends">
-        <p><code>StationDatabase</code> is your own interface with two methods, <code>knows(Login)</code> and
-            <code>insert(String, Reading)</code>. Pass your implementation to the server, which gives each connection a listener of its own:</p>
+        <p>Implement this interface with your database:</p>
+        <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-database.java"/>
+        <p>Pass your implementation to the server. Each phase of a connection gets its own <code>DatabaseCollector</code>, so the name of
+            the station is kept in the attributes of the connection:</p>
         <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-start.java"/>
-        <p>The station calls <code>OffloadedStation.logIn</code> with the address of the server. When it returns, the station can send its first
+        <p>The station calls <code>OffloadedStation.logIn</code> with the address of the server and a method that takes each
+            <code>ReadingStored</code>. When it returns, the station can send its first
             reading with <code>connection.send(new Reading(1, -125))</code>. Close both ends when you are done, the station with
             <code>connection.close()</code> and the server with <code>server.close()</code>.</p>
         <p>A peer that connects and never logs in stays connected.
