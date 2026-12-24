@@ -47,6 +47,7 @@ class OffloadTest {
 
         private final Queue<String> threads = new ConcurrentLinkedQueue<>();
         private final Queue<Integer> inserted = new ConcurrentLinkedQueue<>();
+        private final Queue<String> stations = new ConcurrentLinkedQueue<>();
         private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
 
@@ -57,7 +58,7 @@ class OffloadTest {
         }
 
         @Override
-        public void insert(final Reading reading) {
+        public void insert(final String station, final Reading reading) {
             this.threads.add(Thread.currentThread().getName());
             if (reading.number() == 1) {
                 this.entered.countDown();
@@ -68,24 +69,23 @@ class OffloadTest {
                 }
             }
             this.inserted.add(reading.number());
+            this.stations.add(station);
         }
     }
 
     @Test
     void theDatabaseIsAskedOffTheEventLoopAndTheOrderIsKept() throws Exception {
         final SlowDatabase database = new SlowDatabase();
-        final Protocol protocol = OffloadedProtocol.create();
-        try (Connex.Server server = Connex.server(protocol, ANY_PORT, StationProtocol.MAX_FRAME_LENGTH,
-                (phase, connection) -> new DatabaseCollector(connection, database))) {
+        try (Connex.Server server = OffloadedServer.start(ANY_PORT, database)) {
             final BlockingQueue<ReadingStored> slowAnswers = new LinkedBlockingQueue<>();
             final BlockingQueue<ReadingStored> otherAnswers = new LinkedBlockingQueue<>();
-            final Connection slow = connect(protocol, server, slowAnswers);
+            final Connection slow = connect(server, slowAnswers);
             for (int number = 1; number <= 3; number++) {
                 slow.send(new Reading(number, 0));
             }
             assertThat(database.entered.await(5, TimeUnit.SECONDS)).isTrue();
 
-            final Connection other = connect(protocol, server, otherAnswers);
+            final Connection other = connect(server, otherAnswers);
             other.send(new Reading(7, 0));
             assertThat(otherAnswers.poll(5, TimeUnit.SECONDS)).isEqualTo(new ReadingStored(7));
             assertThat(slowAnswers).isEmpty();
@@ -95,6 +95,7 @@ class OffloadTest {
                 assertThat(slowAnswers.poll(5, TimeUnit.SECONDS)).isEqualTo(new ReadingStored(number));
             }
             assertThat(database.inserted).containsExactly(7, 1, 2, 3);
+            assertThat(database.stations).containsOnly("north-pier");
             assertThat(database.threads).allMatch(name -> name.startsWith("connex-offload-"));
             slow.close();
             other.close();
@@ -102,7 +103,7 @@ class OffloadTest {
     }
 
     @Test
-    void readingsThatWaitedAreInsertedAfterTheConnectionHasEnded() throws Exception {
+    void aReadingThatIsBeingStoredIsStoredAfterTheConnectionHasEnded() throws Exception {
         final SlowDatabase database = new SlowDatabase();
         final CountDownLatch gone = new CountDownLatch(1);
         final Protocol protocol = OffloadedProtocol.create();
@@ -111,7 +112,7 @@ class OffloadTest {
                     connection.onClose(closed -> gone.countDown());
                     return new DatabaseCollector(connection, database);
                 })) {
-            final Connection station = connect(protocol, server, new LinkedBlockingQueue<>());
+            final Connection station = connect(server, new LinkedBlockingQueue<>());
             station.send(new Reading(1, 0));
             station.send(new Reading(2, 0));
             station.close();
@@ -120,10 +121,10 @@ class OffloadTest {
             assertThat(database.inserted).isEmpty();
             database.release.countDown();
             final long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-            while (database.inserted.size() < 2 && System.nanoTime() < limit) {
+            while (database.inserted.isEmpty() && System.nanoTime() < limit) {
                 Thread.onSpinWait();
             }
-            assertThat(database.inserted).containsExactly(1, 2);
+            assertThat(database.inserted).startsWith(1);
         }
     }
 
@@ -161,7 +162,7 @@ class OffloadTest {
                 (phase, connection) -> new Hasty(connection))) {
             final Connection station = Connex.client(protocol, server.localAddress(),
                     StationProtocol.MAX_FRAME_LENGTH,
-                    (phase, connection) -> new OffloadedStation(new CompletableFuture<>(), answer -> { }));
+                    (phase, connection) -> new OffloadedStation(connection, new CompletableFuture<>(), answer -> { }));
             station.onClose(closed::complete);
             station.send(new Login("north-pier", "secret"));
             station.enterPhase(StationProtocol.REPORTING);
@@ -187,12 +188,11 @@ class OffloadTest {
             }
 
             @Override
-            public void insert(final Reading reading) {
+            public void insert(final String station, final Reading reading) {
                 stored.incrementAndGet();
             }
         };
-        try (Connex.Server server = Connex.server(OffloadedProtocol.create(), ANY_PORT,
-                StationProtocol.MAX_FRAME_LENGTH, (phase, connection) -> new DatabaseCollector(connection, database));
+        try (Connex.Server server = OffloadedServer.start(ANY_PORT, database);
              ExecutorService stations = Executors.newVirtualThreadPerTaskExecutor()) {
             final List<Future<byte[]>> answers = new ArrayList<>();
             for (int station = 0; station < logins; station++) {
@@ -217,6 +217,42 @@ class OffloadTest {
         assertThat(stored).hasValue(logins);
     }
 
+    /** The answer comes at once, so it often arrives while the station still does something else. */
+    @Test
+    void everyStationLogsInAtACollectorThatAnswersAtOnce() throws Exception {
+        final int logins = 200;
+        final StationDatabase database = new StationDatabase() {
+            @Override
+            public boolean knows(final Login login) {
+                return true;
+            }
+
+            @Override
+            public void insert(final String station, final Reading reading) {
+                // Nothing to wait for: the answer leaves at once.
+            }
+        };
+        try (Connex.Server server = OffloadedServer.start(ANY_PORT, database);
+             ExecutorService stations = Executors.newFixedThreadPool(16)) {
+            final List<Future<ReadingStored>> answers = new ArrayList<>();
+            for (int login = 0; login < logins; login++) {
+                answers.add(stations.submit(() -> {
+                    final BlockingQueue<ReadingStored> stored = new LinkedBlockingQueue<>();
+                    final Connection station = connect(server, stored);
+                    try {
+                        station.send(new Reading(1, 0));
+                        return stored.poll(5, TimeUnit.SECONDS);
+                    } finally {
+                        station.close();
+                    }
+                }));
+            }
+            for (final Future<ReadingStored> answer : answers) {
+                assertThat(answer.get(30, TimeUnit.SECONDS)).isEqualTo(new ReadingStored(1));
+            }
+        }
+    }
+
     @Test
     void aConnectionHasOneAttemptToLogIn() throws Exception {
         final AtomicInteger asked = new AtomicInteger();
@@ -228,13 +264,12 @@ class OffloadTest {
             }
 
             @Override
-            public void insert(final Reading reading) {
+            public void insert(final String station, final Reading reading) {
                 throw new AssertionError("nobody has logged in");
             }
         };
         final byte[] login = frame(0, "\nnorth-pier\u0006secret");
-        try (Connex.Server server = Connex.server(OffloadedProtocol.create(), ANY_PORT,
-                StationProtocol.MAX_FRAME_LENGTH, (phase, connection) -> new DatabaseCollector(connection, nobody));
+        try (Connex.Server server = OffloadedServer.start(ANY_PORT, nobody);
              Socket socket = new Socket(server.localAddress().getAddress(), server.localAddress().getPort())) {
             socket.setSoTimeout(5_000);
             final ByteArrayOutputStream twice = new ByteArrayOutputStream();
@@ -255,8 +290,8 @@ class OffloadTest {
         return frame;
     }
 
-    private static Connection connect(final Protocol protocol, final Connex.Server server,
+    private static Connection connect(final Connex.Server server,
                                       final BlockingQueue<ReadingStored> answers) throws Exception {
-        return OffloadedStation.logIn(protocol, server.localAddress(), answers::add);
+        return OffloadedStation.logIn(server.localAddress(), answers::add);
     }
 }

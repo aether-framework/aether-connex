@@ -1,18 +1,33 @@
-public static Connection logIn(Protocol protocol,
-                               InetSocketAddress address,
+public record OffloadedStation(Connection connection,
+                               CompletableFuture<LoginAccepted> ready,
                                Consumer<ReadingStored> stored)
-        throws Exception {
-    CompletableFuture<LoginAccepted> ready = new CompletableFuture<>();
-    Connection connection = Connex.client(protocol, address,
-            StationProtocol.MAX_FRAME_LENGTH,
-            (phase, c) -> new OffloadedStation(ready, stored));
-    try {
-        connection.send(new Login("north-pier", "secret"));
-        connection.enterPhase(StationProtocol.REPORTING);
-        ready.get(5, TimeUnit.SECONDS);
-        return connection;
-    } catch (Exception noAnswer) {
-        connection.close();
-        throw noAnswer;
+        implements LoginAnswerListener, ReadingAnswerListener {
+
+    public static Connection logIn(InetSocketAddress address,
+                                   Consumer<ReadingStored> stored)
+            throws Exception {
+        CompletableFuture<LoginAccepted> ready = new CompletableFuture<>();
+        Connection connection = Connex.client(OffloadedProtocol.create(),
+                address, StationProtocol.MAX_FRAME_LENGTH,
+                (phase, c) -> new OffloadedStation(c, ready, stored));
+        try {
+            connection.send(new Login("north-pier", "secret"));
+            ready.get(5, TimeUnit.SECONDS);
+            return connection;
+        } catch (Exception noAnswer) {
+            connection.close();
+            throw noAnswer;
+        }
+    }
+
+    @Override
+    public void onLoginAccepted(LoginAccepted answer) {
+        this.connection.requestPhase(StationProtocol.REPORTING);
+        this.ready.complete(answer);
+    }
+
+    @Override
+    public void onReadingStored(ReadingStored answer) {
+        this.stored.accept(answer);
     }
 }

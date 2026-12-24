@@ -1,6 +1,9 @@
 public final class DatabaseCollector
         implements LoginListener, ReadingListener {
 
+    private static final ConnectionAttributes.Key<String> STATION =
+            ConnectionAttributes.Key.of("station", String.class);
+
     private final Connection connection;
     private final StationDatabase database;
     private volatile boolean closed;
@@ -23,13 +26,15 @@ public final class DatabaseCollector
             this.connection.close();
             return;
         }
+        this.connection.attributes().set(STATION, login.station());
         this.connection.requestPhase(StationProtocol.REPORTING);
         this.connection.send(new LoginAccepted(60));
     }
 
     @Override
     public void onReading(Reading reading) {
-        this.database.insert(reading);
+        String station = this.connection.attributes().get(STATION);
+        this.database.insert(station, reading);
         this.connection.send(new ReadingStored(reading.number()));
     }
 }

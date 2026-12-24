@@ -3,6 +3,7 @@ package de.splatgames.aether.connex.examples.docs.threads;
 import de.splatgames.aether.connex.Connex;
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.api.connection.ListenerFactory;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
@@ -25,6 +26,7 @@ import io.netty.channel.socket.nio.NioServerSocketChannel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -92,6 +94,13 @@ class BacklogTest {
             assertThatThrownBy(() -> reporter.report(new Reading(17, 0)))
                     .hasMessage("No reading was stored for 5 seconds.");
             assertThat(closed.get(5, TimeUnit.SECONDS)).isSameAs(connection);
+
+            // On a connection that has ended, report still returns until its places are taken.
+            final PacedReporter late = new PacedReporter(connection);
+            for (int number = 1; number <= 16; number++) {
+                late.report(new Reading(number, 0));
+            }
+            assertThatThrownBy(() -> late.report(new Reading(17, 0))).isInstanceOf(IOException.class);
         }
     }
 
@@ -107,7 +116,7 @@ class BacklogTest {
             }
 
             @Override
-            public void insert(final Reading reading) {
+            public void insert(final String station, final Reading reading) {
                 entered.countDown();
                 try {
                     release.await(20, TimeUnit.SECONDS);
@@ -134,7 +143,7 @@ class BacklogTest {
                 }
             });
             final CompletableFuture<Connection> closed = new CompletableFuture<>();
-            final Connection station = OffloadedStation.logIn(protocol,
+            final Connection station = OffloadedStation.logIn(
                     (InetSocketAddress) listening.localAddress(), answer -> { });
             station.onClose(closed::complete);
             station.send(new Reading(1, 0));
@@ -164,15 +173,18 @@ class BacklogTest {
         final CompletableFuture<Connection> sender = new CompletableFuture<>();
         final ConnexChannel connex = ConnexChannel.forProtocol(StationProtocol.create(),
                 PacketDirection.TO_ACCEPTOR, StationProtocol.MAX_FRAME_LENGTH);
+        final ListenerFactory listeners =
+                (phase, connection) -> new Collector(connection, login -> true, reading -> { });
+        final long limitMillis = 500;
         final MultiThreadIoEventLoopGroup group = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
         try {
             final Channel listening = listen(group, new ChannelInitializer<>() {
                 @Override
                 protected void initChannel(final Channel channel) {
                     // @start region="when-packets-arrive-too-fast-install"
-                    Connection connection = connex.install(channel,
-                            (phase, c) -> new Collector(c, login -> true, r -> { }));
-                    channel.pipeline().addLast(new SlowReaderGuard(500));
+                    Connection connection = connex.install(channel, listeners);
+                    channel.pipeline().addLast(
+                            new SlowReaderGuard(limitMillis));
                     // @end
                     connection.onClose(closed::complete);
                     connection.onClose(gone -> ended.countDown());

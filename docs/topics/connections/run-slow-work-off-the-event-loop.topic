@@ -5,25 +5,42 @@
        id="run-slow-work-off-the-event-loop" title="Run slow work off the event loop">
     <link-summary id="summary">Let a listener call a database or a web service without stopping other connections, and change the phase in such a listener.</link-summary>
     <web-summary rel="summary"/>
-    <p>A listener that waits for a database must not run on the event loop. Declare its phase with <code>DispatchMode.ORDERED_OFFLOAD</code>.
-        Connex then calls the listener on another thread and keeps the packets in order:</p>
-    <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-protocol.java"/>
-    <p>This is the table of a weather station and its collector, with both phases offloaded. Offload only the phases whose listeners wait. All others stay on the event loop with <code>declarePhase(LOGIN)</code>.</p>
+    <p>A listener that waits for a database must not run on the event loop, the thread that serves many connections. Listeners that never
+        wait do not need this. For the others, declare the phase as offloaded, and Connex calls them on another thread:</p>
+    <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-protocol.java" collapsible="true" collapsed-title="OffloadedProtocol.java" default-state="expanded"/>
+    <p>Here, a weather station (client) logs in at a collector (server) that looks it up in a database. Both programs use this table, in
+        which both phases are offloaded. It replaces the table in <a href="station-example.topic">the station example</a>, which also has the packets and their listeners.</p>
+    <p><code>ORDERED_OFFLOAD</code> keeps the packets of a connection in order. A phase that you declare without the second argument stays on
+        the event loop, so offload only the phases whose listeners wait.</p>
+    <warning><p>Several threads call the database at the same time. Take a connection from a pool for each call, and never share one
+        database connection among all stations.</p></warning>
     <chapter title="Wait in the listener" id="wait-in-the-listener">
-        <p>The collector looks up the station during the login and stores each reading. Both calls of <code>database</code> block:</p>
+        <p>The collector looks up the station during the login and stores each reading under its name. Both calls of
+            <code>database</code> block. The station sends <code>Login</code> and waits for the answer:</p>
         <tabs group="end">
             <tab title="Server" group-key="server">
                 <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-server.java" collapsible="true" collapsed-title="DatabaseCollector.java" default-state="expanded"/>
             </tab>
             <tab title="Client" group-key="client">
-                <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-client.java"/>
+                <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-client.java" collapsible="true" collapsed-title="OffloadedStation.java" default-state="expanded"/>
             </tab>
         </tabs>
-        <p>The collector passes its listener to <code>Connex.server</code> as usual. <code>decided</code> allows one login for each connection, and
-            <code>closed</code> ends the login of a station that has left.</p>
-        <p>The client uses the same table, so its listener, <code>OffloadedStation</code>, also runs on another thread. It completes <code>ready</code> when
-            <code>LoginAccepted</code> arrives.</p>
-        <p>Give every call that waits a time limit, for example a query time-out. A listener that never returns keeps its thread.</p>
+        <p>In the collector, <code>decided</code> allows one login for each connection, and <code>closed</code> ends the login of a station that has
+            left. In the station, <code>ready</code> passes the answer to the thread that called <code>logIn</code>, and
+            <code>stored</code> receives each confirmation. The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+        <p>Give every call that waits a time limit, for example a query time-out. A listener that never returns keeps its thread. If the call
+            throws an exception at its limit, the connection closes, and the reading has no answer.
+            <a href="handle-errors-in-listeners.topic">Catch what you expect</a> if the connection must stay open.</p>
+    </chapter>
+    <chapter title="Start both ends" id="start-both-ends">
+        <p><code>StationDatabase</code> is your own interface with two methods, <code>knows(Login)</code> and
+            <code>insert(String, Reading)</code>. Pass your implementation to the server, which gives each connection a listener of its own:</p>
+        <code-block lang="java" src="regions/run-slow-work-off-the-event-loop-start.java"/>
+        <p>The station calls <code>OffloadedStation.logIn</code> with the address of the server. When it returns, the station can send its first
+            reading with <code>connection.send(new Reading(1, -125))</code>. Close both ends when you are done, the station with
+            <code>connection.close()</code> and the server with <code>server.close()</code>.</p>
+        <p>A peer that connects and never logs in stays connected.
+            <a href="let-only-known-peers-in.topic" anchor="deadline">Limit the time for the login</a> at the server.</p>
     </chapter>
     <chapter title="Leave an offloaded phase" id="leave-an-offloaded-phase">
         <p>In a listener of an offloaded phase, call <code>requestPhase</code>, not <code>enterPhase</code>. The event loop goes on reading while your
@@ -33,29 +50,35 @@
         <p>Move first, then answer. <code>requestPhase</code> and <code>send</code> are two separate tasks for the event loop, and it can read a packet between
             them. If the answer went first, a fast station could send its reading before the collector has moved. That reading would still be read in
             <code>login</code> and <a href="packets-that-do-not-belong.topic">close the connection</a>.</p>
-        <p>Because of this order, the answer belongs to the new phase. The table registers <code>LoginAccepted</code> in <code>reporting</code>. The
-            station enters <code>reporting</code> directly after its <code>Login</code> and sends no reading until the answer has arrived.</p>
+        <p>Because of this order, the answer belongs to the new phase. The table registers <code>LoginAccepted</code> in <code>reporting</code>,
+            and with the same id in <code>login</code>, because the station is still there when the answer arrives. The station moves in
+            <code>onLoginAccepted</code> and sends no reading before.</p>
     </chapter>
     <chapter title="From an offloaded phase to the event loop" id="to-the-event-loop">
         <p>If the next phase is not offloaded, two threads handle the packets of one connection for a moment. Packets of the old phase can still
             wait for their listener while the first packet of the new phase is handled.</p>
-        <p>The login has no such packets, because the station sends one <code>Login</code> and waits. In a phase with many packets, let the peer mark its last one,
-            enter the new phase, and wait there for the answer. Your listener moves and answers when it handles that packet, and nothing is left in
-            the queue.</p>
+        <p>If only the login is offloaded, this cannot happen, because the station sends one <code>Login</code> and waits. In a phase with many
+            packets, give the peer a last packet of your own, such as <code>ReportsDone</code>. The peer sends nothing more until the answer has
+            come.</p>
+        <p>When your listener receives that packet, all earlier ones are finished, so it can move and answer. Register the answer in both
+            phases, as in the table of the login.</p>
     </chapter>
     <chapter title="What stays in order, and what shares a thread" id="order-and-threads">
         <p>A connection keeps one thread for its whole life. Its packets are handled one after the other, so <a
-            href="which-thread-runs-your-code.topic">your listener needs no locks</a> here either.</p>
-        <p>On a server, the threads belong to a pool that the connections share. It has two threads for each processor. A listener that waits delays the connections on the
-            same thread. All others, and all reading and writing, go on.</p>
-        <p>Packets that arrive during the wait are kept in a queue. It is limited, and
+            href="which-thread-runs-your-code.topic">your listener needs no locks</a> here either. Only an <code>onClose</code> listener still
+            runs on the event loop. A field that it shares with the listener must be <code>volatile</code>, like <code>closed</code> in the
+            example.</p>
+        <p>On a server, the threads belong to a pool that the connections share. It has two threads for each processor. You cannot change
+            this number or pass an executor of your own.</p>
+        <p>A listener that waits delays the connections on the same thread. All others, and all reading and writing, go on. Packets that
+            arrive during the wait are kept in a queue. It is limited, and
             <a href="when-packets-arrive-too-fast.topic">a connection that falls too far behind is closed</a>.</p>
     </chapter>
     <chapter title="When the connection ends during the work" id="connection-ends">
-        <p>A station can leave while its readings still wait in the queue. Your listener receives them all the same. In the example, the
-            collector stores them, and the answers are discarded.</p>
-        <p>The same happens when you close the server. The threads of the pool finish the waiting packets and end, and until then they
-            keep the program alive. <code>System.exit</code> would lose the packets.</p>
+        <p>A station can leave while its readings still wait in the queue. Do not build on what happens to these readings. The station
+            knows that a reading is stored only when it has the answer, and sends all others again after it has connected again.</p>
+        <p>The same happens when you close the server. The threads of the pool finish their work and end. Until then, they keep the
+            program alive. <code>System.exit</code> would stop a listener in the middle of its work.</p>
     </chapter>
     <chapter title="Check the thread" id="check-the-thread">
         <p>Print <code>Thread.currentThread().getName()</code> in <code>onReading</code>. In an offloaded phase, the name starts with

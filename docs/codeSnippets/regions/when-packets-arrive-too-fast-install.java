@@ -1,3 +1,3 @@
-Connection connection = connex.install(channel,
-        (phase, c) -> new Collector(c, login -> true, r -> { }));
-channel.pipeline().addLast(new SlowReaderGuard(500));
+Connection connection = connex.install(channel, listeners);
+channel.pipeline().addLast(
+        new SlowReaderGuard(limitMillis));

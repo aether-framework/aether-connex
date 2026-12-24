@@ -34,6 +34,9 @@ public final class OffloadedProtocol {
                 .declareTransition(LOGIN, REPORTING)
                 .register(LOGIN, PacketDirection.TO_ACCEPTOR, 0,
                         Login.class, LoginListener.class, Login.CODEC)
+                .register(LOGIN, PacketDirection.TO_INITIATOR, 0,
+                        LoginAccepted.class, LoginAnswerListener.class,
+                        LoginAccepted.CODEC)
                 .register(REPORTING, PacketDirection.TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class,
                         LoginAccepted.CODEC)
