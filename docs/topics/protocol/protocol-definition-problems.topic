@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="protocol-definition-problems" title="Protocol and code generation problems">
+    <link-summary id="summary">Find the cause of a message about your protocol table, the annotation processor, or a schema file, and see what to change.</link-summary>
+    <web-summary rel="summary"/>
+    <p>These problems stop a build or the start of a program, before any peer connects. Search for the code or the text of your
+        message.</p>
+    <chapter title="The protocol definition has 3 problems." id="definition-has-problems">
+        <p>The method <code>build()</code> reports all mistakes of a protocol together. This table has three:</p>
+        <code-block lang="java" src="regions/protocol-definition-problems-broken.java"/>
+        <p>The message of the <code>ProtocolDefinitionException</code> names each of them:</p>
+        <code-block lang="plain text" src="samples/generated/broken-protocol-message.txt"/>
+        <p>Each entry has the code, the line in your source file, the mistake, and a correction. Work from top to bottom: the first
+            mistake is the first in the order of your calls.</p>
+    </chapter>
+    <chapter title="cannot find symbol: variable ReadingCodec" id="cannot-find-symbol">
+        <p>The class is generated, and it was not generated in this build. Look into the build folder for other generated codecs.
+            If there are none, the processor does not run. If only this one is missing, a component of its record has no annotation.</p>
+        <p>The chapter <a href="set-up-the-annotation-processor.topic" anchor="codec-is-missing">Find out why a codec is missing</a>
+            has the correction for each case.</p>
+    </chapter>
+    <chapter title="No codec is generated for ...: its component ... carries no annotation" id="no-codec-is-generated">
+        <p>This is a note, not an error. The processor found <code>@PacketType</code>, but one component does not say how it is read.</p>
+        <p>Annotate the component that the note names. If no annotation fits its type, for example a map, write the codec by hand. Remove
+            <code>@PacketType</code> in that case, and the note disappears.</p>
+    </chapter>
+    <chapter title="AC5000: ... and cannot decode the declared type" id="ac5000">
+        <p>The annotation and the type of a component contradict each other. A frequent case is <code>VAR_INT</code> on a
+            <code>long</code>:</p>
+        <code-block lang="plain text">AC5000: @Wire(Wire.Encoding.VAR_INT) on component id of
+com.example.P names PacketBuffer.readVarInt, which produces int
+and cannot decode the declared type long.</code-block>
+        <p>Choose the encoding of the type, here <code>VAR_LONG</code>, or change the type. The
+            <a href="annotations.topic">table of annotations</a> shows which ones belong together.</p>
+    </chapter>
+    <chapter title="AC5003: ... names a repetition of ..., which the declared type ... is not" id="ac5003">
+        <p>An <code>@Element</code> annotation needs a component of the type <code>java.util.List</code> with matching elements. Arrays,
+            sets, <code>ArrayList</code>, and lists of lists are refused.</p>
+        <p>Declare the component as a <code>List</code>. If it already is one, compare its element type with the encoding:
+            <code>VAR_INT</code> belongs to <code>List&lt;Integer&gt;</code>.</p>
+    </chapter>
+    <chapter title="AC5004: ... is annotated as a packet, but it is not a record" id="ac5004">
+        <p>The processor generates codecs for records only, because a record states the order of its fields. Turn the class into a
+            record, or remove <code>@PacketType</code> and <a href="write-a-packet-and-its-codec.topic">write its codec by hand</a>.</p>
+    </chapter>
+    <chapter title="AC1000: Packet ... is registered in phase ..., which this definition has not declared" id="ac1000">
+        <p>Either the call of <code>declarePhase</code> is missing or stands after <code>register</code>, or one of the two names has a
+            spelling mistake. Compare the name in the message with your declarations.</p>
+        <p>Keep each <code>PhaseId</code> in one constant. With annotations, take it from the generated method <code>phase()</code>, and
+            compare the text in <code>@PacketType</code> with the constant.</p>
+    </chapter>
+    <chapter title="AC1001: Packet id ... is already registered in phase ..." id="ac1001">
+        <p>Two packets of one phase and direction have the same id. The message names the packet that has it already. Give the
+            new packet a free id, and do not change the older one: a program that is in use still sends it.</p>
+        <p>The same id in another phase or in the other direction is allowed. See
+            <a href="build-the-protocol-table.topic" anchor="choose-the-ids">how to choose the ids</a>.</p>
+    </chapter>
+    <chapter title="AC1003: Packet ... dispatches to ..., but it is registered against ..." id="ac1003">
+        <p>The listener in <code>register</code> is not the one that the packet class names in <code>Packet&lt;...&gt;</code>. This
+            happens when a registration is copied from another packet. Pass the interface that stands in the
+            <code>implements</code> clause of the packet.</p>
+    </chapter>
+    <chapter title="AC1008: The codec registered for packet ... decodes ..." id="ac1008">
+        <p>The packet class and the codec in one call of <code>register</code> belong to different packets. Compare both names in the
+            message, and correct the one that was copied.</p>
+    </chapter>
+    <chapter title="AC1016: This definition does not say which phase a connection starts in" id="ac1016">
+        <p>Call <code>declareInitialPhase</code> once before <code>build()</code>, also if there is only one phase. If the message
+            says that the start is declared twice, remove one of the calls. If it names a phase that is not declared, add
+            <code>declarePhase</code> for it.</p>
+    </chapter>
+    <chapter title="AC1019: Phase ... is not the phase a connection starts in and no transition ... enters it" id="ac1019">
+        <p>No connection can ever reach this phase, so its packets would never be used. In most cases, a transition is missing. Declare it
+            with <code>declareTransition</code>, from the phase before it. Then
+            <a href="move-to-the-next-phase.topic">move both ends</a> at the right packet.</p>
+        <p>If you wrote the names in the wrong order, the phase has a way out and no way in. Swap them.</p>
+    </chapter>
+    <chapter title="AC5016: ... names no wire encoding this framework has" id="ac5016">
+        <p>A word in a schema file is not the name of an encoding. The line and the column in the message point to it. Encodings are
+            written in capital letters, such as <code>VAR_INT</code>. Types of Java, such as <code>int</code>, are not encodings.</p>
+        <p>The same code reports a direction that is not <code>TO_ACCEPTOR</code> or <code>TO_INITIATOR</code>.</p>
+    </chapter>
+    <chapter title="AC5010: This declaration states ... words, which no form of it takes" id="ac5010">
+        <p>A line of a schema file has a word too few or too many. The most frequent cause is a missing maximum, such as
+            <code>text name</code> instead of <code>text name 64</code>. A comment at the end of a line also counts as words. Put it
+            on a line of its own.</p>
+    </chapter>
+    <chapter title="AC5007: A schema file's first line is its version marker" id="ac5007">
+        <p>The first line has to be exactly <code>connex schema 1</code>. Look for a comment, an empty line, or a space before it. If the
+            line looks right, your editor has saved an invisible byte order mark at the start. Save the file as UTF-8 without it.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="diagnostic-codes.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="runtime-problems-and-fixes.topic"/>
+        </category>
+    </seealso>
+</topic>

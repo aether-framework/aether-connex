@@ -4,6 +4,7 @@ import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** One measurement. */
+// @start region="generate-code-from-a-schema-file-record"
 public record Reading(
         int number,
         int tenthsOfDegree)
@@ -20,3 +21,4 @@ public record Reading(
         listener.onReading(this);
     }
 }
+// @end

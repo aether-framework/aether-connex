@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="generate-code-from-a-schema-file" title="Generate code from a schema file">
+    <link-summary id="summary">Write a small program that turns a schema file into codecs, run it from Maven or Gradle before compilation, and add the packet records.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Call the parser and the code generator of <code>%apt%</code> from a small program, and let your build run it before it compiles.
+        The annotation processor does not read schema files. The example uses the
+        <a href="write-a-schema-file.topic">schema file</a> of a weather station:</p>
+    <code-block lang="plain text">src/main/connex/station.connex    the schema file
+src/build/SchemaCompiler.java     the program
+src/main/java/                    records and listeners</code-block>
+    <chapter title="Write the program" id="write-the-program">
+        <p>The program gets the output folder and the schema files as arguments. For each file it prints all mistakes, or it writes
+            the codecs. The two numbers in <code>Parser.parse</code> limit the lines of a file and the characters of a line:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-main.java"/>
+        <p>The exit code 1 stops the build after a mistake. The second method writes one Java file for each packet, into the folder
+            of its package:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-write.java"/>
+        <p>Both methods belong into the class <code>SchemaCompiler</code>. It imports <code>Grammar</code>, <code>Parser</code>, and
+            <code>SchemaCodeGenerator</code> from the package <code>de.splatgames.aether.connex.apt.idl</code>.</p>
+    </chapter>
+    <chapter title="Run it before compilation" id="run-it">
+        <p>Java runs a single source file without compiling it first, so the build only needs the command <code>java</code> in
+            version %java%. This step runs the program and adds its output to the sources of your project:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml" src="regions/generate-code-from-a-schema-file-maven.xml"/>
+                <p>The plugin gets the two artifacts as dependencies of its own. The property <code>connex.version</code> holds the
+                    version of %product%:</p>
+                <code-block lang="xml" src="regions/generate-code-from-a-schema-file-maven-dependencies.xml"/>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <p>The variable <code>connex</code> holds the text <code>%group%:aether-connex</code>:</p>
+                <code-block lang="kotlin" src="regions/generate-code-from-a-schema-file-gradle.kts"/>
+            </tab>
+        </tabs>
+        <p>The artifact <code>%apt%</code> is on the class path of this step only. Your program does not depend on it.</p>
+    </chapter>
+    <chapter title="Write the record of each packet" id="write-the-record">
+        <p>The generated codec calls the constructor of a record that you write. It has the name from the schema file, the same
+            package, and the same fields in the same order:</p>
+        <code-block lang="java" src="regions/generate-code-from-a-schema-file-record.java"/>
+        <p>A missing field or a wrong type stops the compiler. Two fields of the same type in another order do not, and neither does
+            a <code>write</code> method in another order. The values then arrive under the wrong names, so
+            <a href="generate-a-codec-from-a-record.topic" anchor="check-the-order">test each codec with generated values</a>.</p>
+        <p>Then register <code>ReadingCodec</code> in the
+            <a href="build-the-protocol-table.topic">protocol table</a>, like any generated codec.</p>
+    </chapter>
+    <chapter title="Check the build" id="check-the-build">
+        <p>Build the project once and look for the new files:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="shell">mvn compile
+find target/generated-sources/connex -name "*.java"</code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="shell">./gradlew classes
+find build/generated/connex -name "*.java"</code-block>
+            </tab>
+        </tabs>
+        <p>There is one codec for each <code>packet</code> line. Next, change an encoding in the schema file to a word that does not
+            exist. The build has to fail and name the line:</p>
+        <code-block lang="plain text" src="samples/schema/broken/message.txt"/>
+        <p>If the compiler reports <code>cannot find symbol</code> for a codec instead, the step did not run, or its output folder is not
+            a source folder.</p>
+    </chapter>
+    <chapter title="Remove a packet" id="remove-a-packet">
+        <p>The program writes files and deletes none. After you remove or rename a packet, clean the build folder. Otherwise, the old
+            codec stays there, and the compiler reports that its record is missing.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="choose-how-to-declare-packets.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="schema-file-format.topic"/>
+        </category>
+    </seealso>
+</topic>
