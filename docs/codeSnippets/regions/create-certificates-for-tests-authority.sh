@@ -1,3 +1,4 @@
+umask 077
 export STOREPASS=changeit
 
 keytool -genkeypair -alias authority -keyalg EC -groupname secp256r1 \

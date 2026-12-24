@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.examples.docs.tls;
 
 import de.splatgames.aether.connex.PipelineSlots;
 import de.splatgames.aether.connex.crypto.CryptoStage;
+import de.splatgames.aether.connex.examples.docs.station.Login;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.Channel;
 import io.netty.handler.ssl.ClientAuth;
@@ -55,6 +56,15 @@ public final class ClientCertificates {
     // @end
 
     // @start region="start-tls-after-a-first-packet-name"
+    /** Whether the certificate of the peer names the station of the login. */
+    static boolean belongsTo(Channel channel, Login login) {
+        try {
+            return stationName(channel).equals("CN=" + login.station());
+        } catch (SSLPeerUnverifiedException missing) {
+            return false;
+        }
+    }
+
     static String stationName(Channel channel) throws SSLPeerUnverifiedException {
         SslHandler tls = (SslHandler) channel.pipeline()
                 .get(PipelineSlots.ENCRYPTION_HANDOVER);

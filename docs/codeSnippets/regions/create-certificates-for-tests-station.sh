@@ -1,3 +1,5 @@
+umask 077
+rm -f station.p12
 keytool -genkeypair -alias station -keyalg EC -groupname secp256r1 \
   -dname "CN=north-pier" -keystore station.p12 -storepass:env STOREPASS
 keytool -certreq -alias station -file station.csr \

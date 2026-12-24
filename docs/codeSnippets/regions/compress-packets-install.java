@@ -1,6 +1,6 @@
 static Connection install(ConnexChannel connex, Channel channel,
         BiFunction<Connection, CompressionHandler, PacketListener> listeners,
-        Consumer<Throwable> failures) {
+        Consumer<String> failures) {
     CompressionHandler compression = new CompressionHandler();
     Connection connection = connex.install(channel,
             (phase, established) -> listeners.apply(established, compression));

@@ -5,54 +5,64 @@
        id="create-certificates-for-tests" title="Create certificates for development">
     <link-summary id="summary">Make a small certificate authority and a certificate for localhost with keytool, so that TLS works on your machine with all checks on.</link-summary>
     <web-summary rel="summary"/>
-    <p>Create a small certificate authority of your own with <code>keytool</code>, and let it sign a certificate for
-        <code>localhost</code>. All checks of the client then stay on.</p>
-    <p>These commands of the JDK create the authority and a file for the clients:</p>
+    <p>Create a small certificate authority of your own with <code>keytool</code> from the JDK, and let it sign a certificate for
+        <code>localhost</code>. All checks of the client then stay on. These commands create the authority and a file for the clients:</p>
     <code-block lang="shell" src="regions/create-certificates-for-tests-authority.sh"/>
-    <p>The password comes from an environment variable, because a password in the command line is visible in the list of processes. On
-        Windows, set the variable with <code>set</code> and write each command on one line.</p>
+    <p>Use these files only on your own machines and in tests.</p>
+    <p>The first line makes the new files readable only for you, because everybody who can read a key can use it. Choose a password of your own
+        instead of <code>changeit</code>. It comes from an environment variable, because a password in the command line is visible in the list of
+        processes.</p>
+    <p>Windows has no <code>umask</code>: work in a folder of your user profile, which other accounts cannot read. Set the variable with <code>set</code>,
+        delete files with <code>del</code>, and write each command on one line.</p>
     <chapter title="Sign a certificate for the server" id="sign-a-server-certificate">
         <p>The server gets a key of its own and asks the authority for a signature. The last two commands store the result next to
-            the key:</p>
+            the key. This block writes a private key too, so it also starts with <code>umask 077</code>:</p>
         <code-block lang="shell" src="regions/create-certificates-for-tests-server.sh"/>
         <p>The option <code>san</code> lists the names and addresses under which clients connect. It belongs to the command
             <code>-gencert</code>: the authority decides which names it confirms. Add the name of a container or a test machine there, for
             example <code>dns:collector</code>.</p>
-        <p>The certificate is valid for 30 days. After that, delete <path>server.p12</path> and run these commands again. The
-            clients notice nothing, because the authority stays the same.</p>
+        <p>The certificate is valid for 30 days. After that, run these commands again and restart the server. The clients notice nothing, because the
+            authority stays the same.</p>
+        <p>The authority itself is valid for one year. After that, create all files again.</p>
     </chapter>
     <chapter title="Use the files on both ends" id="use-the-files">
         <p>Three of the new files matter:</p>
         <table>
             <tr><td>File</td><td>Contains</td><td>Used by</td></tr>
-            <tr><td><path>server.p12</path></td><td>the key and certificate of the server, alias <code>server</code></td><td>the server</td></tr>
-            <tr><td><path>trust.p12</path></td><td>the certificate of the authority</td><td>every client</td></tr>
+            <tr><td><path>server.p12</path></td><td>the key and certificate of the server, alias <code>server</code></td><td><a href="encrypt-a-server-with-tls.topic" anchor="load-the-key">the server</a></td></tr>
+            <tr><td><path>trust.p12</path></td><td>the certificate of the authority</td><td><a href="connect-a-client-with-tls.topic" anchor="choose-whom-to-trust">every client</a></td></tr>
             <tr><td><path>authority.p12</path></td><td>the key of the authority</td><td>only these commands</td></tr>
         </table>
-        <p>The server <a href="encrypt-a-server-with-tls.topic" anchor="load-the-key">reads its key</a> from <path>server.p12</path>. The client
-            <a href="connect-a-client-with-tls.topic" anchor="choose-whom-to-trust">trusts</a> the authority in <path>trust.p12</path>. Take both
-            paths from your configuration. In production the same code then reads other files.</p>
         <warning><p>Keep these files out of the repository and out of production. Whoever has <path>authority.p12</path> can
             pretend to be any server to a client that trusts it.</p></warning>
     </chapter>
-    <chapter title="Check that the certificate works" id="check-the-certificate">
-        <p>Start the server and let <code>openssl</code> check it:</p>
-        <code-block lang="shell">openssl s_client -connect localhost:4711 \
-  -CAfile authority.crt -verify_hostname localhost</code-block>
-        <p>The output contains <code>Verification: OK</code>. Then test the opposite: connect a client that trusts only the
-            authorities of the JDK. It must refuse the server with a message that contains
+    <chapter title="What differs in production" id="development-and-production">
+        <p>The code of the server stays the same and reads another file. The client needs another call:</p>
+        <table>
+            <tr><td>Question</td><td>Development</td><td>Production</td></tr>
+            <tr><td>Who signs</td><td>your test authority</td><td>a public authority, or that of your company</td></tr>
+            <tr><td>The server reads</td><td><path>server.p12</path> from these commands</td><td>a PKCS12 file made from the delivered certificate</td></tr>
+            <tr><td>The client trusts</td><td><code>in(file, password)</code> with <path>trust.p12</path></td><td><code>ofTheJdk()</code>, or <code>in(file, password)</code> with the authority of your company</td></tr>
+            <tr><td>Names in the certificate</td><td><code>localhost</code>, <code>127.0.0.1</code></td><td>the host name that clients connect to</td></tr>
+        </table>
+        <p>Choose the trust of the client by configuration, and never add the test authority in production.</p>
+    </chapter>
+    <chapter title="Check that a client can refuse it" id="check-the-certificate">
+        <p>Start the server and <a href="encrypt-a-server-with-tls.topic" anchor="check-from-outside">check it with openssl</a>. The output contains
+            <code>Verification: OK</code>.</p>
+        <p>Then test the opposite: connect a client that trusts only the authorities of the JDK. It must refuse the server with a message that contains
             <code>unable to find valid certification path to requested target</code>.</p>
     </chapter>
     <chapter title="Why not one self-signed certificate" id="why-not-self-signed">
-        <p>A certificate that signs itself needs fewer commands, but the client must then trust that one certificate. Java does not check
-            the dates of a certificate that is itself in the trust store. A test with an expired one passes, and the
-            same mistake fails in production.</p>
+        <p>A test with a self-signed certificate passes even after it has expired, and the same mistake fails in production. The client must
+            trust that one certificate itself, and Java does not check the dates of a certificate in the trust store.</p>
         <p>With an authority, the client checks the signature, the name, and the dates of the server's certificate.</p>
     </chapter>
     <chapter title="Create a certificate for a client" id="certificate-for-a-client">
         <p>You need this only if the server <a href="start-tls-after-a-first-packet.topic">asks clients for a certificate</a>. The
             commands are the same, with a name instead of an address:</p>
         <code-block lang="shell" src="regions/create-certificates-for-tests-station.sh"/>
-        <p>The option <code>eku=clientAuth</code> limits the certificate to clients. Nobody can run a server with it.</p>
+        <p>The option <code>eku=clientAuth</code> limits the certificate to clients. Nobody can run a server with it. The certificate of the server has
+            <code>eku=serverAuth</code> for the same reason: nobody can log in as a station with it.</p>
     </chapter>
 </topic>

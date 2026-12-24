@@ -15,7 +15,7 @@
             <a href="how-encryption-fits-in.topic" summary="When encryption begins, and what it covers."/>
             <a href="encrypt-a-server-with-tls.topic" summary="Give your server a key and a certificate."/>
             <a href="connect-a-client-with-tls.topic" summary="Trust the right server, and no other."/>
-            <a href="create-certificates-for-tests.topic" summary="Use TLS on your own machine with all checks on."/>
+            <a href="create-certificates-for-tests.topic" summary="Make certificates for your own machine and for tests."/>
             <a href="start-tls-after-a-first-packet.topic" summary="Ask clients for a certificate, or encrypt after a first packet."/>
             <a href="compress-packets.topic" summary="Make long text and lists smaller."/>
         </primary>
@@ -29,6 +29,7 @@
                 <group><title>Older and newer programs</title>
                     <a href="let-both-ends-agree-on-a-version.topic" summary="Find out which version the peer speaks."/>
                     <a href="accept-packets-of-an-older-version.topic" summary="Turn an old packet into the new one."/>
+                    <a href="migrate-packets-with-datafixers.topic" summary="Let your existing data fixes update old packets."/>
                     <a href="roll-out-a-new-protocol-version.topic" summary="Decide who updates first."/>
                 </group>
             </links>

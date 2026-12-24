@@ -6,10 +6,10 @@ final class CollectorChannel extends ChannelInitializer<Channel> {
             StationProtocol.MAX_FRAME_LENGTH);
     private final CryptoStage tls;
     private final ListenerFactory listeners;
-    private final Consumer<Throwable> failures;
+    private final Consumer<String> failures;
 
     CollectorChannel(CryptoStage tls, ListenerFactory listeners,
-                     Consumer<Throwable> failures) {
+                     Consumer<String> failures) {
         this.tls = tls;
         this.listeners = listeners;
         this.failures = failures;

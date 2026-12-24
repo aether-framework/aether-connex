@@ -18,21 +18,37 @@ import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.NotSslRecordException;
+import io.netty.handler.ssl.SslHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.KeyStoreException;
+import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
+import java.security.cert.PKIXParameters;
 import java.security.cert.X509Certificate;
+import java.util.HexFormat;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.X509TrustManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,12 +57,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Timeout(60)
 class TlsTest {
 
+    private static final String SSL = "javax.net.ssl.SSL";
+    private static final String HANDSHAKE = "javax.net.ssl.SSLHandshakeException: ";
     private static final InetSocketAddress ANY_PORT =
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
     private final BlockingQueue<Reading> readings = new LinkedBlockingQueue<>();
-    private final BlockingQueue<Throwable> atServer = new LinkedBlockingQueue<>();
-    private final BlockingQueue<Throwable> atClient = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> atServer = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> atClient = new LinkedBlockingQueue<>();
 
     @Test
     void aStationReportsOverTls() throws Exception {
@@ -94,6 +112,72 @@ class TlsTest {
     }
 
     @Test
+    void aCertificateWithoutNamesIsRefused() throws Exception {
+        final Path unnamed = TestCertificates.signedFor("CN=collector", "unnamed.p12");
+        assertRefused(unnamed, "localhost", "(certificate_unknown) No name matching localhost found",
+                "(certificate_unknown) Received fatal alert: certificate_unknown");
+        assertRefused(unnamed, "127.0.0.1", "(certificate_unknown) No subject alternative names present",
+                "(certificate_unknown) Received fatal alert: certificate_unknown");
+    }
+
+    @Test
+    void aTrustStoreWithoutAnAuthorityIsNoticedAtTheStart(@TempDir final Path folder) throws Exception {
+        final KeyStore empty = KeyStore.getInstance("PKCS12");
+        empty.load(null, null);
+        final Path file = folder.resolve("trust.p12");
+        try (OutputStream out = Files.newOutputStream(file)) {
+            empty.store(out, TestCertificates.PASSWORD);
+        }
+        assertThatThrownBy(() -> TrustedAuthorities.in(file, TestCertificates.PASSWORD))
+                .isInstanceOf(KeyStoreException.class).hasMessageStartingWith("No authority in ");
+        assertThatThrownBy(() -> new PKIXParameters(empty))
+                .hasMessage("the trustAnchors parameter must be non-empty");
+        assertRefused(TlsCryptoStage.forInitiator(TrustedAuthorities.trustManager(empty)),
+                TestCertificates.file("server.p12"), "localhost", "(internal_error) Unhandled exception",
+                "(internal_error) Received fatal alert: internal_error");
+    }
+
+    @Test
+    void aWrongAliasOrPasswordIsNoticedAtTheStart() {
+        final Path file = TestCertificates.file("server.p12");
+        assertThatThrownBy(() -> ServerKey.read(file, "collector", TestCertificates.PASSWORD))
+                .isInstanceOf(KeyStoreException.class).hasMessage("No key collector in " + file);
+        assertThatThrownBy(() -> ServerKey.read(file, "server", "guessed".toCharArray()))
+                .isInstanceOf(IOException.class).hasMessage("keystore password was incorrect");
+    }
+
+    @Test
+    void aClientThatKnowsOnlyAnOldVersionIsRefused() throws Exception {
+        try (SecureCollector collector = collector(serverTls(TestCertificates.file("server.p12")));
+                SSLSocket socket = (SSLSocket) SSLContext.getDefault().getSocketFactory()
+                        .createSocket(InetAddress.getLoopbackAddress(), collector.port())) {
+            socket.setSoTimeout(5_000);
+            socket.setEnabledProtocols(new String[] {"TLSv1.2"});
+            assertThatThrownBy(socket::startHandshake).isInstanceOf(IOException.class);
+            assertThat(this.atServer.poll(5, TimeUnit.SECONDS)).isEqualTo(HANDSHAKE
+                    + "(protocol_version) The client supported protocol versions [TLSv1.2] are not accepted by server "
+                    + "preferences [TLSv1.3]");
+        }
+    }
+
+    @Test
+    void aConnectionThatCannotBeInstalledIsClosed() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                SecureStation station = new SecureStation(handover -> {
+                    throw new IllegalStateException("no stage");
+                })) {
+            server.setSoTimeout(5_000);
+            assertThatThrownBy(() -> station.connect("localhost", server.getLocalPort(),
+                    (phase, connection) -> new Station(connection, new CompletableFuture<>(), answer -> { }),
+                    this.atClient::add)).hasRootCauseMessage("no stage");
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5_000);
+                assertThat(accepted.getInputStream().read()).isEqualTo(-1);
+            }
+        }
+    }
+
+    @Test
     void anExpiredCertificateIsRefused() throws Exception {
         assertRefused(TestCertificates.signed("expired.p12", "-ext", "san=dns:localhost", "-startdate", "-10d",
                         "-validity", "5"), "localhost",
@@ -112,17 +196,41 @@ class TlsTest {
     }
 
     @Test
-    void aClientWithoutTlsIsDisconnected() throws Exception {
-        try (SecureCollector collector = collector(serverTls(TestCertificates.file("server.p12")));
-                Socket socket = new Socket(InetAddress.getLoopbackAddress(), collector.port())) {
-            socket.setSoTimeout(5_000);
-            socket.getOutputStream().write(new byte[] {5, 0, 3, 'a', 'd', 'a'});
-            socket.getOutputStream().flush();
-            final Throwable failure = this.atServer.poll(5, TimeUnit.SECONDS);
-            assertThat(failure).hasRootCauseInstanceOf(NotSslRecordException.class);
-            assertThat(failure).hasRootCauseMessage("not an SSL/TLS record: 050003616461");
+    void theTokenOfAClientWithoutTlsIsNotReported() throws Exception {
+        final CompletableFuture<Connection> closed = new CompletableFuture<>();
+        try (SecureCollector collector = collector(serverTls(TestCertificates.file("server.p12")))) {
+            final Connection station = Connex.client(StationProtocol.create(),
+                    new InetSocketAddress(InetAddress.getLoopbackAddress(), collector.port()),
+                    StationProtocol.MAX_FRAME_LENGTH, (phase, connection) ->
+                            new Station(connection, new CompletableFuture<>(), answer -> { }));
+            station.onClose(closed::complete);
+            station.send(new Login("north-pier", "secret"));
+            closed.get(5, TimeUnit.SECONDS);
+            assertThat(this.atServer.poll(5, TimeUnit.SECONDS)).isEqualTo("The peer did not send TLS");
+            assertThat(this.atServer).isEmpty();
             assertThat(this.readings).isEmpty();
         }
+    }
+
+    @Test
+    void theTextOfNettyWouldContainTheToken() {
+        final EmbeddedChannel channel = new EmbeddedChannel(new SslHandler(serverEngine()));
+        final String token = HexFormat.of().formatHex("secret".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> channel.writeInbound(
+                Unpooled.copiedBuffer("north-pier secret", StandardCharsets.UTF_8)))
+                .hasRootCauseInstanceOf(NotSslRecordException.class)
+                .satisfies(failure -> {
+                    assertThat(failure).hasMessageContaining("not an SSL/TLS record: ").hasMessageContaining(token);
+                    assertThat(ConnectionFailures.line(failure)).isEqualTo("The peer did not send TLS");
+                    assertThat(ConnectionFailures.line(failure.getCause())).isEqualTo("The peer did not send TLS");
+                });
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aReportIsOneShortLine() {
+        assertThat(ConnectionFailures.line(new IllegalStateException("first\nsecond" + "x".repeat(1000))))
+                .hasSize(300).startsWith("java.lang.IllegalStateException: first second");
     }
 
     @Test
@@ -162,6 +270,16 @@ class TlsTest {
                 .hasMessageContaining("is not a javax.net.ssl.X509ExtendedTrustManager");
     }
 
+    private static SSLEngine serverEngine() {
+        try {
+            final SSLEngine engine = SSLContext.getDefault().createSSLEngine();
+            engine.setUseClientMode(false);
+            return engine;
+        } catch (final NoSuchAlgorithmException missing) {
+            throw new IllegalStateException(missing);
+        }
+    }
+
     private void assertRefused(final Path key, final String host, final String client, final String server)
             throws Exception {
         assertRefused(clientTls(), key, host, client, server);
@@ -175,15 +293,13 @@ class TlsTest {
                     new Station(established, new CompletableFuture<>(), answer -> { }), this.atClient::add);
             connection.onClose(closed::complete);
             closed.get(5, TimeUnit.SECONDS);
-            assertThat(this.atClient.poll(5, TimeUnit.SECONDS)).hasCauseInstanceOf(SSLHandshakeException.class)
-                    .cause().hasMessage(client);
-            assertThat(this.atServer.poll(5, TimeUnit.SECONDS)).hasCauseInstanceOf(SSLHandshakeException.class)
-                    .cause().hasMessage(server);
+            assertThat(this.atClient.poll(5, TimeUnit.SECONDS)).startsWith(SSL).endsWith("Exception: " + client);
+            assertThat(this.atServer.poll(5, TimeUnit.SECONDS)).startsWith(SSL).endsWith("Exception: " + server);
         }
     }
 
     private SecureCollector collector(final CryptoStage tls) throws Exception {
-        return new SecureCollector(ANY_PORT, tls, collectorListeners(), this.atServer::add);
+        return new SecureCollector(ANY_PORT, new CollectorChannel(tls, collectorListeners(), this.atServer::add));
     }
 
     private ListenerFactory collectorListeners() {

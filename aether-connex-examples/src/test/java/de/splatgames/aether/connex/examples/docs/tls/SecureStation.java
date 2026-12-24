@@ -26,22 +26,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** A client that speaks TLS from the first byte. */
+// @start region="connect-a-client-with-tls-fields"
 public final class SecureStation implements AutoCloseable {
 
     private final Protocol protocol = SecureProtocol.create();
-    private final ConnexChannel connex = ConnexChannel.forProtocol(this.protocol,
-            PacketDirection.TO_INITIATOR, StationProtocol.MAX_FRAME_LENGTH);
-    private final CryptoStage tls;
-
-    public SecureStation(final CryptoStage tls) {
-        this.tls = tls;
-    }
-
-    // @start region="connect-a-client-with-tls-fields"
+    private final ConnexChannel connex = ConnexChannel.forProtocol(
+            this.protocol, PacketDirection.TO_INITIATOR,
+            StationProtocol.MAX_FRAME_LENGTH);
     private final TransportDriver transport = Transports.select();
     private final EventLoopGroup group =
             new MultiThreadIoEventLoopGroup(1,
                     this.transport.ioHandlerFactory());
+    private final CryptoStage tls;
+
+    public SecureStation(CryptoStage tls) {
+        this.tls = tls;
+    }
 
     @Override
     public void close() {
@@ -52,17 +52,22 @@ public final class SecureStation implements AutoCloseable {
 
     // @start region="connect-a-client-with-tls-install"
     public Connection connect(String host, int port, ListenerFactory listeners,
-                              Consumer<Throwable> failures)
+                              Consumer<String> failures)
             throws IOException, InterruptedException, ExecutionException {
         Channel channel = open(host, port);
-        return channel.eventLoop().submit(() -> {
-            CryptoInstaller.handOverBeforeInstalling(channel, this.protocol,
-                    this.tls, CryptoHandover.Role.INITIATOR);
-            Connection connection = this.connex.install(channel, listeners);
-            channel.pipeline().addLast(new ConnectionFailures(failures));
-            channel.config().setAutoRead(true);
-            return connection;
-        }).get();
+        try {
+            return channel.eventLoop().submit(() -> {
+                CryptoInstaller.handOverBeforeInstalling(channel, this.protocol,
+                        this.tls, CryptoHandover.Role.INITIATOR);
+                Connection connection = this.connex.install(channel, listeners);
+                channel.pipeline().addLast(new ConnectionFailures(failures));
+                channel.config().setAutoRead(true);
+                return connection;
+            }).get();
+        } catch (InterruptedException | ExecutionException failure) {
+            channel.close();
+            throw failure;
+        }
     }
     // @end
 
@@ -75,8 +80,13 @@ public final class SecureStation implements AutoCloseable {
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 5_000)
                 .option(ChannelOption.AUTO_READ, false)
                 .handler(new ChannelInboundHandlerAdapter())
-                .connect(new InetSocketAddress(host, port))
-                .await();
+                .connect(new InetSocketAddress(host, port));
+        try {
+            connected.await();
+        } catch (InterruptedException stopped) {
+            connected.channel().close();
+            throw stopped;
+        }
         if (!connected.isSuccess()) {
             throw new IOException("Cannot connect", connected.cause());
         }

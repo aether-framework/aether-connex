@@ -22,6 +22,7 @@ record GreetingStation(Connection connection, TlsSwitch encryption,
 
     @Override
     public void onLoginAccepted(LoginAccepted answer) {
+        this.encryption.loggedIn();
         this.ready.complete(answer);
     }
 }

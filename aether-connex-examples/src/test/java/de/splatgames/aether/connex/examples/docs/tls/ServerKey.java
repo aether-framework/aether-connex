@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
@@ -21,6 +22,9 @@ public record ServerKey(PrivateKey key, X509Certificate[] chain) {
         KeyStore store = KeyStore.getInstance("PKCS12");
         try (InputStream in = Files.newInputStream(file)) {
             store.load(in, password);
+        }
+        if (!store.isKeyEntry(alias)) {
+            throw new KeyStoreException("No key " + alias + " in " + file);
         }
         X509Certificate[] chain = Arrays
                 .stream(store.getCertificateChain(alias))

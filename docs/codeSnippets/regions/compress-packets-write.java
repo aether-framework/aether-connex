@@ -4,9 +4,25 @@ public final class CompressionHandler extends ChannelDuplexHandler {
             ReportProtocol.THRESHOLD, ReportProtocol.MAX_PACKET_LENGTH);
     private boolean begun;
     private boolean refused;
+    private ChannelHandlerContext context;
+
+    @Override
+    public void handlerAdded(ChannelHandlerContext added) {
+        this.context = added;
+    }
 
     public void begin() {
-        this.begun = true;
+        beginAfter(() -> { });
+    }
+
+    /** Sends the last uncompressed packet, and begins directly behind it. */
+    public void beginAfter(Runnable lastPacket) {
+        if (this.context.executor().inEventLoop()) {
+            lastPacket.run();
+            this.begun = true;
+        } else {
+            this.context.executor().execute(() -> beginAfter(lastPacket));
+        }
     }
 
     @Override

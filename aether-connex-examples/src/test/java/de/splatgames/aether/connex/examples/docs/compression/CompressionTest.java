@@ -5,6 +5,7 @@ import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.compression.CompressionStage;
 import de.splatgames.aether.connex.crypto.CryptoHandover;
 import de.splatgames.aether.connex.crypto.CryptoInstaller;
@@ -42,7 +43,7 @@ class CompressionTest {
             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
 
     private final BlockingQueue<Report> reports = new LinkedBlockingQueue<>();
-    private final BlockingQueue<Throwable> failures = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> failures = new LinkedBlockingQueue<>();
 
     @Test
     void aReportIsCompressedAndEncrypted() throws Exception {
@@ -62,7 +63,8 @@ class CompressionTest {
                 CryptoInstaller.handOverBeforeInstalling(channel, ReportProtocol.create(), serverTls,
                         CryptoHandover.Role.ACCEPTOR);
                 CompressedChannel.install(serverSide, channel, (connection, compression) ->
-                        new ReportCollector(connection, compression, CompressionTest.this.reports::add),
+                        new ReportCollector(connection, compression,
+                                new Login("north-pier", "secret")::equals, CompressionTest.this.reports::add),
                         CompressionTest.this.failures::add);
             }
         }); SecureStation station = new SecureStation(clientTls)) {
@@ -79,6 +81,44 @@ class CompressionTest {
             connection.send(new Login("north-pier", "secret"));
             assertThat(stored.get(5, TimeUnit.SECONDS)).isEqualTo(new ReportStored(text.length()));
             assertThat(this.reports.poll(5, TimeUnit.SECONDS)).isEqualTo(new Report(text));
+        }
+        assertThat(this.failures).isEmpty();
+    }
+
+    /** The login runs beside the event loop, so nothing but the order of its calls keeps both ends in step. */
+    @Test
+    void compressionBeginsInTimeBehindAnOffloadedLogin() throws Exception {
+        final String text = "12:00 -12.5 degrees\n".repeat(100);
+        final Protocol protocol = WaitingCollector.protocol();
+        final ConnexChannel serverSide = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
+                ReportProtocol.MAX_FRAME_LENGTH);
+        final ConnexChannel clientSide = ConnexChannel.forProtocol(protocol, PacketDirection.TO_INITIATOR,
+                ReportProtocol.MAX_FRAME_LENGTH);
+        try (SecureCollector collector = new SecureCollector(ANY_PORT, new ChannelInitializer<>() {
+            @Override
+            protected void initChannel(final Channel channel) {
+                CompressedChannel.install(serverSide, channel, (connection, compression) ->
+                        new WaitingCollector(connection, compression,
+                                new Login("north-pier", "secret")::equals, CompressionTest.this.reports::add),
+                        CompressionTest.this.failures::add);
+            }
+        }); SecureStation station = new SecureStation(handover -> null)) {
+            for (int run = 1; run <= 300; run++) {
+                final CompletableFuture<ReportStored> stored = new CompletableFuture<>();
+                final Channel channel = station.open("localhost", collector.port());
+                final Connection connection = channel.eventLoop().submit(() -> {
+                    final Connection installed = CompressedChannel.install(clientSide, channel,
+                            (established, compression) -> new WaitingStation(established, compression, text, stored),
+                            this.failures::add);
+                    channel.config().setAutoRead(true);
+                    return installed;
+                }).get(5, TimeUnit.SECONDS);
+                connection.send(new Login("north-pier", "secret"));
+                assertThat(stored).as("run %d, failures %s", run, this.failures)
+                        .succeedsWithin(5, TimeUnit.SECONDS).isEqualTo(new ReportStored(text.length()));
+                assertThat(this.reports.poll(5, TimeUnit.SECONDS)).isEqualTo(new Report(text));
+                connection.close();
+            }
         }
         assertThat(this.failures).isEmpty();
     }

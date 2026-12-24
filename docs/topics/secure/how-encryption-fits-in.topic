@@ -20,10 +20,11 @@
             in front, and the TLS handler encrypts the result. At the other end, the TLS handler comes first, and
             Connex sees only decrypted bytes.</p>
         <p>Packets, codecs, and listeners therefore stay as they are, and so do all limits. What changes is how
-            each end opens its connections. Both ends must do it. A client without TLS gets no answer from a server with TLS, only a
+            each end opens its connections: <code>Connex.server</code> and <code>Connex.client</code> cannot use TLS, so
+            <a href="how-encryption-fits-in.topic" anchor="what-you-have-to-write">each end needs a Netty bootstrap</a>. A client without TLS gets no answer from a server with TLS, only a
             closed connection.</p>
-        <p>A TLS connection begins with a handshake, in which the ends agree on keys. You do not have to wait for it. Packets that you
-            send earlier stay in memory until it is finished. If it fails, the connection closes and those packets are lost.</p>
+        <p>A TLS connection begins with a handshake, in which the ends agree on keys. You can send right after connecting: the packets
+            stay in memory until the handshake is finished. If it fails, the connection closes and those packets are lost.</p>
     </chapter>
     <chapter title="A phase requires encryption but does not start it" id="security-level">
         <p>Each <tooltip term="phase">phase</tooltip> has a security level. The default is <code>PLAINTEXT</code>, which means "encryption is not
@@ -58,15 +59,16 @@
     </chapter>
     <chapter title="What you have to write" id="what-you-have-to-write">
         <p>The methods <code>Connex.server</code> and <code>Connex.client</code> have no parameter for TLS. An encrypted connection needs a Netty
-            bootstrap of your own, about 30 lines for each end. In it, three things come together:</p>
+            bootstrap of your own, about 100 lines for each end. The pages for the server and the client show them complete. Three things come
+            together there:</p>
         <table>
             <tr><td>Part</td><td>Server</td><td>Client</td></tr>
             <tr><td>what it brings</td><td>a private key and its certificates</td><td>the authorities that it trusts</td></tr>
             <tr><td>the stage, one for all connections</td><td><code>forAcceptor</code></td><td><code>forInitiator</code></td></tr>
             <tr><td>when TLS takes over</td><td>when a connection is accepted</td><td>when it is connected</td></tr>
         </table>
-        <p>The two factories belong to <code>TlsCryptoStage</code>. A stage answers one question: does
-            encryption begin at this point of the connection? This one says yes at the start, uses TLS 1.3, and never needs to be asked again.</p>
+        <p>The two factories belong to <code>TlsCryptoStage</code>. A stage tells Connex where encryption
+            begins. This one begins with the first byte and accepts only TLS 1.3.</p>
     </chapter>
     <seealso>
         <category ref="tasks">

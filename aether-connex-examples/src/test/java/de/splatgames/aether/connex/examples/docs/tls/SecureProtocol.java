@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.examples.docs.tls;
 
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
 import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.PacketRegistry;
 import de.splatgames.aether.connex.api.registry.Protocol;
@@ -13,17 +14,15 @@ import de.splatgames.aether.connex.examples.docs.station.Reading;
 import de.splatgames.aether.connex.examples.docs.station.ReadingAnswerListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
-
-import static de.splatgames.aether.connex.examples.docs.station.StationProtocol.LOGIN;
-import static de.splatgames.aether.connex.examples.docs.station.StationProtocol.REPORTING;
+import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
 /** The protocol of the station, in which no phase works without encryption. */
 public final class SecureProtocol {
 
-    private SecureProtocol() {
-    }
-
     // @start region="how-encryption-fits-in-phases"
+    private static final PhaseId LOGIN = StationProtocol.LOGIN;
+    private static final PhaseId REPORTING = StationProtocol.REPORTING;
+
     private static PacketRegistry phases() {
         PhaseAttributes encrypted = PhaseAttributes.defaults()
                 .withSecurityLevel(SecurityLevel.ENCRYPTED);
@@ -35,6 +34,7 @@ public final class SecureProtocol {
     }
     // @end
 
+    // @start region="encrypt-a-server-with-tls-protocol"
     public static Protocol create() {
         return phases()
                 .register(LOGIN, PacketDirection.TO_ACCEPTOR, 0,
@@ -48,5 +48,9 @@ public final class SecureProtocol {
                         ReadingStored.class, ReadingAnswerListener.class,
                         ReadingStored.CODEC)
                 .build();
+    }
+    // @end
+
+    private SecureProtocol() {
     }
 }

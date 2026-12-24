@@ -1,7 +1,5 @@
 package de.splatgames.aether.connex.examples.docs.tls;
 
-import de.splatgames.aether.connex.api.connection.ListenerFactory;
-import de.splatgames.aether.connex.crypto.CryptoStage;
 import de.splatgames.aether.connex.transport.TransportDriver;
 import de.splatgames.aether.connex.transport.Transports;
 import io.netty.bootstrap.ServerBootstrap;
@@ -14,12 +12,11 @@ import io.netty.channel.MultiThreadIoEventLoopGroup;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 
 /** A server that speaks TLS from the first byte. */
+// @start region="encrypt-a-server-with-tls-server"
 public final class SecureCollector implements AutoCloseable {
 
-    // @start region="encrypt-a-server-with-tls-server"
     private final TransportDriver transport = Transports.select();
     private final EventLoopGroup group =
             new MultiThreadIoEventLoopGroup(this.transport.ioHandlerFactory());
@@ -40,21 +37,16 @@ public final class SecureCollector implements AutoCloseable {
         }
     }
 
+    public int port() {
+        return ((InetSocketAddress) this.listening.channel()
+                .localAddress()).getPort();
+    }
+
     @Override
     public void close() {
         this.listening.channel().close().awaitUninterruptibly();
         this.group.shutdownGracefully(0, 5, TimeUnit.SECONDS)
                 .awaitUninterruptibly();
     }
-    // @end
-
-    public SecureCollector(InetSocketAddress address, CryptoStage tls,
-                           ListenerFactory listeners, Consumer<Throwable> failures)
-            throws IOException {
-        this(address, new CollectorChannel(tls, listeners, failures));
-    }
-
-    public int port() {
-        return ((InetSocketAddress) this.listening.channel().localAddress()).getPort();
-    }
 }
+// @end

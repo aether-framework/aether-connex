@@ -43,6 +43,11 @@ public final class TestCertificates {
 
     /** Returns a key store with a key named "server", which the authority signed with the given options. */
     static Path signed(final String file, final String... options) {
+        return signedFor("CN=localhost", file, options);
+    }
+
+    /** Returns the same for a certificate with another owner. */
+    static Path signedFor(final String owner, final String file, final String... options) {
         final Path store = file(file);
         if (Files.exists(store)) {
             return store;
@@ -50,7 +55,7 @@ public final class TestCertificates {
         final String request = file + ".csr";
         final String certificate = file + ".crt";
         keytool(Folder.PATH, List.of("-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1",
-                "-dname", "CN=localhost", "-keystore", file, "-storepass:env", "STOREPASS"));
+                "-dname", owner, "-keystore", file, "-storepass:env", "STOREPASS"));
         keytool(Folder.PATH, List.of("-certreq", "-alias", "server", "-file", request, "-keystore", file,
                 "-storepass:env", "STOREPASS"));
         final List<String> sign = new ArrayList<>(List.of("-gencert", "-rfc", "-alias", "authority", "-infile", request,

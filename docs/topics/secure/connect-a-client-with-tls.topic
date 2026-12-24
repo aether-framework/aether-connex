@@ -6,30 +6,58 @@
     <link-summary id="summary">Choose which certificates a client trusts, connect with TLS from the first byte, and see what a wrong certificate looks like.</link-summary>
     <web-summary rel="summary"/>
     <p>Tell the client which authorities it trusts, connect, and start TLS before you install the protocol. The client then talks only to a
-        server whose certificate carries the name that you connected to.</p>
-    <p>Here, a weather station connects to its collector:</p>
+        server whose certificate carries the name that you connected to. A weather station (client) does it like this:</p>
     <code-block lang="java" src="regions/connect-a-client-with-tls-install.java"/>
-    <p>Netty changes a pipeline on the event loop of its channel, so the four steps run there. You can send right after
-        <code>connect</code> returns. The packets wait until the handshake is finished, and are lost if it fails.</p>
+    <p>The method belongs to a class <code>SecureStation</code> and connects to the collector (server).</p>
+    <p>Its task on the event loop has four steps in a fixed order. It hands the channel to TLS, installs the protocol, adds the handler for failures, and only then
+        starts to read. Netty changes a pipeline on the event loop, the thread of its channel. If a step fails, the channel is closed.</p>
+    <p>You can send right after <code>connect</code> returns. The packets wait until the handshake is finished, and are lost if it fails.</p>
     <chapter title="Choose whom to trust" id="choose-whom-to-trust">
         <p>The stage <code>tls</code> comes from <code>TlsCryptoStage.forInitiator</code>. The
-            <tooltip term="initiator">initiator</tooltip> is the end that opens the connection, here the station. It needs a trust manager:</p>
-        <code-block lang="java" src="regions/connect-a-client-with-tls-trust.java"/>
+            <tooltip term="initiator">initiator</tooltip> is the end that opens the connection, here the station. It needs a trust manager, the Java object that
+            decides which certificates to accept:</p>
+        <code-block lang="java" src="regions/connect-a-client-with-tls-trust.java" collapsible="true" collapsed-title="TrustedAuthorities.java" default-state="expanded"/>
         <p>Use <code>ofTheJdk()</code> if a public authority signed the certificate of the server. Use <code>in(file, password)</code> if
-            the authority is your own: the client then trusts nobody else.</p>
+            the authority is your own: the client then trusts nobody else. Choose between them by configuration, because
+            <a href="create-certificates-for-tests.topic" anchor="development-and-production">development and production differ</a>.</p>
+        <p>This command makes such a file from the certificate of an authority:</p>
+        <code-block lang="shell">keytool -importcert -alias authority \
+  -file authority.crt -keystore trust.p12</code-block>
+        <p>Use <code>keytool</code> for it and not <code>openssl</code>. Java ignores certificates that are not marked as trusted, and
+            <code>keytool</code> marks them.</p>
         <warning><p>Never write a trust manager that accepts every certificate, not even for tests. Anybody on the way could
             then answer in place of the server.</p></warning>
-        <p>The module and its dependency are the same as for <a href="encrypt-a-server-with-tls.topic" anchor="add-the-module">the server</a>. Both
-            ends use the same protocol, with every phase marked as <code>ENCRYPTED</code>.</p>
     </chapter>
     <chapter title="Connect without reading" id="connect-without-reading">
-        <p>The method <code>open</code> is ordinary Netty code with one special setting. <code>AUTO_READ</code> is off until the
+        <p>The method <code>open</code> of the same class is ordinary Netty code with one special setting. <code>AUTO_READ</code> is off until the
             protocol is installed, so that no byte of a fast server arrives before that:</p>
         <code-block lang="java" src="regions/connect-a-client-with-tls-open.java"/>
-        <p>The fields <code>group</code> and <code>transport</code> belong to the client and serve all its connections. Close the group
-            when the client ends:</p>
+        <p>The class begins with the fields that serve all its connections. Close it when the client ends:</p>
         <code-block lang="java" src="regions/connect-a-client-with-tls-fields.java"/>
-        <p>Both methods block, so call them from your own threads and never from a listener.</p>
+        <p>Both methods block, so call them from your own threads and never from a listener. The module, <code>SecureProtocol</code>, and
+            <code>ConnectionFailures</code> are the same as on <a href="encrypt-a-server-with-tls.topic" anchor="add-the-module">the server with TLS</a>.</p>
+    </chapter>
+    <chapter title="Start the client" id="start-the-client">
+        <p>This program logs in, sends one reading, and waits at most five seconds for each answer. The listener <code>Station</code> and the packets come
+            from <a href="station-example.topic">the station example</a>. For the imports, see <a href="packages-for-imports.topic">packages for imports</a>:</p>
+        <code-block lang="java" src="regions/connect-a-client-with-tls-program.java"/>
+        <p>Set <code>STOREPASS</code> to the password of the file. Start <a href="encrypt-a-server-with-tls.topic" anchor="start-the-server">the collector</a> with the arguments
+            <code>server.p12 4100</code>, then the station with <code>trust.p12 4100</code>. They print this:</p>
+        <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
+            <code-block lang="plain text" src="samples/tls/collector-prints.txt"/>
+            <code-block lang="plain text" src="samples/tls/station-prints.txt"/>
+        </compare>
+        <p>The answer proves that the handshake has succeeded.</p>
+    </chapter>
+    <chapter title="Check that a wrong certificate is refused" id="check-both-results">
+        <p>Start the same station with <code>TrustedAuthorities.ofTheJdk()</code> in place of <code>in(file, password)</code>. It does not know the authority that signed your
+            test certificate. The connection closes, and the station prints this reason in one line:</p>
+        <code-block lang="plain text">Refused: javax.net.ssl.SSLHandshakeException: (certificate_unknown)
+PKIX path building failed:
+sun.security.provider.certpath.SunCertPathBuilderException:
+unable to find valid certification path to requested target</code-block>
+        <p>The method <code>onClose</code> of the connection tells you that it closed, but not why. Only the last handler of the pipeline
+            sees the reason.</p>
     </chapter>
     <chapter title="Use the name in the certificate" id="use-the-name">
         <p>The client compares the certificate with the host that you pass to <code>InetSocketAddress</code>. This check is always on. If
@@ -43,21 +71,8 @@
         <p>If you look up the address yourself, keep the name: create the address with
             <code>InetAddress.getByAddress(name, bytes)</code>.</p>
     </chapter>
-    <chapter title="Check both results" id="check-both-results">
-        <p>First log in and send a reading. If the answer arrives, the handshake has succeeded.</p>
-        <p>Then connect to a server with a certificate that the client must refuse. The connection closes, and
-            <code>failures</code> receives the reason. For a certificate of an unknown authority, the cause of the exception is an <code>SSLHandshakeException</code> with this text:</p>
-        <code-block lang="plain text">(certificate_unknown) PKIX path building failed:
-sun.security.provider.certpath.SunCertPathBuilderException:
-unable to find valid certification path to requested target</code-block>
-        <p>The method <code>onClose</code> of the connection tells you that it closed, but not why. Only the handler
-            <code>ConnectionFailures</code> at the end of the pipeline sees the reason. It is <a href="encrypt-a-server-with-tls.topic" anchor="open-the-port">the same class</a>
-            as on the server:</p>
-        <code-block lang="java" src="regions/encrypt-a-server-with-tls-failures.java"/>
-    </chapter>
     <seealso>
         <category ref="tasks">
-            <a href="create-certificates-for-tests.topic"/>
             <a href="reconnect-after-a-lost-connection.topic"/>
         </category>
         <category ref="concepts">

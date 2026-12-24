@@ -8,16 +8,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 
 /** Decides whose certificates a client accepts. */
+// @start region="connect-a-client-with-tls-trust"
 public final class TrustedAuthorities {
 
     private TrustedAuthorities() {
     }
 
-    // @start region="connect-a-client-with-tls-trust"
     /** Accepts certificates that an authority of the JDK has signed. */
     public static TlsCryptoStage ofTheJdk() throws GeneralSecurityException {
         return TlsCryptoStage.forInitiator(trustManager(null));
@@ -30,6 +31,9 @@ public final class TrustedAuthorities {
         try (InputStream in = Files.newInputStream(file)) {
             store.load(in, password);
         }
+        if (store.size() == 0) {
+            throw new KeyStoreException("No authority in " + file);
+        }
         return TlsCryptoStage.forInitiator(trustManager(store));
     }
 
@@ -40,5 +44,5 @@ public final class TrustedAuthorities {
         factory.init(authorities);
         return factory.getTrustManagers()[0];
     }
-    // @end
 }
+// @end

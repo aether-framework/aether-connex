@@ -5,16 +5,30 @@
        id="compress-packets" title="Compress packets">
     <link-summary id="summary">Make long packets smaller with a Netty handler around CompressionStage, with the same threshold and limits on both ends.</link-summary>
     <web-summary rel="summary"/>
-    <p>Put a handler around <code>CompressionStage</code> into the pipeline of both ends. The stage compresses
-        one packet at a time, but Connex does not install it.</p>
-    <p>This half of the handler compresses what one end sends, from the call of <code>begin</code> on:</p>
-    <code-block lang="java" src="regions/compress-packets-write.java"/>
-    <p>Compression pays off for long text and lists, for example when a weather station sends the report of a whole day in one packet.
-        The algorithm is Zstandard. Each packet is compressed alone, so many short packets that look alike do not
-        get smaller.</p>
+    <p>If single packets are long, such as the report of a whole day, put a handler around <code>CompressionStage</code> into the pipeline of both ends.
+        Connex does not install it. This first half of the handler compresses what one end sends:</p>
+    <code-block lang="java" src="regions/compress-packets-write.java" collapsible="true" collapsed-title="CompressionHandler.java" default-state="expanded"/>
+    <p>In this example, a weather station (client) sends reports to its collector (server). Many short packets do not get smaller, because each one
+        is compressed alone. The algorithm is Zstandard.</p>
+    <chapter title="Add the module for compression" id="add-the-module">
+        <p>The class <code>CompressionStage</code> is in an artifact of its own, which brings the Zstandard library for the common systems:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
+    <groupId>%group%</groupId>
+    <artifactId>%compression%</artifactId>
+</dependency>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[implementation(
+    "%group%:%compression%"
+)]]></code-block>
+            </tab>
+        </tabs>
+    </chapter>
     <chapter title="Read compressed packets" id="read-compressed-packets">
-        <p>The other half decompresses what arrives. A peer can send broken data on purpose, and the stage then only throws. Closing the
-            connection is the job of the handler:</p>
+        <p>The second half belongs to the same class and decompresses what arrives. A peer can send broken data on purpose, and the stage then only
+            throws. Closing the connection is the job of the handler:</p>
         <code-block lang="java" src="regions/compress-packets-read.java"/>
         <p>Keep all three parts of the refusal. One read from the network can contain several packets, and without the field
             <code>refused</code> those behind the broken one would still reach your listener.</p>
@@ -37,17 +51,17 @@
     </chapter>
     <chapter title="Install the handler" id="install-the-handler">
         <p>Compression needs a bootstrap of your own, because <code>Connex.server</code> and <code>Connex.client</code> have no parameter for
-            it. First add the module <code>%compression%</code>, which brings the Zstandard library for the common systems.</p>
-        <p>Then install the protocol, and put the handler into the slot for your own handlers:</p>
+            it. Install the protocol, and put the handler at the place that Connex keeps free for your own handlers,
+            <code>PipelineSlots.USER_HANDLER</code>:</p>
         <code-block lang="java" src="regions/compress-packets-install.java"/>
         <p>Call it on both ends where <a href="use-your-own-netty-bootstrap.topic">your bootstrap</a> would call
             <code>install</code>. The class <code>ConnectionFailures</code> reports a refusal and comes from
-            <a href="encrypt-a-server-with-tls.topic" anchor="open-the-port">the server with TLS</a>.</p>
+            <a href="encrypt-a-server-with-tls.topic" anchor="report-failures">the server with TLS</a>.</p>
         <p>With TLS, hand the connection over first, as always. This slot lies inside the encryption, so packets are compressed first and
             encrypted afterwards.</p>
     </chapter>
     <chapter title="Begin at the same packet" id="begin-at-the-same-packet">
-        <p>Both ends must begin behind the same packet, and a phase change marks such a place. The collector begins after its
+        <p>Both ends must begin behind the same packet, and a phase change marks such a place. The collector (server) begins after its
             last uncompressed packet, and the station begins when it receives it:</p>
         <tabs group="end">
             <tab title="Server" group-key="server">
@@ -57,8 +71,27 @@
                 <code-block lang="java" src="regions/compress-packets-station.java"/>
             </tab>
         </tabs>
+        <p><code>beginAfter</code> sends <code>LoginAccepted</code> uncompressed and begins in the same task of the event loop. No packet of the
+            station can arrive between the two.</p>
         <p>Begin after the login, not before it. Suppose one packet contains a secret and also text that a stranger chose. Its compressed
             length then tells something about the secret, even under TLS.</p>
+    </chapter>
+    <chapter title="If the login runs off the event loop" id="offloaded-login">
+        <p>A login that waits for a database belongs into <a href="run-slow-work-off-the-event-loop.topic" anchor="leave-an-offloaded-phase">an offloaded phase</a>. The
+            collector then moves first and answers in the new phase. The station moves when the answer arrives:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/compress-packets-offloaded.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/compress-packets-offloaded-station.java"/>
+            </tab>
+        </tabs>
+        <p>Register <code>LoginAccepted</code> in both phases with the same id, because the station is still in <code>login</code> when it reads
+            the answer:</p>
+        <code-block lang="java" src="regions/compress-packets-offloaded-table.java" collapsible="true" collapsed-title="The table with an offloaded login"/>
+        <p>In the other order, a fast station can send its report before the collector has moved, and the connection closes. Such a mistake shows
+            only sometimes, so repeat the login a few hundred times in a test.</p>
     </chapter>
     <chapter title="Check that packets get smaller" id="check-the-size">
         <p>This test sends 4,000 bytes through the handler and back. The assertions come from AssertJ, and <code>EmbeddedChannel</code> is

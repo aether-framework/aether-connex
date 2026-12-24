@@ -8,25 +8,38 @@
     <p>Look for the message of the <code>SSLHandshakeException</code> or for the diagnostic code. The end that refuses has the useful
         message, and the other end often sees only that the connection closed.</p>
     <chapter title="The connection closes and nothing says why" id="closes-without-a-reason">
-        <p><code>Connection.onClose</code> carries no reason. The reason arrives as an exception at the end of the Netty pipeline.</p>
-        <p>Put <a href="encrypt-a-server-with-tls.topic" anchor="open-the-port">a handler that reports it</a> behind the protocol, on both
+        <p><code>Connection.onClose</code> carries no reason. Your own wait for an answer then ends with a <code>TimeoutException</code>. The reason arrives as an exception at the end of the Netty pipeline.</p>
+        <p>Put <a href="encrypt-a-server-with-tls.topic" anchor="report-failures">a handler that reports it</a> behind the protocol, on both
             ends. The exception from TLS is a <code>DecoderException</code>, and its cause is the
             <code>SSLHandshakeException</code> with the messages that follow.</p>
         <p>No exception and a close after ten seconds means that the peer connected but never finished the handshake. Health checks
             of a load balancer do that.</p>
     </chapter>
     <chapter title="not an SSL/TLS record: 050003616461" id="not-a-tls-record">
-        <p>The server expects TLS, and the client sent something else. The digits are the first bytes that arrived.</p>
+        <p>The server reports a <code>NotSslRecordException</code>: it expects TLS, and the client sent something else. The digits are the bytes that
+            arrived.</p>
+        <warning><p>The digits can contain a login and its token. Do not keep this text in a log, and change the token if it was sent over a
+            network.</p></warning>
         <p>If they look like your own packets, the client has no TLS. A client from <code>Connex.client</code> never has it, so give
             the client <a href="connect-a-client-with-tls.topic">a bootstrap with TLS</a>. If they start with
             <code>474554</code>, a browser or a health check sent the text <code>GET</code>.</p>
     </chapter>
+    <chapter title="AC4010 Packet id 3 is registered in neither this phase nor this direction" id="tls-at-a-plain-server">
+        <p>The client starts TLS, and the server has none. The server reads the first bytes of TLS as a packet. If your protocol has no packet with
+            the id 3, this is the cause.</p>
+        <p>Check the port that the client uses. If it is right, <a href="encrypt-a-server-with-tls.topic">give the server TLS too</a>.</p>
+    </chapter>
+    <chapter title="Received fatal alert: certificate_unknown" id="certificate-unknown">
+        <p>The other end refused the certificate that this end sent. The alert does not say why: an unknown authority and a wrong name look the
+            same here.</p>
+        <p>Look at the failure that the other end reports. It has the message of one of the next two entries.</p>
+    </chapter>
     <chapter title="unable to find valid certification path to requested target" id="unknown-authority">
-        <p>The client does not trust the authority that signed the server's certificate. The server sees
-            <code>Received fatal alert: certificate_unknown</code>.</p>
+        <p>The full message starts with <code>PKIX path building failed</code>. The client does not trust the authority that signed the server's
+            certificate.</p>
         <p>Compare what the server sends with what the client trusts. This command prints the chain of the server with its
             issuers:</p>
-        <code-block lang="shell">openssl s_client -connect localhost:4711 -showcerts</code-block>
+        <code-block lang="shell">openssl s_client -connect localhost:4100 -showcerts &lt;/dev/null</code-block>
         <p>And this one prints the authorities in the trust store:</p>
         <code-block lang="shell">keytool -list -v -keystore trust.p12</code-block>
         <p>If the issuer is missing from the trust store, <a href="connect-a-client-with-tls.topic" anchor="choose-whom-to-trust">trust that authority</a>.
@@ -34,15 +47,23 @@
             Put the complete chain into its key store.</p>
     </chapter>
     <chapter title="No subject alternative DNS name matching localhost found." id="other-name">
-        <p>The certificate is valid, but for another name. With an IP address the message is
-            <code>No subject alternative names matching IP address 127.0.0.1 found</code>.</p>
+        <p>The certificate is valid, but for another name. With an IP address, the message is
+            <code>No subject alternative names matching IP address 127.0.0.1 found</code>. If the certificate lists no names at all, it is
+            <code>No name matching localhost found</code> or <code>No subject alternative names present</code>.</p>
         <p>Look at the names in the certificate:</p>
-        <code-block lang="shell">keytool -printcert -sslserver localhost:4711</code-block>
+        <code-block lang="shell">keytool -printcert -sslserver localhost:4100</code-block>
         <p>Connect to one of the names under <code>SubjectAlternativeName</code>, or
             <a href="create-certificates-for-tests.topic" anchor="sign-a-server-certificate">issue a certificate</a> that lists the
             name you use. The check cannot be turned off.</p>
     </chapter>
-    <chapter title="PKIX path validation failed: ... validity check failed" id="expired">
+    <chapter title="the trustAnchors parameter must be non-empty" id="empty-trust-store">
+        <p>The trust store of the client contains no authority. This text is the innermost cause. The outer message is only
+            <code>(internal_error) Unhandled exception</code>, and the server sees <code>Received fatal alert: internal_error</code>.</p>
+        <p>Check the file with <code>keytool -list -keystore trust.p12</code>. It prints <code>Your keystore contains 0 entries</code>, for example for
+            a file that <code>openssl</code> made. Create the file with <code>keytool -importcert</code>. A wrong password has a message of its own,
+            <code>keystore password was incorrect</code>.</p>
+    </chapter>
+    <chapter title="PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed" id="expired">
         <p>The certificate has expired or is not valid yet. The message starts with <code>(certificate_expired)</code>, and the server sees
             the same word in an alert.</p>
         <p>Compare the dates that <code>keytool -printcert</code> prints with the clock of the client. If only the clock is wrong, correct
@@ -57,7 +78,8 @@
     </chapter>
     <chapter title="Client requested protocol TLSv1.2 is not enabled or supported in server context" id="old-tls-version">
         <p>The client offers TLS 1.2 at most, and the server accepts only TLS 1.3. The full message starts with
-            <code>(protocol_version)</code>. Update the TLS library of the client.</p>
+            <code>(protocol_version)</code>. For a Java client the text is <code>The client supported protocol versions [TLSv1.2] are not accepted by server
+            preferences [TLSv1.3]</code>. Update the TLS library of the client.</p>
     </chapter>
     <chapter title="is not a javax.net.ssl.X509ExtendedTrustManager" id="trust-manager">
         <p><code>TlsCryptoStage.forInitiator</code> refuses a trust manager of the simple kind, because such a class is not told which
@@ -74,36 +96,40 @@
         <p>To tell the last two apart, look at the result of the call that hands the connection over. It returns <code>false</code> if the
             stage did not answer.</p>
     </chapter>
-    <chapter title="AC1018: Phase &quot;login&quot; requires ENCRYPTED and is declared to be followed by phase &quot;reporting&quot;" id="ac1018">
+    <chapter title="AC1018 Phase &quot;login&quot; requires ENCRYPTED and is declared to be followed by phase &quot;reporting&quot;" id="ac1018">
         <p>The protocol cannot be built, because the second phase accepts a connection in the clear.
             <a href="how-encryption-fits-in.topic" anchor="security-level">Set the level</a> <code>ENCRYPTED</code> for
             the second phase too.</p>
     </chapter>
-    <chapter title="AC3006: The peer sent 1 further packet(s) in the same read" id="ac3006">
+    <chapter title="AC3006 The peer sent 1 further packet(s) in the same read" id="ac3006">
         <p>The connection starts in the clear, and the peer sent more after the packet that starts the encryption. The message can also
             count bytes instead of packets. In your own client,
             look for a <code>send</code> between that packet and the answer to it. If your client has none, treat the peer as hostile and
             leave the connection closed.</p>
+        <p>In your own code, <a href="start-tls-after-a-first-packet.topic" anchor="switch">switch in the listener</a> of the last clear packet. Clear bytes
+            behind it then end in a <code>NotSslRecordException</code>.</p>
     </chapter>
-    <chapter title="AC3005: The peer's confirmation of the plaintext prologue is not the one" id="ac3005">
+    <chapter title="AC3005 The peer's confirmation of the plaintext prologue is not the one" id="ac3005">
         <p>Both ends compared what they said before the encryption, and it differs. Somebody on the way changed it, or one end
             computes the value at another point.</p>
         <p>Repeat it on one machine, with nothing between the ends. If it fails there too, compare
             <a href="start-tls-after-a-first-packet.topic" anchor="confirm-the-clear-part">where both ends read the digest</a>. If it works
             there, something on the way changes your packets.</p>
     </chapter>
-    <chapter title="AC3002: The peer compressed a frame declaring 200 bytes" id="ac3002">
+    <chapter title="AC3002 The peer compressed a frame declaring 200 bytes" id="ac3002">
         <p>The two ends have different thresholds. The message goes on with the threshold of the end that refuses:</p>
         <code-block lang="plain text">and this connection compresses from 256 bytes upwards</code-block>
         <p>Give both ends <a href="compress-packets.topic" anchor="threshold">the same constant</a>, for example in the class of the protocol
             that they share.</p>
     </chapter>
-    <chapter title="AC3000: The peer sent a frame declaring 2000000 bytes of packet, and this connection accepts 65536 at most." id="ac3000">
+    <chapter title="AC3000 The peer sent a frame declaring 2000000 bytes of packet, and this connection accepts 65536 at most." id="ac3000">
         <p>A packet is longer than the receiver allows after decompression. Look up the length of the largest packet that your sender
-            writes. If it is longer than the limit, raise the limit on both ends or split the packet. If not, the peer is not your sender.</p>
+            writes. If it is longer than the limit, split the packet, or raise the limit on both ends. Raise it only to that
+            length, because every peer can then make you unpack that much.</p>
+        <p>If your largest packet is shorter than the limit, the peer is not your sender.</p>
     </chapter>
     <chapter title="AC3001 or AC3003 for a compressed packet" id="ac3001-ac3003">
-        <p>With <code>AC3003</code>, the data is not Zstandard. With <code>AC3001</code>, it has another length than it states. Connex never
+        <p>With <code>AC3003</code>, the data is not Zstandard, or its end is missing. With <code>AC3001</code>, it has another length than it states. Connex never
             sends either, so the sender is another program, or a handler of yours changes the bytes.</p>
         <p>Also compare where both ends call <code>begin</code>. If only one of them compresses, the other reads its packets as
             something else. The first bytes then decide which code you see.</p>
