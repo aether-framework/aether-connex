@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="let-both-ends-agree-on-a-version" title="Let both ends agree on a version">
+    <link-summary id="summary">Send the version in the first packet, answer with the version that both ends know, and enter one phase per version on the server and the client.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Let the client say in its first packet which version it speaks. The server answers with the version for this connection, and both ends enter the phase of that version. Connex negotiates nothing itself, so this conversation is part of your protocol:</p>
+    <table>
+        <tr><td>Phase</td><td>Station (client)</td><td>Collector (server)</td></tr>
+        <tr><td><code>hello</code></td><td>sends <code>Hello(2)</code></td><td>answers <code>Welcome(2)</code></td></tr>
+        <tr><td><code>login</code></td><td>sends <code>Login</code></td><td>answers <code>LoginAccepted</code></td></tr>
+        <tr><td><code>reporting-2</code></td><td>sends readings of version 2</td><td>stores them</td></tr>
+    </table>
+    <p>A station of version 1 sends <code>Hello(1)</code>. After its login, the collector uses <code>reporting-1</code>.</p>
+    <chapter title="Declare one phase per version" id="declare-one-phase-per-version">
+        <p>The first phase holds only the version packet and its answer. The packet is one number, and it stays the same in all versions:</p>
+        <code-block lang="java" src="regions/agree-version-hello.java"/>
+        <p><code>Welcome</code> has the same form. The login is followed by one phase for each version that you support:</p>
+        <code-block lang="java" src="regions/agree-version-protocol.java"/>
+        <p><code>TO_ACCEPTOR</code> marks packets to the server, which accepted the connection, and <code>TO_INITIATOR</code> packets to the client. The packets of <code>login</code> and of the two reporting phases are registered as usual. Phase names do not travel, so an old station can call its only reporting phase <code>reporting</code>.</p>
+    </chapter>
+    <chapter title="Agree in the first two packets" id="agree-in-the-first-two-packets">
+        <p>The collector takes the smaller of the two versions, so a station that is newer than the collector is told to speak the older version. Both ends keep the result in the attributes of the connection, because <a href="write-listeners-with-state.topic">each phase has a listener object of its own</a>.</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/agree-version-collector.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/agree-version-station.java"/>
+            </tab>
+        </tabs>
+        <p>The method <code>reportingPhase</code> returns <code>reporting-1</code> or <code>reporting-2</code>. After connecting, the station sends <code>new Hello(2)</code> and waits for the future <code>ready</code> with a time limit. A collector that never answers looks like a slow one.</p>
+        <p>On the collector, a station that connects and says nothing stays in <code>hello</code>. Close it after some seconds, as in <a href="put-a-server-on-the-internet.topic" anchor="close-who-does-not-log-in">the time limit for the login</a>.</p>
+    </chapter>
+    <chapter title="Refuse with a reason" id="refuse-with-a-reason">
+        <p>If there is no common version, the collector answers <code>Welcome(0)</code> before it closes. Without that answer, the station sees only a closed connection and cannot know that it needs an update. This test sends a version that the collector does not support. Its helper methods start the collector and connect with the listeners of the station:</p>
+        <code-block lang="java" src="regions/agree-version-refused.java"/>
+        <p>The packets behind <code>close()</code> are not sent, so the answer must come first. What was sent before the close still goes out.</p>
+        <p>Do not trust the number. A station can claim any version, and it gets only the packets of the phase it is led to. If version 1 has a weakness, a stranger can ask for version 1, so remove such a version instead of offering it.</p>
+    </chapter>
+    <chapter title="Add the version packet later" id="add-the-version-packet-later">
+        <p>If stations without a version packet are in the field, their first packet identifies them. Keep the old first packet and register <code>Hello</code> under a new id beside it:</p>
+        <code-block lang="java" src="regions/agree-version-added-later.java"/>
+        <p>A login that arrives in <code>login</code> comes from an old station, and one in <code>login-2</code> from a station that said hello:</p>
+        <code-block lang="java" src="regions/agree-version-added-later-login.java"/>
+        <p>Update the collector before any station sends <code>Hello</code>. An old collector does not know that id and closes the connection with <code>AC4010</code>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="accept-packets-of-an-older-version.topic"/>
+            <a href="roll-out-a-new-protocol-version.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="change-a-protocol-safely.topic"/>
+        </category>
+    </seealso>
+</topic>

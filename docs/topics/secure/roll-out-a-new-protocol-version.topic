@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="roll-out-a-new-protocol-version" title="Roll out a new protocol version">
+    <link-summary id="summary">Update the server first, then the clients, count who still speaks the old version, and keep a way back until everybody is updated.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Update the server first and let it speak both versions. Clients then follow one by one, and the old version goes when nobody speaks it any more. Each pair of ends uses this version:</p>
+    <table>
+        <tr><td>Station (client) and collector (server)</td><td>They use</td></tr>
+        <tr><td>station 1, collector 1</td><td>version 1</td></tr>
+        <tr><td>station 1, collector 1 and 2</td><td>version 1</td></tr>
+        <tr><td>station 1 and 2, collector 1 and 2</td><td>version 2</td></tr>
+        <tr><td>station 1 and 2, collector 1</td><td>version 1, for example after you took an update back</td></tr>
+        <tr><td>station 1, collector 2</td><td>none, the station is refused</td></tr>
+    </table>
+    <p>The table assumes that both ends <a href="let-both-ends-agree-on-a-version.topic">agree on a version</a> in their first packets. Then these steps lead from one version to the next:</p>
+    <procedure title="Go from version 1 to version 2" id="go-from-version-1-to-version-2">
+        <step><p>Test the new collector with a station of version 1. Use the released station, or keep its packet classes in your tests.</p></step>
+        <step><p>Update the collector. Its connections end with the restart, and the old stations connect again and use version 1.</p></step>
+        <step><p>Update a few stations and check that they log in with version 2 and that their readings arrive.</p></step>
+        <step><p>Update the other stations in groups. If something is wrong, only the last group needs attention.</p></step>
+        <step><p>Watch which stations still speak version 1, and set a date for its end.</p></step>
+        <step><p>Remove the phase of version 1 from the collector, together with its codecs, and raise the oldest version.</p></step>
+    </procedure>
+    <chapter title="Several collectors behind one address" id="several-collectors">
+        <p>While you update one collector after another, a station can meet an old one and later a new one. That is harmless, because the version is agreed anew for each connection. Update stations only when every collector knows version 2, or when the new stations still speak version 1.</p>
+        <p>A station must be able to <a href="reconnect-after-a-lost-connection.topic">connect again by itself</a>. If thousands of stations do so at the same moment, a random delay on each of them spreads the logins.</p>
+    </chapter>
+    <chapter title="Know who still speaks the old version" id="know-who-speaks-the-old-version">
+        <p>Do not guess when an old version can go. The collector learns the version of a station when it connects, so remember it after each accepted login:</p>
+        <code-block lang="java" src="regions/roll-out-station-versions.java"/>
+        <p>Call <code>seen</code> in the login listener, behind the check of the token. Then only known stations fill the map. When <code>north-pier</code> has logged in with version 1, <code>stationsOn(1)</code> returns <code>[north-pier]</code>.</p>
+        <p>The map starts empty with every restart, and a station that has been off for weeks is not in it. For devices in the field, store the version and the date with the station, and compare the result with the list of all stations.</p>
+    </chapter>
+    <chapter title="Remove the old version" id="remove-the-old-version">
+        <p>After you raise <code>OLDEST</code> to 2, a station of version 1 gets <code>Welcome(0)</code> and is disconnected. If it checks the answer, it can show that it needs an update, but it cannot send readings. Let such a station wait longer before each new attempt, or it calls your collector all day.</p>
+    </chapter>
+    <chapter title="Keep a way back" id="keep-a-way-back">
+        <p>If the new collector fails, you can go back to the old one as long as the updated stations also speak version 1. That works if their codecs for version 1 <a href="accept-packets-of-an-older-version.topic" anchor="write-the-way-back">write the old bytes, too</a>. The old collector answers <code>Hello(2)</code> with <code>Welcome(1)</code>.</p>
+        <p>The way back ends when stations exist that speak only version 2. So remove version 1 from the stations last, some time after the collectors run without trouble. At every restart, packets that were sent but not answered can be lost. A station that must not lose a reading keeps it until the collector has confirmed it.</p>
+        <p>Check the way back before you need it. In this test, <code>VersionOne</code> is the collector as it was released with version 1:</p>
+        <code-block lang="java" src="regions/roll-out-way-back-test.java"/>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="start-and-stop-a-server.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="change-a-protocol-safely.topic"/>
+        </category>
+    </seealso>
+</topic>

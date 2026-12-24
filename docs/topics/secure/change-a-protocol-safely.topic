@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="change-a-protocol-safely" title="Change a protocol that is in use">
+    <link-summary id="summary">Which changes an old peer survives: a new field closes the connection, a new packet needs an updated reader, and a renamed phase changes nothing.</link-summary>
+    <web-summary rel="summary"/>
+    <p>You cannot add a field to a packet that an old peer still reads: it closes the connection. Register the changed packet in a new phase, and keep the old phase for old peers.</p>
+    <p>This is what the end without the change does:</p>
+    <table>
+        <tr><td>Change</td><td>The end without the change</td></tr>
+        <tr><td>A field more in a packet it reads</td><td>closes, <code>AC4011</code></td></tr>
+        <tr><td>A field more in a packet it sends</td><td>is closed by the peer, <code>AC2004</code></td></tr>
+        <tr><td>A new packet that it receives</td><td>closes, <code>AC4010</code></td></tr>
+        <tr><td>A new packet that it never sends</td><td>works as before</td></tr>
+        <tr><td>An enum constant added at the end</td><td>closes when the constant arrives, <code>AC2006</code></td></tr>
+        <tr><td>An enum constant added in between</td><td>can read another constant, without an error</td></tr>
+        <tr><td>Two fields of the same type swapped</td><td>reads the wrong values, without an error</td></tr>
+        <tr><td>A larger maximum for a text</td><td>closes when a longer text arrives, <code>AC2003</code></td></tr>
+        <tr><td>A new phase</td><td>works as long as nobody uses the phase with it</td></tr>
+        <tr><td>Another name for a phase, a class, or a field</td><td>works as before</td></tr>
+    </table>
+    <chapter title="Why a new field is refused" id="why-a-new-field-is-refused">
+        <p>Suppose that a collector is updated and some of its weather stations are not. A packet on the wire is its id and its values, one after the other. There are no field names and no field numbers that a reader could skip. Here, version 2 of a reading adds the name of the sensor:</p>
+        <compare type="top-bottom" first-title="Version 1" second-title="Version 2">
+            <code-block lang="plain text" src="samples/versions/reading-version-1.txt"/>
+            <code-block lang="plain text" src="samples/versions/reading-version-2.txt"/>
+        </compare>
+        <p>The first byte is the length and the second is the packet id. A codec of version 1 reads the number and the temperature, and then five bytes are left. Connex does not ignore them. Bytes that nobody reads mean that both ends disagree about the packet, so the connection closes with <code>AC4011</code>.</p>
+        <p>The other way round, the codec of version 2 looks for a sensor in the shorter packet. It finds the end of the frame, and the connection closes with <code>AC2004</code>. An optional value does not help either, because its codec also expects a byte that version 1 never wrote.</p>
+    </chapter>
+    <chapter title="Changes that nobody notices" id="changes-that-nobody-notices">
+        <p>The refusals are the good case. A swapped pair of texts has the right length and the right types, so both ends are satisfied and the values are wrong. The same is true for a temperature that becomes hundredths of a degree instead of tenths.</p>
+        <p>An enum value travels as its position. If you insert <code>FOG</code> between <code>CLEAR</code> and <code>CLOUDY</code>, an old peer reads fog as clouds. Add constants only at the end, never reorder them, and never delete one. Even then, send the new constant only to a peer that knows it.</p>
+        <warning><p>No check finds a change of meaning. Treat a new unit, order, or default like a new field: it needs a new version.</p></warning>
+    </chapter>
+    <chapter title="Changes you can make at any time" id="changes-you-can-make">
+        <p>Names never leave your program. You can rename phases, classes, fields, and listeners on one end alone. Listeners can also do something else with the same packet.</p>
+        <p>A new packet is safe if its reader is updated first. For a wind report from the stations, update the collector, and then let updated stations send it. A packet from the collector to its stations is harder. The collector must know which stations understand it, and only a version number tells it.</p>
+        <p>Lower a maximum only on both ends. A reader with a smaller maximum refuses what the peer was allowed to send until yesterday.</p>
+    </chapter>
+    <chapter title="Give each version its own phase" id="one-phase-per-version">
+        <p>For every other change, keep the old packets as they are and register the new ones in a second phase. The first packet of a connection carries the version, and the collector leads each station into the phase that it understands. <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> has the code.</p>
+        <p>You do not write the listener twice. The phase of the old version can register the packet class of today with <a href="accept-packets-of-an-older-version.topic">a codec that reads the old bytes</a>. Then the collector is updated first and the stations follow when they can.</p>
+    </chapter>
+    <chapter title="Prepare the first release" id="prepare-the-first-release">
+        <p>Connex exchanges no version by itself. A version packet costs little in the first release, and it is harder to add when stations are already in the field. Never change that packet afterwards, because it is the one that both ends must understand before they know anything about each other.</p>
+        <p>If you expect new packets that an old peer can do without, let its phase drop unknown ones:</p>
+        <code-block lang="java" src="regions/change-protocol-drop.java"/>
+        <p>Such a peer ignores a packet with an unknown id and reads the next one. This covers whole packets only: a known packet with a field more still closes the connection. The policy also hides mistakes, which <a href="packets-that-do-not-belong.topic" anchor="choose-a-policy">the right policy for a phase</a> weighs up.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="roll-out-a-new-protocol-version.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="wire-format.topic"/>
+        </category>
+    </seealso>
+</topic>

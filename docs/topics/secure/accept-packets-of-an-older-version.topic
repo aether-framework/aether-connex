@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="accept-packets-of-an-older-version" title="Accept packets of an older version">
+    <link-summary id="summary">Register a codec that reads the old bytes and gives the packet of today, so that one listener serves old and new clients, and write the way back.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Register the packet of today in the phase of the old version, with a codec that reads the old bytes. Your listener then gets one class for all versions. Here, version 2 of a weather reading adds the sensor:</p>
+    <code-block lang="java" src="regions/older-version-reading.java"/>
+    <p>Version 1 had only the first two fields. Its codec fills the third with <code>main</code>, and it leaves the sensor out when it writes:</p>
+    <code-block lang="java" src="regions/older-version-reading-codec.java"/>
+    <chapter title="Register both versions" id="register-both-versions">
+        <p>Each version has a phase, and both phases use the same packet class and the same listener interface. Only the codec differs. Here, <code>registry</code> is the <code>PacketRegistry</code> in which <a href="let-both-ends-agree-on-a-version.topic">the phases of both versions</a> are declared:</p>
+        <code-block lang="java" src="regions/older-version-registration.java"/>
+        <p>The collector handles a reading without asking for the version:</p>
+        <code-block lang="java" src="regions/older-version-listener.java"/>
+    </chapter>
+    <chapter title="Write the way back" id="write-the-way-back">
+        <p>The answer to an old station must have the old form too. The packet <code>ReadingStored</code> of today also says when the next reading is due, which version 1 does not know. An additional field would close the connection at the station with <code>AC4011</code>, so the codec omits it:</p>
+        <code-block lang="java" src="regions/older-version-answer-codec.java"/>
+        <p>What the old version cannot express is lost on this way. Decide for each field whether the old station can work without it. If it cannot, refuse the version when the station connects.</p>
+        <p>With both directions in the codecs, an updated station also works with a collector of version 1. That helps when you have to take an update back.</p>
+    </chapter>
+    <chapter title="Check it with an old station" id="check-it-with-an-old-station">
+        <p>Keep the packet classes of version 1 in your tests, and let an old station talk to the collector of today. When it sends <code>Reading[number=1, tenthsOfDegree=-125]</code>, the listener of the collector gets this packet:</p>
+        <code-block lang="plain text">Reading[number=1, tenthsOfDegree=-125, sensor=main]</code-block>
+        <p>The old station then receives <code>ReadingStored[number=1]</code>. If its connection closes instead, the code tells you which side is wrong. <code>AC2004</code> means that your codec reads more than version 1 wrote, and <code>AC4011</code> that it reads less.</p>
+    </chapter>
+    <chapter title="Migrate step by step" id="migrate-step-by-step">
+        <p>For one or two changed packets, the codecs shown so far are the shortest way. With many versions, a codec for each old version repeats every change. A migrator describes only the step from one version to another. It needs the module <code>%migration%</code>.</p>
+        <p>The migrator works on a <code>PacketTree</code>: the fields of a packet with their names and the form in which each one is written. This one adds the sensor or takes it away:</p>
+        <code-block lang="java" src="regions/older-version-migrator.java"/>
+        <p>The order of the fields is the order on the wire. The names are yours and never travel. A new number or text states its form, here a text of at most 32 bytes.</p>
+        <p>Connex does not call a migrator by itself, so a codec does. For that, it needs the fields of both versions:</p>
+        <code-block lang="java" src="regions/older-version-shapes.java"/>
+        <p>Register <code>ReadingShapes.VERSION_1</code> in place of <code>ReadingOfVersion1</code>. The codec behind it works for any packet and needs Netty's <code>Unpooled</code> for a buffer in between:</p>
+        <code-block lang="java" src="regions/older-version-migrating-codec.java" collapsible="true" collapsed-title="OlderVersionCodec.java"/>
+    </chapter>
+    <chapter title="Refuse a direction" id="refuse-a-direction">
+        <p>A migrator says which directions it supports. If it cannot go back, return <code>direction == MigrationDirection.FORWARD</code> from <code>supportsDirection</code>. A call for the other direction then throws a <code>MigrationDirectionRefusedException</code>, and the packet is not sent.</p>
+        <p>The limits of the old fields stay in force: <code>PacketTree.readString</code> takes a maximum, as the packet buffer does. A tree nests at most 64 levels deep, and a deeper one is refused with <code>AC6000</code>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="migrate-packets-with-datafixers.topic"/>
+            <a href="roll-out-a-new-protocol-version.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/migration/PacketTree.html">PacketTree</a>
+        </category>
+    </seealso>
+</topic>
