@@ -24,8 +24,7 @@
         <table>
             <tr><td>The packet id</td><td>Cause</td><td>Correction</td></tr>
             <tr><td>belongs to the next phase</td><td>This end has not moved, or the peer moved too early.</td>
-                <td>Call <code>enterPhase</code> at both ends, at the same packet. A server moves only after it has accepted the
-                    login.</td></tr>
+                <td>Call <code>enterPhase</code> at both ends, at the same packet.</td></tr>
             <tr><td>belongs to the phase before</td><td>The peer has not moved.</td>
                 <td>Call <code>enterPhase</code> in the peer's listener.</td></tr>
             <tr><td>is not in your protocol</td><td>The peer has another version of the protocol.</td>
@@ -34,7 +33,7 @@
                 <td>Check the port and whether both ends use TLS.</td></tr>
         </table>
         <p>The page about <a href="move-to-the-next-phase.topic">moving to the next phase</a> shows the order of
-            <code>send</code> and <code>enterPhase</code> at both ends. If the message comes only sometimes, the
+            <code>send</code> and <code>enterPhase</code> at both ends. A server moves only after it has accepted the login. If the message comes only sometimes, the
             end that moves probably sends its answer from another thread. The entry for <code>AC4012</code> has the right order.</p>
         <p>On a public port, single messages of this kind come from strangers, and there is nothing to correct.</p>
     </chapter>
