@@ -176,6 +176,10 @@
                     // The glossary repeats every term in one place; it answers a word search only when nothing else does.
                     s = Math.floor(s / 4);
                 }
+                if (s > 0 && /^diagnostic-codes\.html/.test(String(record.url || '')) && !/\d/.test(String(query))) {
+                    // The list of codes answers a search for a number; the words of its messages stand on every other page too.
+                    s = Math.floor(s / 4);
+                }
                 if (s > 0) {
                     found.push({score: s, order: i, record: record});
                 }

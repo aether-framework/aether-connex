@@ -49,6 +49,7 @@ at the same time. `extract-snippets.py` takes a lock and touches only the snippe
 | `extract-snippets.py [FILE ...]` | copies samples; without files also deletes stale ones |
 | `gen-tree.py` | writes `docs/connex.tree` from `PAGES.tsv` and the topics that exist |
 | `gen-glossary.py` | writes the glossary page from `docs/cfg/glossary.xml` |
+| `gen-codes.py` | writes the page of the diagnostic codes from the library source and `diagnostic-codes.tsv` |
 | `build-site.py --out DIR` | builds and checks the whole site; needs the Writerside builder, 5 GB of memory, and a minute |
 | `build-javadoc.py --out DIR --jars JARS` | builds one API documentation for all modules and looks up every `%api%` link |
 | `COMMAND --self-test` | tests the script itself |
@@ -59,7 +60,8 @@ at the same time. `extract-snippets.py` takes a lock and touches only the snippe
 | --- | --- |
 | `docs/topics/SECTION/*.topic` | the writer of the page |
 | `aether-connex-examples/src/test/.../docs/**` | the writer of the sample |
-| `docs/codeSnippets/**`, `docs/connex.tree`, `docs/topics/reference/glossary.topic` | generated, never by hand |
+| `docs/codeSnippets/**`, `docs/connex.tree`, `docs/topics/reference/glossary.topic`, `docs/topics/reference/diagnostic-codes.topic` | generated, never by hand |
+| `diagnostic-codes.tsv` | the writer of the diagnostic codes; then run `gen-codes.py` |
 | `PAGES.tsv`, `docs/topics/lib.topic`, `docs/v.list`, `docs/c.list`, `docs/cfg/**`, `glossary-sources.tsv`, `words/`, the scripts | the maintainers of the site: ask, because every page depends on them |
 
 A new page needs a row in `PAGES.tsv` first. Then run `gen-tree.py`. A new section needs nothing else: it is a block of rows with the
@@ -67,6 +69,10 @@ folder name in `section`, a hub with `order` 0, and ids that share a prefix of t
 section by the title of its hub, or by the column `label` of the hub if that is not `-`. The scripts and the footer expect
 `get-started/home.topic`, `reference/reference.topic`, and `reference/glossary.topic`. A new version of the library needs `version` in
 `docs/v.list` and the instance version in `docs/writerside.cfg`; the check compares them with the Maven build.
+
+A new diagnostic code in the library needs a row in `diagnostic-codes.tsv`, and a changed message needs a changed row. Until then
+the check fails. `gen-codes.py` finds out from the source who reports a code; a new class that reports codes needs a name in
+`REPORTERS`.
 
 ## Build the site and the API documentation for upload
 
@@ -77,6 +83,7 @@ Nothing here publishes. Each command writes a folder that a maintainer uploads.
    ```shell
    python3 build-config/docsite/extract-snippets.py
    python3 build-config/docsite/gen-glossary.py
+   python3 build-config/docsite/gen-codes.py
    python3 build-config/docsite/gen-tree.py
    python3 build-config/docsite/check-pages.py --complete
    ```

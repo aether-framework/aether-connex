@@ -47,6 +47,7 @@ If two rules collide, the higher one in this order wins: true, useful, complete 
 7. State what is lost where it can happen, on the page itself and not behind a link: a closed connection, packets that were
    sent but not written, a dropped packet, a blocked thread.
 8. Say what happens to input that is too long, truncated, unknown, or out of place, and name the diagnostic code: `AC2011`.
+   Link a code with `<a href="diagnostic-codes.topic" anchor="ac2011">AC2011</a>` where its message or cure helps the reader.
    A code on a page must exist in `Diagnostics`. `[gate]`
 9. Name the thread wherever it matters: which thread runs the listener, and which methods other threads can call.
 10. Give advice only with a consequence you can show. "Always choose a small limit" is padding: say what the limit protects and

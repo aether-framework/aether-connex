@@ -34,6 +34,7 @@ jobs:
           python3 build-config/docsite/extract-snippets.py --self-test
           python3 build-config/docsite/gen-tree.py --self-test
           python3 build-config/docsite/gen-glossary.py --self-test
+          python3 build-config/docsite/gen-codes.py --self-test
           python3 build-config/docsite/build-site.py --self-test
           node build-config/docsite/search-test.js
 

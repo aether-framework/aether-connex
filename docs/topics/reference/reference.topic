@@ -9,10 +9,10 @@
         <title>Reference</title>
         <description>Look up what a term means or what a class does.</description>
         <spotlight>
+            <a href="diagnostic-codes.topic" type="search"
+               summary="Every AC number with its message, its meaning, and the cure.">Diagnostic codes</a>
             <a href="glossary.topic" type="search"
                summary="The words of this documentation, each with one definition.">Glossary</a>
-            <a href="home.topic" type="start"
-               summary="What the library is for.">Aether Connex</a>
         </spotlight>
     </section-starting-page>
 </topic>
