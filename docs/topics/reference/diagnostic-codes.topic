@@ -75,13 +75,13 @@ which is not a position on the wire.</code-block>
             <p>The packet id is too large to be written on the wire. Reported by the definition of the protocol.</p>
             <code-block lang="plain text">Packet {packet} is registered in phase "{phase}" {direction} under id {id},
 which is past {maximum} and has no plain VarInt encoding.</code-block>
-            <p>Choose a smaller id. Ids start at zero in every phase and direction.</p>
+            <p>Choose an id from 0 to 2097150. Ids start at zero in every phase and direction.</p>
         </chapter>
         <chapter title="AC1011: protocol table too large" id="ac1011">
-            <p>The packet ids are spread so far apart that the table becomes too large. Reported by the definition of the protocol.</p>
+            <p>The packet ids are far apart, and the table has a slot for every number up to the highest id. Reported by the definition of the protocol.</p>
             <code-block lang="plain text">This definition would freeze into a table indexing {slots} id slots, which is
 past {maximum}.</code-block>
-            <p>Number the packets of each phase and direction without large gaps.</p>
+            <p>Number the packets of each phase and direction from zero without large gaps.</p>
         </chapter>
         <chapter title="AC1012: pipeline slot reserved" id="ac1012">
             <p>A Netty handler uses a name that belongs to the library. Reported by the installation into a Netty pipeline.</p>
@@ -139,7 +139,7 @@ another phase enters it, so no connection can ever be in it.</code-block>
             <p>The highest packet id is reserved for the library. Reported by the definition of the protocol.</p>
             <code-block lang="plain text">Packet {packet} is registered in phase "{phase}" {direction} under id {id},
 which this framework keeps for itself.</code-block>
-            <p>Choose a smaller id.</p>
+            <p>Choose an id from 0 to 2097150.</p>
         </chapter>
     </chapter>
     <chapter title="Frames, buffers, and codecs" id="ac2xxx">
@@ -147,10 +147,10 @@ which this framework keeps for itself.</code-block>
         <chapter title="AC2000: variable length number too long" id="ac2000">
             <p>A number of variable length has more bytes than its type allows. Reported by the packet buffer.</p>
             <code-block lang="plain text">{number} spans at most {maximum} bytes, and this one did not end within them.</code-block>
-            <p>Check that both ends use the same codec. A <code>VarInt</code> has at most three bytes, a <code>VarLong</code> at most ten.</p>
+            <p>Check that both ends use the same codec. If the peer is not your program, it probably speaks another protocol on this port.</p>
         </chapter>
         <chapter title="AC2001: variable length number not canonical" id="ac2001">
-            <p>A number of variable length is padded with bytes that it does not need. Reported by the packet buffer.</p>
+            <p>A number of variable length is padded with bytes that it does not need. A sender that uses Connex never does this. Reported by the packet buffer.</p>
             <code-block lang="plain text">{number} was encoded in {count} bytes but its value needs {needed}, and every
 value has exactly one encoding.</code-block>
             <p>Write numbers in their shortest form, as <code>writeVarInt</code> does.</p>
@@ -170,7 +170,7 @@ at most.</code-block>
         <chapter title="AC2004: buffer underrun" id="ac2004">
             <p>The packet ends before the codec has read all fields. Reported by the packet buffer.</p>
             <code-block lang="plain text">The buffer holds {readable} readable bytes, but {value} needs {count}.</code-block>
-            <p>Compare the order and types of the fields in <code>write</code> and in the codec.</p>
+            <p>Compare the order and types of the fields in <code>write</code> and in the codec, and check that both ends have the same version of the packet.</p>
         </chapter>
         <chapter title="AC2005: string not valid UTF-8" id="ac2005">
             <p>The bytes of a string are not valid UTF-8. Reported by the packet buffer.</p>
@@ -204,7 +204,7 @@ long, so one of the two entries would be lost.</code-block>
 
 The codec given as {name} ({codec}) does not say how many elements one decode
 of it can yield</code-block>
-            <p>Lower a maximum, or wrap a codec of your own in <code>CodecCombinators.declaring</code>.</p>
+            <p>Lower a maximum, or wrap the codec that has no known count, such as <code>Codecs.string(16)</code>, in <code>CodecCombinators.declaring(codec, 1)</code>.</p>
         </chapter>
         <chapter title="AC2010: boolean not canonical" id="ac2010">
             <p>A boolean has a byte other than 0 or 1. Reported by the packet buffer.</p>
@@ -260,7 +260,7 @@ upwards, so that packet has one spelling and this is not it.</code-block>
             <p>The connection enters an encrypted phase while it still sends plain text. Reported by the change of the phase.</p>
             <code-block lang="plain text">phase "{phase}" requires a channel that is {level} and nothing ahead of the
 frame decoder in this connection's pipeline is protecting it</code-block>
-            <p>Install the encryption before the connection enters the phase.</p>
+            <p>Install TLS before the connection enters the phase, which needs your own Netty bootstrap. Without encryption, declare the phase as <code>PLAINTEXT</code>.</p>
         </chapter>
         <chapter title="AC3005: prologue binding mismatch" id="ac3005">
             <p>The two ends disagree about what they said before encryption began. Reported by the transcript binding.</p>
@@ -284,7 +284,7 @@ handover was bound to</code-block>
             <p>A packet arrived that the current phase does not know. Reported by the packet dispatcher.</p>
             <code-block lang="plain text">Packet id {id} is registered in neither this phase nor this direction, and
 this phase closes on a packet it does not expect.</code-block>
-            <p>Compare the phases of both ends. Often one end has changed its phase and the other has not.</p>
+            <p>Often one end has changed its phase and the other has not. From a stranger, packet id 69 usually means a web browser and packet id 3 a TLS client.</p>
         </chapter>
         <chapter title="AC4011: packet trailing bytes after body" id="ac4011">
             <p>The packet has more bytes than its codec reads. Reported by the packet dispatcher.</p>
@@ -293,13 +293,13 @@ unread at the end of the frame.</code-block>
             <p>Make the codec read every field that <code>write</code> writes.</p>
         </chapter>
         <chapter title="AC4012: phase change from an offloaded listener" id="ac4012">
-            <p>A listener that runs outside the event loop called <code>enterPhase</code>. Reported by the connection and the packet dispatcher.</p>
+            <p>A listener of an offloaded phase called <code>enterPhase</code>. The connection stays open in its old phase. Reported by the connection and the packet dispatcher.</p>
             <code-block lang="plain text">a listener handling a packet of a phase declared ORDERED_OFFLOAD asked this
 connection to enter another phase, and the connection is left in "{phase}".</code-block>
             <p>Call <code>requestPhase</code> there.</p>
         </chapter>
         <chapter title="AC4013: offload backlog too long" id="ac4013">
-            <p>Packets of an offloaded phase arrive faster than the listener handles them. Reported by the packet dispatcher.</p>
+            <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many wait. Reported by the packet dispatcher.</p>
             <code-block lang="plain text">This connection has handed {maximum} packets of phase {phase} to the thread
 that handles them and none of them has been handled yet, so packet id {id} is
 refused</code-block>
@@ -324,7 +324,7 @@ and each of them names a read of its own.</code-block>
             <p>The maximum in an annotation is too small or too large. Reported by the annotation processor.</p>
             <code-block lang="plain text">{annotation} on component {component} states {name} = {value}, which is
 outside the range this read can use: {reason}.</code-block>
-            <p>State a maximum of at least 1 that fits what the component holds.</p>
+            <p>State a maximum from 1 to 2097151 that fits what the component holds.</p>
         </chapter>
         <chapter title="AC5003: repeated read type mismatch" id="ac5003">
             <p>The annotation describes a list that the component is not. Reported by the annotation processor.</p>
@@ -393,7 +393,7 @@ its own buffer parameter.
 
 Component {name} is named the count or index local the generated decode
 derives for a repeated component declared above it.</code-block>
-            <p>Rename the component.</p>
+            <p>Rename the component, or the repeated component whose name leads to the same count or index.</p>
         </chapter>
         <chapter title="AC5014: schema maximum is not a number" id="ac5014">
             <p>A maximum in the schema file is not a plain number. Reported by the schema parser.</p>
@@ -404,7 +404,7 @@ derives for a repeated component declared above it.</code-block>
             <p>A maximum in the schema file is too small or too large. Reported by the schema parser.</p>
             <code-block lang="plain text">The {maximum} stated here is {value}, which is outside the range a length- or
 count-prefixed read can use.</code-block>
-            <p>State a maximum of at least 1 that fits what the component holds.</p>
+            <p>State a maximum from 1 to 2097151 that fits what the component holds.</p>
         </chapter>
         <chapter title="AC5016: schema word names no constant" id="ac5016">
             <p>The schema file names an unknown encoding or direction. Reported by the schema parser.</p>
@@ -482,9 +482,9 @@ interface.</code-block>
     <chapter title="Migration" id="ac6xxx">
         <p>This code belongs to packets that are converted from one version to another.</p>
         <chapter title="AC6000: tree depth exceeds limit" id="ac6000">
-            <p>The tree of a packet that is migrated has too many levels. Reported by the packet tree.</p>
+            <p>A migrator builds groups inside groups with too many levels. Reported by the packet tree.</p>
             <code-block lang="plain text">A tree nests {depth} levels deep, and at most {maximum} may be held at once.</code-block>
-            <p>Flatten the packet, or migrate a part of it.</p>
+            <p>Build flatter groups in the migrator, and limit how deeply data from a peer can nest.</p>
         </chapter>
     </chapter>
 </topic>
