@@ -7,7 +7,7 @@ Usage:
 DIR must not exist or be empty. It receives plain HTML for upload; nothing is published. The command needs the javadoc
 tool of a JDK 25 or later. JARS holds the third-party libraries of all modules, which Maven can copy there:
 
-  mvn compile dependency:copy-dependencies -DoutputDirectory=JARS -DexcludeGroupIds=de.splatgames.aether.connex
+  mvn package -DskipTests dependency:copy-dependencies -DoutputDirectory=JARS -DexcludeGroupIds=de.splatgames.aether.connex
 
 JARS is an absolute path. Only sources and libraries are read, so the command can run beside other builds. Afterwards every %api% link of the topics is looked up in the result.
 

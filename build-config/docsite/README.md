@@ -94,7 +94,7 @@ Nothing here publishes. Each command writes a folder that a maintainer uploads.
    **before** the site: every class link of the site points there.
 
    ```shell
-   mvn compile dependency:copy-dependencies -DoutputDirectory=DIR/jars -DexcludeGroupIds=de.splatgames.aether.connex
+   mvn package -DskipTests dependency:copy-dependencies -DoutputDirectory=DIR/jars -DexcludeGroupIds=de.splatgames.aether.connex
    python3 build-config/docsite/build-javadoc.py --out DIR/api --jars DIR/jars
    ```
 
