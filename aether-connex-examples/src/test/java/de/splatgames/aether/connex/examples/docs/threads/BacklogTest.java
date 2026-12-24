@@ -21,6 +21,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -194,7 +195,10 @@ class BacklogTest {
                 }
             });
             final InetSocketAddress address = (InetSocketAddress) listening.localAddress();
-            try (Socket idle = new Socket(address.getAddress(), address.getPort())) {
+            try (Socket idle = new Socket()) {
+                // Small buffers at both ends: the systems would otherwise take megabytes before a peer counts as slow.
+                idle.setReceiveBufferSize(4096);
+                idle.connect(address, 5000);
                 final Channel channel = accepted.get(5, TimeUnit.SECONDS);
                 final Connection connection = sender.get(5, TimeUnit.SECONDS);
                 final long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
@@ -218,6 +222,6 @@ class BacklogTest {
     private static Channel listen(final MultiThreadIoEventLoopGroup group, final ChannelInitializer<Channel> children)
             throws InterruptedException {
         return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)
-                .childHandler(children).bind(ANY_PORT).sync().channel();
+                .childOption(ChannelOption.SO_SNDBUF, 8192).childHandler(children).bind(ANY_PORT).sync().channel();
     }
 }
