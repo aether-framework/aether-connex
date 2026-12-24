@@ -19,7 +19,7 @@
     <p>A VarInt takes at most three bytes, a VarLong ten, an <code>int</code> four, and a <code>long</code> eight, see
         <a href="choose-an-encoding-for-numbers.topic">encodings for numbers</a>. Add the length of each text and the count of each list, one to three
         bytes.</p>
-    <chapter title="Two kinds of limits" id="two-kinds">
+    <chapter title="The maximum frame length and the field limits" id="two-kinds">
         <p>The maximum frame length holds for the whole connection. It says how much a peer can make you store before you know what
             the bytes are. It counts the packet id and the fields, and you pass it to <code>Connex.server</code> and
             <code>Connex.client</code>. It goes from 1 to 2,097,151, and there is no default.</p>

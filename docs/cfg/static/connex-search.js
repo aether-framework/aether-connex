@@ -14,7 +14,9 @@
     var SYNONYMS = {message: ['packet'], handler: ['listener'], state: ['phase'], ssl: ['tls'], encrypt: ['tls'],
         encryption: ['tls'], client: ['initiator'], server: ['acceptor'], opcode: ['packet id'], serialize: ['codec'],
         serializer: ['codec'], deserialize: ['codec'], error: ['diagnostic'], limit: ['maximum'], max: ['limit'],
-        disconnect: ['close'], thread: ['event loop'], blocking: ['offload'], idl: ['schema'], delete: ['remove']};
+        disconnect: ['close'], thread: ['event loop'], blocking: ['offload'], idl: ['schema'], delete: ['remove'],
+        timeout: ['time limit', 'silent'], dependency: ['add connex'], broadcast: ['many connections'], upload: ['larger than a frame'],
+        proxy: ['load balancer'], python: ['wire format'], authentication: ['login', 'known peers'], login: ['known peers']};
 
     function escapeHtml(text) {
         return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

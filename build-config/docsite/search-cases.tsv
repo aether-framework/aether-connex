@@ -1,3 +1,31 @@
 query	expected first url
 glossary	glossary.html
 AC4010	diagnostic-codes.html#ac4010
+heartbeat	detect-a-silent-peer.html
+keep alive timeout	detect-a-silent-peer.html
+reconnect	reconnect-after-a-lost-connection.html
+request response	wait-for-an-answer.html
+broadcast to all clients	send-to-many-connections.html
+authentication token	let-only-known-peers-in.html
+login timeout	let-only-known-peers-in.html
+maven dependency	install.html
+gradle dependency	install.html
+annotation processor cannot find symbol	protocol-definition-problems.html
+self signed certificate	create-certificates-for-tests.html
+mutual tls client certificate	start-tls-after-a-first-packet.html
+maximum frame length	choose-limits.html
+file upload	send-data-larger-than-a-frame.html
+database call in a listener	run-slow-work-off-the-event-loop.html
+connection refused	connection-problems.html#connection-refused
+address already in use	connection-problems.html#address-in-use
+exceptionCaught tail of the pipeline	runtime-problems-and-fixes.html
+packet not received	find-out-why-a-packet-did-not-arrive.html
+unit test	test-a-conversation-without-a-socket.html
+python client	wire-format.html
+negative number	choose-an-encoding-for-numbers.html
+epoll	use-a-native-transport.html
+proxy protocol	run-behind-a-load-balancer.html
+old client new server	roll-out-a-new-protocol-version.html
+compression	compress-packets.html
+metrics	measure-a-server.html
+limit connections	put-a-server-on-the-internet.html

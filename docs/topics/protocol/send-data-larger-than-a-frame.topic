@@ -5,7 +5,7 @@
        id="send-data-larger-than-a-frame" title="Send data larger than a frame">
     <link-summary id="summary">Transfer a file or another large value in parts, one packet each, with a total limit that the receiving end enforces, and an answer per part.</link-summary>
     <web-summary rel="summary"/>
-    <p>Connex has no function for this, so cut the data into parts and send each as a packet. The receiving end joins them and refuses more
+    <p>Connex has no function for this, so cut a file or other large data into parts and send each as a packet. The receiving end joins them and refuses more
         than a total that it chose. Here, a station (client) sends a photo to the collector (server):</p>
     <code-block lang="java" src="regions/send-data-larger-than-a-frame-part.java"/>
     <p>A part has at most 1000 bytes. With its number, the flag, and the packet id it stays under a maximum frame length of 1024. If your largest
