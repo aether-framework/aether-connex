@@ -26,7 +26,7 @@
                 <td>wrong results in some runs</td>
                 <td><a href="test-over-a-real-connection.topic">real threads</a></td></tr>
             <tr><td>Your own Netty handler does not release a buffer</td>
-                <td>memory runs out after days</td>
+                <td>memory use grows until the process fails</td>
                 <td><a href="find-a-buffer-leak.topic">a reference count</a></td></tr>
         </table>
         <p>Begin with the codecs, because a wrong codec breaks every other test as well. Then write one conversation for each phase, and

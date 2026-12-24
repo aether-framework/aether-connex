@@ -52,8 +52,9 @@
         </tabs>
         <p>A leak does not fail a test. Netty logs an error that starts with <code>LEAK:</code>, and only after the garbage collector has
             found the lost buffer. Search the output of the whole build for this word:</p>
-        <code-block lang="shell">mvn test > build.log
+        <code-block lang="shell">mvn test > build.log 2>&amp;1
 grep "LEAK:" build.log</code-block>
+        <p>Gradle keeps the output of tests in <path>build/test-results</path>, so search there with <code>grep -r</code>.</p>
         <p>No match is a good sign but no proof, because the process can end before the garbage collector runs. The test with the
             reference count has no such gap.</p>
     </chapter>

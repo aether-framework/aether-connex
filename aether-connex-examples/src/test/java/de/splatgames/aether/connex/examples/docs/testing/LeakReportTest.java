@@ -32,7 +32,12 @@ class LeakReportTest {
     void theReportNamesTheHandlerThatForgotTheBuffer() throws Exception {
         final BlockingQueue<String> reports = new LinkedBlockingQueue<>();
         ResourceLeakDetector.setLevel(ResourceLeakDetector.Level.PARANOID);
-        ByteBufUtil.setLeakListener((type, records) -> reports.add(records));
+        ByteBufUtil.setLeakListener((type, records) -> {
+            // Another test of the same process can have lost a buffer too.
+            if (records.contains("ForgetfulPauseHandler")) {
+                reports.add(records);
+            }
+        });
         loseABuffer();
 
         String report = null;
