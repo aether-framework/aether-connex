@@ -2,6 +2,9 @@
 <!DOCTYPE instance-profile SYSTEM "https://resources.jetbrains.com/writerside/1.0/product-profile.dtd">
 <instance-profile id="connex" name="Aether Connex" start-page="home.topic">
     <toc-element topic="home.topic" toc-title="Get started">
+        <toc-element topic="what-connex-does.topic"/>
+        <toc-element topic="when-to-use-connex.topic"/>
+        <toc-element topic="install.topic"/>
         <toc-element topic="exchange-your-first-packet.topic"/>
         <toc-element toc-title="Tutorial">
             <toc-element topic="tutorial-connect-a-station.topic"/>
@@ -10,6 +13,7 @@
             <toc-element topic="tutorial-test-the-conversation.topic"/>
             <toc-element topic="tutorial-store-readings.topic"/>
         </toc-element>
+        <toc-element topic="choose-your-path.topic"/>
     </toc-element>
     <toc-element topic="protocol.topic">
         <toc-element toc-title="Phases">
@@ -38,6 +42,11 @@
             <toc-element topic="generate-lists-with-limits.topic"/>
             <toc-element topic="handle-only-some-packets.topic"/>
         </toc-element>
+        <toc-element toc-title="Schema files">
+            <toc-element topic="write-a-schema-file.topic"/>
+            <toc-element topic="generate-code-from-a-schema-file.topic"/>
+        </toc-element>
+        <toc-element topic="protocol-definition-problems.topic"/>
     </toc-element>
     <toc-element topic="connections.topic">
         <toc-element toc-title="Servers and clients">
@@ -58,13 +67,31 @@
             <toc-element topic="run-slow-work-off-the-event-loop.topic"/>
             <toc-element topic="when-packets-arrive-too-fast.topic"/>
         </toc-element>
+        <toc-element toc-title="Netty">
+            <toc-element topic="use-your-own-netty-bootstrap.topic"/>
+            <toc-element topic="add-your-own-netty-handler.topic"/>
+            <toc-element topic="hand-a-connection-to-another-protocol.topic"/>
+        </toc-element>
+        <toc-element toc-title="Transports">
+            <toc-element topic="use-a-native-transport.topic"/>
+            <toc-element topic="write-a-transport-driver.topic"/>
+        </toc-element>
         <toc-element topic="connection-problems.topic"/>
     </toc-element>
-    <toc-element toc-title="Secure and change a protocol">
+    <toc-element topic="secure.topic">
         <toc-element toc-title="Encryption and compression">
             <toc-element topic="how-encryption-fits-in.topic"/>
             <toc-element topic="encrypt-a-server-with-tls.topic"/>
             <toc-element topic="connect-a-client-with-tls.topic"/>
+            <toc-element topic="create-certificates-for-tests.topic"/>
+            <toc-element topic="start-tls-after-a-first-packet.topic"/>
+            <toc-element topic="compress-packets.topic"/>
+        </toc-element>
+        <toc-element toc-title="Hostile peers">
+            <toc-element topic="what-a-hostile-peer-can-try.topic"/>
+            <toc-element topic="put-a-server-on-the-internet.topic"/>
+            <toc-element topic="run-behind-a-load-balancer.topic"/>
+            <toc-element topic="read-untrusted-data-in-a-codec.topic"/>
         </toc-element>
         <toc-element toc-title="Versions">
             <toc-element topic="change-a-protocol-safely.topic"/>
@@ -73,6 +100,7 @@
             <toc-element topic="migrate-packets-with-datafixers.topic"/>
             <toc-element topic="roll-out-a-new-protocol-version.topic"/>
         </toc-element>
+        <toc-element topic="encryption-problems.topic"/>
     </toc-element>
     <toc-element topic="test.topic">
         <toc-element toc-title="Test">
