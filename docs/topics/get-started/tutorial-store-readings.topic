@@ -40,10 +40,10 @@
         <p>Two stations can be served at the same time, on two threads. Both call the same <code>ReadingFile</code>, which
             is why its method is <code>synchronized</code>. <code>Collector</code> needs no such protection, because no two
             connections share one.</p>
-        <p>The table belongs to both programs, so the station's listener runs on such a thread, too. For the station, this
-            makes no difference. A listener that <a href="run-slow-work-off-the-event-loop.topic">leaves such a phase</a> has
-            to call <code>requestPhase</code> instead of <code>enterPhase</code>, but <code>reporting</code> is the last phase
-            here.</p>
+        <p>The table belongs to both programs, so the station's listener runs on such a thread, too. This changes
+            nothing for the station. The login stays, because its answer would need another order. A listener that
+            <a href="run-slow-work-off-the-event-loop.topic">leaves such a phase</a> has to call <code>requestPhase</code>
+            first, and then to send its answer as a packet of the new phase.</p>
     </chapter>
     <chapter title="Run it again" id="run-it">
         <p>Delete <path>readings.csv</path>, because the collector appends to it. Then restart

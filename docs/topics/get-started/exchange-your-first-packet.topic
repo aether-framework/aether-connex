@@ -37,7 +37,9 @@
         <step>
             <p>Look for the answer of the collector. The station prints it, and the program ends.</p>
             <code-block lang="plain text" src="samples/quickstart/output.txt"/>
-            <p>Lines that start with <code>SLF4J(W)</code> are harmless: your project has no logging library.</p>
+            <p>Other lines can appear before it, and they are harmless. <code>SLF4J(W)</code> means that your project has
+                no logging library. Java prints <code>A restricted method in java.lang.System has been called</code> when
+                Netty, the network library that Connex uses, loads its native code.</p>
         </step>
     </procedure>
     <p>The name <code>north-pier</code> traveled to the server through a real network connection, and the text came back
