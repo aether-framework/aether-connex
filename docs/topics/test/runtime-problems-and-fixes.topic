@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="runtime-problems-and-fixes" title="Runtime problems and fixes">
+    <link-summary id="summary">Find the cause of AC2xxx and AC4xxx codes and other failures of a running connection, message by message, and what to change.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Search for the message or the code from your log. If the connection closed and you have no message, look at the log of the
+        other end. Only the end that refused something writes the reason.</p>
+    <chapter title="AC4010: Packet id 1 is registered in neither this phase nor this direction" id="ac4010">
+        <p>A packet arrived that the current <tooltip term="phase">phase</tooltip> does not know, and the connection closed. The
+            parentheses at the end of the message name the phase, the <tooltip term="direction">direction</tooltip>, and the
+            <tooltip term="packet id">packet id</tooltip>. The id separates the causes:</p>
+        <table>
+            <tr><td>The packet id</td><td>Cause</td><td>Correction</td></tr>
+            <tr><td>belongs to the next phase</td><td>This end has not moved, or the peer moved too early.</td>
+                <td>Call <code>enterPhase</code> at both ends, at the same packet.</td></tr>
+            <tr><td>belongs to the phase before</td><td>The peer has not moved.</td>
+                <td>Call <code>enterPhase</code> in the peer's listener.</td></tr>
+            <tr><td>is not in your protocol</td><td>The peer has another version of the protocol.</td>
+                <td>Compare both tables with <code>describe()</code>.</td></tr>
+            <tr><td>is 69 or 3, in the first phase</td><td>A web browser (69) or a TLS client (3) has connected.</td>
+                <td>Check the port and whether both ends use TLS.</td></tr>
+        </table>
+        <p>The page about <a href="move-to-the-next-phase.topic">moving to the next phase</a> shows the order of
+            <code>send</code> and <code>enterPhase</code> at both ends. On a public port, single messages of this kind come from strangers, and there
+            is nothing to correct.</p>
+    </chapter>
+    <chapter title="registers no id for ... so this connection has nothing to send it as" id="registers-no-id">
+        <p>Your own end refused to send a packet, and nothing reached the peer. The message names the phase, the packet class, and the direction in
+            which this end sends.</p>
+        <list>
+            <li><p>If the phase is the old one, this end has not called <code>enterPhase</code>. The peer has probably moved already.</p></li>
+            <li><p>If the phase is right, compare the direction with the registration. <code>TO_ACCEPTOR</code> is for packets
+                that the client sends to the server.</p></li>
+            <li><p>If both are right, the packet is missing in <code>register</code>.</p></li>
+        </list>
+        <p>In a listener, <code>send</code> throws this exception. From another thread, <code>send</code> returns normally, the
+            connection closes, and <a href="send-packets.topic">only the log has the message</a>.</p>
+    </chapter>
+    <chapter title="AC2011: The peer declared a frame of 102 bytes, and this connection accepts 64 at most" id="ac2011">
+        <p>The maximum frame length of the receiver is smaller than the packet. Compare the third argument of <code>Connex.server</code> and
+            <code>Connex.client</code>, or of <code>ConnexChannel.forProtocol</code>. Both ends need the same value.</p>
+        <p>If the values are equal, the peer is probably not your program, and its first bytes were read as a length. If your
+            largest packet does not fit, <a href="choose-limits.topic">calculate a new limit</a>. If no limit is
+            large enough, <a href="send-data-larger-than-a-frame.topic">send the data in parts</a>.</p>
+    </chapter>
+    <chapter title="A frame carries at most 64 bytes on this connection" id="frame-carries-at-most">
+        <p>This is the same limit at the sender. The packet did not leave your program. The size in the message includes the packet id,
+            which takes one to three bytes. Raise the maximum frame length at both ends, or send less in one packet.</p>
+    </chapter>
+    <chapter title="AC2003: The peer declared a string of 70 bytes, and this read accepts 64 at most" id="ac2003">
+        <p>A text or byte array is longer than the maximum in the codec of the receiver. The maximum counts bytes, and a letter such as
+            <code>ü</code> takes two. So 40 letters can be 80 bytes.</p>
+        <p>The sender does not check this, because <code>writeString</code> has no maximum. Check the length where the packet is
+            created, for example in the constructor of the record. If the longer value is legitimate, raise the maximum in the
+            codec and deploy the receiver first.</p>
+        <p><a href="diagnostic-codes.topic" anchor="ac2007"><code>AC2007</code></a> is the same mistake for a list or a map, and there
+            the maximum counts elements.</p>
+    </chapter>
+    <chapter title="AC2004 or AC4011: too few bytes, or bytes left unread" id="ac2004-ac4011">
+        <p><code>write</code> and the codec of a packet do not match. With <code>AC2004</code> the codec reads more than was
+            written, and with <code>AC4011</code> it reads less.</p>
+        <list>
+            <li><p>Put <code>write</code> and the codec side by side. They need the same fields, in the same order, with the
+                same kind of number.</p></li>
+            <li><p>If they match, the two programs have different versions of the packet. A new field makes an old receiver
+                fail with <code>AC4011</code>.</p></li>
+            <li><p>If the versions are equal, compare the phases. An id can mean another packet in each phase, so an end that has
+                not moved reads the bytes with the wrong codec.</p></li>
+        </list>
+        <p><code>AC2010</code>, <code>AC2005</code>, and <code>AC2006</code> often have the same cause: the codec reads a boolean, a text, or
+            an enum where another field stands. For a change that old programs must survive, see
+            <a href="change-a-protocol-safely.topic">what you can change in a protocol</a>.</p>
+    </chapter>
+    <chapter title="The packet arrives, but its values are wrong" id="values-are-wrong">
+        <p>Two fields of the same type are swapped in <code>write</code> or in the codec. No code reports this, because the bytes are valid.
+            It happens with generated codecs too: the codec comes from the record, but you write <code>write</code> yourself.</p>
+        <p>Correct the order, and add a <a href="test-a-codec-with-generated-values.topic">test that writes and reads
+            generated values</a>. It finds the mistake at once.</p>
+    </chapter>
+    <chapter title="AC4012: a listener ... asked this connection to enter another phase" id="ac4012">
+        <p>The phase is declared as <code>ORDERED_OFFLOAD</code>, so its listener runs on a separate thread. Call
+            <code>requestPhase</code> there instead of <code>enterPhase</code>.</p>
+        <p>The connection is still open and in the old phase, so the next packet of the peer often ends in <code>AC4010</code>. The
+            setting belongs to the protocol and applies to both ends. A client gets this message even if only the server
+            <a href="run-slow-work-off-the-event-loop.topic">has slow work to do</a>.</p>
+    </chapter>
+    <chapter title="AC4013: the packets of a phase are not handled fast enough" id="ac4013">
+        <p>The peer sent packets of an offloaded phase faster than your listener handled them, and the connection closed.
+            If this happens to honest peers, let the peer wait for an answer before it sends the next part. The page about
+            <a href="when-packets-arrive-too-fast.topic">packets that arrive too fast</a> has an example.</p>
+        <p>If it happens suddenly, look at what the listener waits for. A slow database appears here first.</p>
+    </chapter>
+    <chapter title="the listener supplied for that phase ... does not implement it" id="listener-does-not-implement">
+        <p>The factory returned a listener that lacks an interface of this phase. On a server, the log begins with
+            <code>Failed to initialize a channel</code>, and each new connection closes at once. On a client,
+            <code>Connex.client</code> throws the exception.</p>
+        <p>Look at the direction in the message. A client needs the listeners for <code>TO_INITIATOR</code>, and a server those for
+            <code>TO_ACCEPTOR</code>. A factory that returns <code>null</code> for a phase fails in the same way: every declared
+            phase needs <a href="write-listeners-with-state.topic">a listener</a>, even if nothing arrives in it.</p>
+    </chapter>
+    <chapter title="This connection has nothing to send through until the install ... has returned" id="send-too-early">
+        <p>A listener called <code>send</code> in its constructor, or the factory did. The connection is not ready then. A client sends its first
+            packet after <code>Connex.client</code> has returned. A server answers the first packet of the client.</p>
+    </chapter>
+    <chapter title="Many connections are slow at the same time, and the log is empty" id="many-connections-are-slow">
+        <p>A listener waits on an event loop, and all connections of this loop wait with it. The log can
+            <a href="log-refusals-and-blocked-threads.topic" anchor="find-the-listener-that-blocks">name the line of your code
+            that blocks</a>.</p>
+    </chapter>
+    <chapter title="Another code" id="another-code">
+        <p>All codes with their messages are in the <a href="diagnostic-codes.topic">list of diagnostic codes</a>. If the program cannot
+            connect at all, start with <a href="connection-problems.topic">connection problems</a>.</p>
+        <p>Codes from <code>AC1000</code> to <code>AC1020</code>, and those from <code>AC5000</code> on, come from
+            <a href="protocol-definition-problems.topic">the definition of your protocol</a>. <code>AC3000</code> to <code>AC3006</code> belong to
+            <a href="encryption-problems.topic">encryption and compression</a>.</p>
+    </chapter>
+</topic>

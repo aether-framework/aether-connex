@@ -31,7 +31,7 @@
             <li><p>an exception that your listener or your listener factory threw</p></li>
             <li><p>the result of the checks at the first start</p></li>
         </list>
-        <p>Netty writes the exceptions, and it begins with a sentence that sounds like a mistake in your pipeline:</p>
+        <p>Netty writes the exception of a listener, after a sentence that sounds like a mistake in your pipeline:</p>
         <code-block lang="plain text">An exceptionCaught() event was fired, and it reached at the tail of the
 pipeline. It usually means the last handler in the pipeline did not
 handle the exception.</code-block>
