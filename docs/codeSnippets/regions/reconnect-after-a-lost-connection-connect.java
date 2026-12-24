@@ -5,12 +5,13 @@ private void connect() {
         opened = Connex.client(this.protocol,
                 new InetSocketAddress(this.host, this.port),
                 StationProtocol.MAX_FRAME_LENGTH, (phase, self) ->
-                        new Station(self, ready, this.readings::stored));
+                    new NumberedStation(self, ready, this.readings::answered));
     } catch (IOException | RuntimeException problem) {
         LOG.log(System.Logger.Level.WARNING, "No connection: " + problem);
-        connectLater();
+        connectLater(Duration.ZERO);
         return;
     }
+    long start = System.nanoTime();
     if (!keep(opened)) {
         return;
     }
@@ -19,12 +20,11 @@ private void connect() {
             opened.close();
             return;
         }
-        this.failures.set(0);
         this.readings.online(opened);
     });
     opened.onClose(ended -> {
         ready.cancel(false);
-        connectLater();
+        connectLater(Duration.ofNanos(System.nanoTime() - start));
     });
     opened.send(this.login);
 }

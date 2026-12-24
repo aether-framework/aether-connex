@@ -11,45 +11,53 @@
         <p>First make sure that there is a log. Connex writes to SLF4J and brings no log provider.
             <a href="install.topic">Add a provider</a> such as <code>slf4j-simple</code>, or the messages can be lost.</p>
         <table>
-            <tr><td>In the log</td><td>Cause</td><td>Fix</td></tr>
-            <tr><td><code>registers no id for</code>, in the program that sent</td><td>Its phase does not have this packet</td>
+            <tr><td>The log contains</td><td>Cause</td><td>Fix</td></tr>
+            <tr><td><code>registers no id for</code>, at the sender</td><td>The sender is in another phase, or the packet is registered for the other direction</td>
                 <td>Wait for the login before you send, and call <code>enterPhase</code></td></tr>
-            <tr><td><code>AC4010</code>, in the program that received</td><td>The packet came in the wrong phase</td>
-                <td>Change the phase on both ends at the same packet</td></tr>
-            <tr><td><code>AC2011</code></td><td>A frame is longer than the receiver accepts</td>
-                <td>Use the same maximum frame length on both ends</td></tr>
-            <tr><td><code>AC2004</code> or <code>AC4011</code></td><td><code>write</code> and the codec do not match</td>
-                <td>Compare them field by field</td></tr>
-            <tr><td>An exception from your own code</td><td>A listener threw it</td>
-                <td><a href="handle-errors-in-listeners.topic">Catch it in the listener</a></td></tr>
+            <tr><td><code>A frame carries at most</code>, at the sender</td><td>The packet is longer than the maximum frame length</td>
+                <td>Send less, or raise the maximum on both ends</td></tr>
+            <tr><td><code>AC4010</code>, at the receiver</td><td>The receiver is in another phase, or its table has no such packet</td>
+                <td>Change the phase on both ends at the same packet, and use the same table</td></tr>
+            <tr><td><code>AC2011</code>, at the receiver</td><td>The receiver has a smaller maximum frame length than the sender</td>
+                <td>Use the same maximum on both ends</td></tr>
+            <tr><td><code>AC2003</code>, at the receiver</td><td>A text or byte array is longer than the codec allows</td>
+                <td>Check the length before you send</td></tr>
+            <tr><td><code>AC2004</code> or <code>AC4011</code>, at the receiver</td><td><code>write</code> and the codec do not match, or the two programs have
+                different versions of the packet</td><td>Compare them field by field</td></tr>
+            <tr><td>An exception of your own</td><td>Your listener or codec threw at the receiver, or <code>write</code> threw at the sender</td>
+                <td><a href="handle-errors-in-listeners.topic">Catch it in the listener</a>, or correct the packet</td></tr>
+            <tr><td><code>Connection reset</code></td><td>The other program ended or crashed, or the network failed</td>
+                <td>Look at the log of the other program</td></tr>
         </table>
-        <p>If neither log has an entry, one of the programs called <code>close()</code> on purpose, or it ended. A wrong token is the
-            usual case.</p>
+        <p>If neither log has an entry, your code called <code>close()</code>, or a program ended normally. A wrong token is the usual case. A second login under
+            <a href="send-to-many-connections.topic" anchor="same-name">a name in use</a> can look the same.</p>
         <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> explains each of these messages.</p>
         <p><a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> goes through the
             steps in order.</p>
     </chapter>
     <chapter title="It connects, and then nothing happens" id="nothing-happens">
-        <p>An open connection only proves that something listens on the port. Check these causes in this order:</p>
+        <p>An open connection only proves that something listens on the port. Check these causes in order:</p>
         <list type="decimal">
             <li><p>Nobody has sent anything, because each end waits for the other. Let the client speak first, and print a line
-                after <code>send</code> in the client.</p></li>
+                in the listener of the server.</p></li>
             <li><p>The connection has already closed, and your packet was discarded without a message. Register
-                <a href="close-and-notice-a-close.topic"><code>onClose</code></a> on both ends and print a line there.</p></li>
+                <code>onClose</code> on both ends and print a line there.</p></li>
             <li><p>The packet arrives and the listener does not answer. Print a line in the listener method.</p></li>
-            <li><p>A listener blocks the thread that serves the connection. The entry on waiting in a listener has the check.</p></li>
+            <li><p>A listener blocks the thread that serves the connection. <a href="connection-problems.topic" anchor="waiting-in-a-listener">A wait in a
+                listener</a> has an entry of its own with the check.</p></li>
             <li><p>Another program listens on this port. Compare the port with the <code>localAddress()</code> of your server.</p></li>
         </list>
-        <p>In your own code, never wait for a peer without a limit. The recipe to
-            <a href="wait-for-an-answer.topic">wait for an answer</a> turns silence into a <code>TimeoutException</code>.</p>
-    </chapter>
+        <p>If none of these fits, the phase can drop the packet without a word, or a frame is not complete.
+            <a href="find-out-why-a-packet-did-not-arrive.topic" anchor="the-connection-stayed-open">Find out where the packet is</a> shows how to see that.</p></chapter>
     <chapter title="A TimeoutException, although the peer answers" id="waiting-in-a-listener">
         <p>You wait for the answer in a listener, with <code>get()</code> or <code>join()</code>. The waiting thread is the one that receives the
             answer, so the answer is handled only after the wait has failed.</p>
         <p>To check this, print <code>Thread.currentThread().getName()</code> before the wait. If the name contains <code>EventLoop</code>, this
             is the cause. Continue with <a href="wait-for-an-answer.topic" anchor="never-wait-in-a-listener"><code>thenAccept</code></a> instead of
-            waiting. For slow work such as a database call, <a href="run-slow-work-off-the-event-loop.topic">use an offloaded
-            phase</a>.</p>
+            waiting.</p>
+        <p>For slow work such as a database call, <a href="run-slow-work-off-the-event-loop.topic">use an offloaded
+            phase</a>. In its listeners, call
+            <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
     </chapter>
     <chapter title="Connection refused" id="connection-refused">
         <p>The machine answered, and no program listens on this address and port. The server is not running, uses another port, or listens on
@@ -59,7 +67,7 @@
             <a href="start-and-stop-a-server.topic" anchor="choose-the-address"><code>new InetSocketAddress(port)</code></a>. If the server
             is only restarting, let the client <a href="reconnect-after-a-lost-connection.topic">try again later</a>.</p>
     </chapter>
-    <chapter title="Connecting hangs for 30 seconds and then fails" id="connect-hangs">
+    <chapter title="connection timed out after 30000 ms: connecting hangs and then fails" id="connect-hangs">
         <p>Nothing answers at that address. Usually, a firewall drops the packets, or the address belongs to no running machine. A wrong port
             alone does not cause this, because it is refused at once.</p>
         <p>To check this, connect from the server's own machine. If that works, the network between the two is the cause. The 30 seconds

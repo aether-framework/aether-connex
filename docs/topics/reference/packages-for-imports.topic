@@ -98,8 +98,8 @@
             <tr><td><code>io.netty.handler.codec.string</code></td>
                 <td><code>StringDecoder</code>, <code>StringEncoder</code></td></tr>
             <tr><td><code>io.netty.handler.ssl</code></td>
-                <td><code>ClientAuth</code>, <code>SslContext</code>, <code>SslContextBuilder</code>,
-                    <code>SslHandler</code></td></tr>
+                <td><code>ClientAuth</code>, <code>NotSslRecordException</code>, <code>SslContext</code>,
+                    <code>SslContextBuilder</code>, <code>SslHandler</code></td></tr>
             <tr><td><code>io.netty.handler.timeout</code></td>
                 <td><code>ReadTimeoutException</code>, <code>ReadTimeoutHandler</code></td></tr>
             <tr><td><code>io.netty.util</code></td>

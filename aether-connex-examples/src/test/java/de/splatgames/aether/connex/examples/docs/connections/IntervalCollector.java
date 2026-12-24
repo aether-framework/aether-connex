@@ -27,13 +27,13 @@ public final class IntervalCollector implements LoginListener, ReadingListener {
     // @start region="send-to-many-connections-login"
     @Override
     public void onLogin(Login login) {
-        if (!this.known.test(login)) {
+        if (!this.known.test(login)
+                || !this.stations.add(login.station(), this.connection)) {
             this.connection.close();
             return;
         }
         this.connection.send(new LoginAccepted(60));
         this.connection.enterPhase(StationProtocol.REPORTING);
-        this.stations.add(login.station(), this.connection);
     }
     // @end
 

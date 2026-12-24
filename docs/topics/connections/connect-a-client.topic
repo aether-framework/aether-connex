@@ -6,19 +6,22 @@
     <link-summary id="summary">Connect to a server, log in with a time limit, and close, and see what happens if nobody listens or nobody answers.</link-summary>
     <web-summary rel="summary"/>
     <p><code>Connex.client</code> connects and returns a <code>Connection</code>. The call waits until the connection is open or has failed. This weather
-        station logs in at a collector, sends one reading, and waits for the answer:</p>
+        station (client) logs in at a collector (server), sends one reading, and waits for the answer:</p>
     <code-block lang="java" src="regions/connect-a-client-report.java"/>
     <p>The method returns the collector's answer. That is the check that it worked: the reading has arrived and is
         stored. The listener <code>Station</code> completes the two futures from the packets that come in:</p>
     <code-block lang="java" src="regions/station-station.java" collapsible="true" collapsed-title="The listener Station"/>
+    <p>The packets and <code>StationProtocol</code> come from <a href="station-example.topic">the station example</a>. Use your own protocol table in their place. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="What the client needs from you" id="what-it-needs">
-        <p>Use the same protocol table and the same maximum frame length as the server. An open connection does not prove that the other end speaks
+        <p>Use the same <a href="build-the-protocol-table.topic">protocol table</a> and the same maximum frame length as the server. An open connection does not prove that the other end speaks
             your protocol, because nothing is exchanged until one of the ends sends. The first answer proves it.</p>
         <p>Every wait has a limit of its own. A collector that accepts the connection and never answers ends in a
             <code>TimeoutException</code> after five seconds. If it closes the connection, for example because the token is wrong,
             <code>onClose</code> ends the wait at once.</p>
         <p>The <code>finally</code> block matters as much. Each client has a thread of its own, and an open client keeps your
-            program alive. Closing it ends the thread.</p>
+            program alive. Closing it ends the thread. A client that keeps running closes its connection when the program
+            stops, and not after each reading.</p>
     </chapter>
     <chapter title="When connecting fails" id="when-connecting-fails">
         <p>All network failures are an <code>IOException</code>, so catch that type. The exact class can differ between operating systems and

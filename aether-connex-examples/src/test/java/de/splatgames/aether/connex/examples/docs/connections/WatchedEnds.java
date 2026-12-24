@@ -27,11 +27,11 @@ final class WatchedEnds {
         return server;
     }
 
-    static Connection client(InetSocketAddress address, Heartbeat heartbeat, Runnable signSeen) throws IOException {
+    static Connection client(InetSocketAddress address, Heartbeat heartbeat) throws IOException {
         // @start region="detect-a-silent-peer-client"
         Connection connection = Connex.client(StillHereProtocol.create(),
                 address, StationProtocol.MAX_FRAME_LENGTH, (phase, self) ->
-                        new WatchedStation(self, heartbeat, signSeen));
+                        new WatchedStation(self, heartbeat));
         heartbeat.watch(connection);
         // @end
         return connection;

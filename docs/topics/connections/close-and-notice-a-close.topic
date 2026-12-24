@@ -6,8 +6,9 @@
     <link-summary id="summary">Send a last packet before you close, learn that the peer is gone, and know which losses nobody reports to you.</link-summary>
     <web-summary rel="summary"/>
     <p>Call <code>connection.close()</code> to end a connection, and register <code>onClose</code> to learn that it has ended. The function runs once, whoever
-        closed. This station prints how its connection ends:</p>
-    <code-block lang="java" src="regions/close-and-notice-a-close-client.java"/>
+        closed. Here, <code>connection</code> is an open connection, on either end:</p>
+    <code-block lang="java" src="regions/close-and-notice-a-close-notice.java"/>
+    <p>The program prints <code>Connection ended</code>. To notice only that the peer has gone, leave out <code>connection.close()</code> and the wait.</p>
     <p>You can register several functions, from any thread. If the connection has already ended, the function runs at once, so you cannot miss
         the end by being late.</p>
     <chapter title="Which ends you notice" id="which-ends">
@@ -27,13 +28,14 @@
         <p>Packets that you sent before <code>close()</code> leave first:</p>
         <code-block lang="java" src="regions/close-and-notice-a-close-last-packet.java"/>
         <p>The connection waits up to two seconds for them and then closes in any case. A packet sent after <code>close()</code> is
-            discarded without an exception.</p>
+            discarded without an exception. Leaving is not arriving: if the peer must have the packet, let it
+            <a href="wait-for-an-answer.topic">confirm it</a> before you close.</p>
         <p><code>close()</code> returns before the connection has ended. If your program exits next, wait for <code>onClose</code>
             first, with a time limit. <a href="start-and-stop-a-server.topic" anchor="stop">Stopping a server</a> works the same way.</p>
     </chapter>
     <chapter title="Tell the peer why" id="tell-why">
         <p>The peer sees a closed connection and no reason, and <code>onClose</code> does not get one either. If the reason matters, send it
-            in a packet of its own. Here, the collector refuses a login:</p>
+            in a packet of its own. Here, the collector (server) refuses the login of a weather station (client):</p>
         <tabs group="end">
             <tab title="Server" group-key="server">
                 <code-block lang="java" src="regions/close-and-notice-a-close-refuse.java"/>
@@ -42,10 +44,17 @@
                 <code-block lang="java" src="regions/close-and-notice-a-close-refused.java"/>
             </tab>
         </tabs>
-        <p><code>LoginRefused</code> is <a href="write-a-packet-and-its-codec.topic">a packet</a> with one text of at most 200 bytes. It is
-            registered in <code>login</code>, because the station is still in that phase:</p>
+        <p><code>Login</code> and the phases come from <a href="station-example.topic">the station example</a>. <code>LoginRefused</code> is
+            <a href="write-a-packet-and-its-codec.topic">a packet</a> with one text of at most 200 bytes:</p>
+        <code-block lang="java" src="regions/close-and-notice-a-close-refused-packet.java" collapsible="true" collapsed-title="The packet LoginRefused"/>
+        <p>The listener of the station implements this interface:</p>
+        <code-block lang="java" src="regions/close-and-notice-a-close-refused-listener.java"/>
+        <p>The packet is registered in <code>login</code>, because the station is still in that phase. <code>TO_INITIATOR</code> is the direction to the end that
+            opened the connection, the station, and <code>TO_ACCEPTOR</code> the other one:</p>
         <code-block lang="java" src="regions/close-and-notice-a-close-register.java"/>
-        <p>With a wrong token, the station prints the reason that it received:</p>
+        <p><code>RefusalProtocol</code> is the table with this packet. The station keeps the reason until the connection ends:</p>
+        <code-block lang="java" src="regions/close-and-notice-a-close-client.java"/>
+        <p>With a wrong token, it prints the reason that it received:</p>
         <code-block lang="plain text" src="samples/connections/refused-output.txt"/>
         <p>Keep the reason short and general. Whether the name or the token was wrong is of use to an attacker.</p>
     </chapter>
@@ -53,10 +62,14 @@
         <p>Use <code>onClose</code> for everything that belongs to the connection: remove it from your lists, stop its timer, end the
             waits for its answers. The attributes and <code>phase()</code> can still be read there. A <code>send</code> has no effect
             anymore.</p>
-        <p>The function runs on the thread that serves the connection, so it must not block. Functions that you registered before
-            the end run in the order in which you registered them.</p>
+        <p>The function runs on the thread that serves the connection, or on yours if the connection has already ended. It must not block on either.
+            Functions that you registered before the end run in the order in which you registered them.</p>
+    </chapter>
+    <chapter title="Register in the listener factory" id="in-the-factory">
         <p>Do not register <code>onClose</code> in the constructor of a listener that you
             <a href="write-listeners-with-state.topic" anchor="traps">create once for each phase</a>. It would run once for each object.</p>
+        <p>If the listener factory itself throws an exception, there never was a connection, and an <code>onClose</code> that it registered before does not run. A factory
+            that takes something for the connection, such as a place in a counter, gives it back in a <code>catch</code> of its own.</p>
     </chapter>
     <seealso>
         <category ref="tasks">

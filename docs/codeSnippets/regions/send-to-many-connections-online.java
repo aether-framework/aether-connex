@@ -3,22 +3,23 @@ public final class OnlineStations {
     private final ConcurrentMap<String, Connection> online =
             new ConcurrentHashMap<>();
 
-    /** Called after the station has entered the phase {@code reporting}. */
-    public void add(String station, Connection connection) {
-        Connection before = this.online.put(station, connection);
-        connection.onClose(ended -> this.online.remove(station, connection));
-        if (before != null) {
-            before.close();
+    /** Returns false if a station with this name is connected. */
+    public boolean add(String station, Connection connection) {
+        if (this.online.putIfAbsent(station, connection) != null) {
+            return false;
         }
+        connection.onClose(ended -> this.online.remove(station, connection));
+        return true;
     }
 
     public void sendToAll(Packet<?> packet) {
-        this.online.values().forEach(each -> each.send(packet));
+        this.online.keySet().forEach(station -> sendTo(station, packet));
     }
 
     public boolean sendTo(String station, Packet<?> packet) {
         Connection connection = this.online.get(station);
-        if (connection == null) {
+        if (connection == null
+                || !connection.phase().equals(StationProtocol.REPORTING)) {
             return false;
         }
         connection.send(packet);

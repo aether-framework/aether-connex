@@ -6,12 +6,13 @@
     <link-summary id="summary">Open a port, accept connections, and stop so that the last packets still leave, with one class that you can copy.</link-summary>
     <web-summary rel="summary"/>
     <p><code>Connex.server</code> opens the port and returns. From then on, it accepts connections until you close it. This class starts a
-        collector for weather stations and remembers the connections that are open:</p>
+        collector (server) for weather stations (clients) and remembers the connections that are open:</p>
     <code-block lang="java" src="regions/start-and-stop-a-server-start.java"/>
     <p>The call needs four things: the <tooltip term="protocol">protocol</tooltip>, the address, the maximum frame length in bytes, and a factory
-        that returns your <tooltip term="listener">listener</tooltip>. Give both ends the same maximum frame length. The factory
-        <a href="write-listeners-with-state.topic">runs once for each phase of a connection</a>, so <code>add</code> on the set makes sure
-        that each connection is counted once.</p>
+        that returns your <tooltip term="listener">listener</tooltip>. Here, that is a <code>Collector</code>. It asks <code>known</code> whether a login is
+        valid and hands each reading to <code>store</code>. Give both ends the same maximum frame length.</p>
+    <p>The protocol, the packets, and <code>Collector</code> come from <a href="station-example.topic">the station example</a>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="Choose the address" id="choose-the-address">
         <p>The address decides who can reach the server:</p>
         <table>
@@ -28,11 +29,14 @@
         <p><code>close()</code> on the server stops accepting and closes every connection. Packets that you sent before still leave, for which each
             connection has up to two seconds. The call itself does not wait for any of this. If the program ends right after
             it, those packets are lost.</p>
-        <p>So wait until each connection has ended, with a limit:</p>
+        <p>So wait until each connection has ended, with a limit. These methods complete the class <code>CollectorServer</code>:</p>
         <code-block lang="java" src="regions/start-and-stop-a-server-stop.java"/>
+        <p>A connection can also arrive while the server stops. After <code>stopping</code> is set, <code>admit</code> takes no new one, so
+            the set only gets smaller. The factory <a href="write-listeners-with-state.topic">runs once for each phase of a connection</a>, and
+            <code>add</code> counts each connection once.</p>
         <p>A second call does no harm. To tell the stations why they are disconnected,
             <a href="send-to-many-connections.topic">send a packet to all of them</a> before you close the server.</p>
-        <p>A packet that has left is not yet a packet that the peer has handled. If you must know that, let the peer
+        <p>A packet that has left is not yet a packet that the peer has handled. It can still be lost on the way. If you must know, let the peer
             <a href="wait-for-an-answer.topic">confirm it</a>.</p>
     </chapter>
     <chapter title="Run it as a program" id="run-it">

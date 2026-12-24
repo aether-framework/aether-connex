@@ -10,7 +10,7 @@
     <p>What happens to a packet that cannot be sent depends on the thread that calls <code>send</code>:</p>
     <table>
         <tr><td>Situation</td><td>Call in a listener</td><td>Call from another thread</td></tr>
-        <tr><td>The packet has no place in the current phase</td><td><code>IllegalArgumentException</code></td>
+        <tr><td>The packet has no place in the current <tooltip term="phase">phase</tooltip></td><td><code>IllegalArgumentException</code></td>
             <td>The connection closes</td></tr>
         <tr><td>The packet is longer than the maximum frame length</td><td><code>IllegalArgumentException</code></td>
             <td>The connection closes</td></tr>
@@ -26,15 +26,16 @@
             the last column applies to it.</p>
     </chapter>
     <chapter title="A packet sent too early" id="too-early">
-        <p>Suppose a station receives the answer to its login and sends a reading before it has entered <code>reporting</code>. The
-            reading has no place in <code>login</code>. This listener catches the mistake, changes the phase, and sends the next
-            reading:</p>
+        <p>Suppose a weather station (client) receives the answer to its login and sends a reading to the collector (server) before it has entered
+            <code>reporting</code>. The reading has no place in <code>login</code>.</p>
+        <p>This listener makes the mistake on purpose, to show what happens. In your own code, call <code>enterPhase</code> first and leave out the
+            <code>catch</code>:</p>
         <code-block lang="java" src="regions/send-packets-from-a-listener.java"/>
         <p>The first reading never leaves the station. The connection stays open, and the collector stores the second
             one:</p>
         <code-block lang="plain text" src="samples/connections/send-from-a-listener.txt"/>
-        <p>Do not write such a <code>catch</code> in your own code: correct the order instead. An exception that you do not catch in a listener closes the
-            connection.</p>
+        <p>An exception that you do not catch in a listener closes the connection. The packets come from
+            <a href="station-example.topic">the station example</a>.</p>
         <p>Had <code>main</code> sent the first reading, the same text would be in the log, and the connection would be closed. So wait
             until the login is complete before another thread sends. <a href="connect-a-client.topic">Connect a client</a> does
             that with a future.</p>
@@ -42,8 +43,7 @@
             <a href="packets-that-do-not-belong.topic">a decision of the peer</a>, and <code>send</code> does not report it.</p>
     </chapter>
     <chapter title="In which order packets leave" id="order">
-        <p>Packets leave in the order in which the calls of <code>send</code> returned, also between threads. If thread A has
-            returned from <code>send</code> before thread B calls it, the packet of A leaves first. You need no
+        <p>Packets leave in the order in which the calls of <code>send</code> returned, also between threads. You need no
             lock around <code>send</code>.</p>
         <p>If two threads call at the same moment, either packet can be first. Packets are never mixed: each one arrives whole. If two
             packets must follow each other directly, send them from the same thread and let no other thread send in

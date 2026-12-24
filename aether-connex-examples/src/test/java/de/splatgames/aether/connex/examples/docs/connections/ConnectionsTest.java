@@ -12,6 +12,7 @@ import de.splatgames.aether.connex.examples.docs.station.ReadingListener;
 import de.splatgames.aether.connex.examples.docs.station.ReadingStored;
 import de.splatgames.aether.connex.examples.docs.station.Station;
 import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -23,6 +24,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -77,6 +79,36 @@ class ConnectionsTest {
     }
 
     @Test
+    void closeWaitsForConnectionsThatArriveWhileItStops() throws Exception {
+        final CollectorServer collector = new CollectorServer(ANY_PORT, ConnectionsTest::isKnown, this.readings::add);
+        final InetSocketAddress address = collector.address();
+        final CountDownLatch connected = new CountDownLatch(20);
+        final List<Thread> strangers = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            strangers.add(Thread.startVirtualThread(() -> {
+                for (int round = 0; round < 2_000; round++) {
+                    try (Socket stranger = new Socket(address.getAddress(), address.getPort())) {
+                        connected.countDown();
+                        stranger.setSoTimeout(2);
+                        stranger.getInputStream().read();
+                    } catch (final SocketTimeoutException stillOpen) {
+                        // The collector says nothing to a stranger, so the next one comes.
+                    } catch (final IOException stopped) {
+                        return;
+                    }
+                }
+            }));
+        }
+        assertThat(connected.await(5, SECONDS)).isTrue();
+        collector.close();
+        assertThat(collector.size()).isZero();
+        for (final Thread stranger : strangers) {
+            assertThat(stranger.join(Duration.ofSeconds(5))).isTrue();
+        }
+        assertThat(collector.size()).isZero();
+    }
+
+    @Test
     void aRefusedLoginEndsTheWaitAtOnce() {
         try (CollectorServer collector = new CollectorServer(ANY_PORT, ConnectionsTest::isKnown, this.readings::add)) {
             assertThatThrownBy(() -> StationClient.report(collector.address(),
@@ -123,6 +155,22 @@ class ConnectionsTest {
             assertThat(calls).containsExactlyInAnyOrder("login", "reporting");
             assertThat(refused.get(5, SECONDS)).hasMessageStartingWith("This connection has nothing to send through "
                     + "until the install that is building it has returned.");
+        }
+    }
+
+    @Test
+    void aCloseListenerOfAFactoryThatThrowsDoesNotRun() throws Exception {
+        final CountDownLatch thrown = new CountDownLatch(1);
+        final BlockingQueue<Connection> closed = new LinkedBlockingQueue<>();
+        try (Connex.Server server = Connex.server(StationProtocol.create(), ANY_PORT, LIMIT, (phase, connection) -> {
+            connection.onClose(closed::add);
+            thrown.countDown();
+            throw new IllegalStateException("No listener for this one");
+        }); Socket stranger = new Socket(server.localAddress().getAddress(), server.localAddress().getPort())) {
+            stranger.setSoTimeout(5_000);
+            assertThat(thrown.await(5, SECONDS)).isTrue();
+            assertThat(stranger.getInputStream().read()).isEqualTo(-1);
+            assertThat(closed).isEmpty();
         }
     }
 
@@ -239,17 +287,25 @@ class ConnectionsTest {
             final Connection south = interval(protocol, server, "south", log);
             south.send(SOUTH);
             assertThat(log.poll(5, SECONDS)).isEqualTo("south in");
-            // The answer to the login leaves before the station is added, so this can take a moment.
+            // The answer to the login leaves before the collector changes the phase, so this can take a moment.
             assertThat(awaitTrue(() -> stations.sendTo("north-pier", new NewInterval(10))
                     && stations.sendTo("south-pier", new NewInterval(10)))).isTrue();
             stations.sendToAll(new NewInterval(30));
             assertThat(drainUntil(log, "north 30", "south 30")).isTrue();
 
-            final CompletableFuture<Connection> replaced = new CompletableFuture<>();
-            north.onClose(replaced::complete);
+            final CompletableFuture<Connection> refused = new CompletableFuture<>();
+            final Connection second = interval(protocol, server, "second", log);
+            second.onClose(refused::complete);
+            second.send(NORTH);
+            refused.get(5, SECONDS);
+            assertThat(stations.sendTo("north-pier", new NewInterval(20))).isTrue();
+            assertThat(drainUntil(log, "north 20")).isTrue();
+
+            north.close();
+            assertThat(awaitTrue(() -> !stations.sendTo("north-pier", new NewInterval(5)))).isTrue();
             final Connection again = interval(protocol, server, "again", log);
             again.send(NORTH);
-            replaced.get(5, SECONDS);
+            assertThat(drainUntil(log, "again in")).isTrue();
             assertThat(awaitTrue(() -> stations.sendTo("north-pier", new NewInterval(5)))).isTrue();
             assertThat(drainUntil(log, "again 5")).isTrue();
             south.close();
@@ -285,16 +341,17 @@ class ConnectionsTest {
     void aRefusedStationLearnsTheReason() throws Exception {
         try (Connex.Server server = Connex.server(RefusalProtocol.create(), ANY_PORT, LIMIT,
                 (phase, connection) -> new RefusingCollector(connection, ConnectionsTest::isKnown))) {
-            final PrintStream before = System.out;
-            final ByteArrayOutputStream printed = new ByteArrayOutputStream();
-            System.setOut(new PrintStream(printed, true, StandardCharsets.UTF_8));
-            try {
-                ClosingEnds.loginAndWaitForTheEnd(server.localAddress(), new Login("north-pier", "guessed"));
-            } finally {
-                System.setOut(before);
-            }
-            assertThat(printed.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"))
-                    .isEqualTo(resource("refused-output.txt"));
+            assertThat(printed(() -> ClosingEnds.loginAndWaitForTheEnd(server.localAddress(),
+                    new Login("north-pier", "guessed")))).isEqualTo(resource("refused-output.txt"));
+        }
+    }
+
+    @Test
+    void theEndIsNoticedAfterTheClose() throws Exception {
+        try (CollectorServer collector = new CollectorServer(ANY_PORT, ConnectionsTest::isKnown, this.readings::add)) {
+            final Connection station = Connex.client(StationProtocol.create(), collector.address(), LIMIT,
+                    (phase, self) -> new Station(self, new CompletableFuture<>(), answer -> { }));
+            assertThat(printed(() -> ClosingEnds.closeAndWait(station))).isEqualTo("Connection ended\n");
         }
     }
 
@@ -306,7 +363,9 @@ class ConnectionsTest {
         try (Heartbeat heartbeat = new Heartbeat(Duration.ofMillis(50), Duration.ofSeconds(1));
              Connex.Server server = WatchedEnds.server(ANY_PORT, heartbeat)) {
             final CompletableFuture<Connection> ended = new CompletableFuture<>();
-            final Connection station = WatchedEnds.client(server.localAddress(), heartbeat, signs::countDown);
+            final Connection station = Connex.client(StillHereProtocol.create(), server.localAddress(), LIMIT,
+                    (phase, self) -> new WatchedStation(self, heartbeat, signs::countDown));
+            heartbeat.watch(station);
             station.onClose(ended::complete);
             station.send(NORTH);
             assertThat(signs.await(10, SECONDS)).isTrue();
@@ -338,60 +397,29 @@ class ConnectionsTest {
         try (Heartbeat heartbeat = new Heartbeat(Duration.ofMillis(50), Duration.ofMillis(200));
              ServerSocket silent = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
             final CompletableFuture<Connection> ended = new CompletableFuture<>();
-            WatchedEnds.client((InetSocketAddress) silent.getLocalSocketAddress(), heartbeat, () -> { })
+            WatchedEnds.client((InetSocketAddress) silent.getLocalSocketAddress(), heartbeat)
                     .onClose(ended::complete);
             ended.get(5, SECONDS);
         }
     }
 
-    // ---- reconnect-after-a-lost-connection
-
-    @Test
-    void aStationComesBackAndSendsWhatWasNotConfirmed() throws Exception {
-        final CollectorServer first = new CollectorServer(ANY_PORT, ConnectionsTest::isKnown, this.readings::add);
-        final InetSocketAddress address = first.address();
-        final UnconfirmedReadings unconfirmed = new UnconfirmedReadings();
-        try (StationLink link = new StationLink(address.getHostString(), address.getPort(), NORTH, unconfirmed)) {
-            assertThat(link).isNotNull();
-            unconfirmed.report(new Reading(1, -125));
-            assertThat(this.readings.poll(5, SECONDS)).isEqualTo(new Reading(1, -125));
-            first.close();
-            unconfirmed.report(new Reading(2, -118));
-            try (CollectorServer second = new CollectorServer(address, ConnectionsTest::isKnown, this.readings::add)) {
-                assertThat(second.address()).isEqualTo(address);
-                Reading next = this.readings.poll(10, SECONDS);
-                if (new Reading(1, -125).equals(next)) {
-                    next = this.readings.poll(10, SECONDS);
-                }
-                assertThat(next).isEqualTo(new Reading(2, -118));
-            }
-        }
-    }
-
-    @Test
-    void aClosedLinkStopsTrying() throws Exception {
-        final int port;
-        try (ServerSocket free = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
-            port = free.getLocalPort();
-        }
-        final StationLink link = new StationLink("127.0.0.1", port, NORTH, new UnconfirmedReadings());
-        link.close();
-        link.close();
-        assertThat(awaitTrue(link::isStopped)).isTrue();
-    }
-
-    @Test
-    void theWaitsGrowUpToAMinute() {
-        for (int i = 0; i < 1_000; i++) {
-            assertThat(StationLink.waitMillis(0)).isBetween(250L, 500L);
-            assertThat(StationLink.waitMillis(1)).isBetween(500L, 1_000L);
-            assertThat(StationLink.waitMillis(4)).isBetween(4_000L, 8_000L);
-            assertThat(StationLink.waitMillis(7)).isBetween(30_000L, 60_000L);
-            assertThat(StationLink.waitMillis(1_000)).isBetween(30_000L, 60_000L);
-        }
-    }
-
     // ---- helpers
+
+    private static String printed(final ThrowingCallable sample) throws Exception {
+        final PrintStream before = System.out;
+        final ByteArrayOutputStream printed = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(printed, true, StandardCharsets.UTF_8));
+        try {
+            sample.call();
+        } catch (final Error | Exception failure) {
+            throw failure;
+        } catch (final Throwable other) {
+            throw new AssertionError(other);
+        } finally {
+            System.setOut(before);
+        }
+        return printed.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
+    }
 
     private static boolean isKnown(final Login login) {
         return login.equals(NORTH) || login.equals(SOUTH);

@@ -5,6 +5,7 @@ import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 
 /** The last packet to a station that is not let in. */
+// @start region="close-and-notice-a-close-refused-packet"
 public record LoginRefused(String reason)
         implements Packet<LoginRefusedListener> {
 
@@ -22,3 +23,4 @@ public record LoginRefused(String reason)
         listener.onLoginRefused(this);
     }
 }
+// @end

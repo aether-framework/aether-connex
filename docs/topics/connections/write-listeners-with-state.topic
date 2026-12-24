@@ -5,10 +5,14 @@
        id="write-listeners-with-state" title="Keep state for each connection">
     <link-summary id="summary">Keep the name of the peer, counters, and other data for each connection, also when the connection moves to the next phase.</link-summary>
     <web-summary rel="summary"/>
-    <p>Return a new listener for each call of the factory and keep the state in its fields. For data that the next
-        <tooltip term="phase">phase</tooltip> needs too, use <code>connection.attributes()</code>. This collector counts the readings of each station:</p>
+    <p>Let the function that you pass to <code>Connex.server</code> return a new listener for each call, and keep the state of the connection in its fields.
+        This collector (server) counts the readings of each weather station (client):</p>
     <code-block lang="java" src="regions/write-listeners-with-state-factory.java"/>
-    <p>The factory runs for every connection and for every phase that the protocol declares. All its calls happen at the start of the
+    <p><code>known</code> checks a login, and <code>log</code> takes a line of text. Data that the next <tooltip term="phase">phase</tooltip> needs too goes into
+        <code>connection.attributes()</code>.</p>
+    <p>The packets and <code>StationProtocol</code> come from <a href="station-example.topic">the station example</a>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <p>This function is the listener factory. It runs for every connection and for every phase that the protocol declares. All its calls happen at the start of the
         connection, before the first packet. With the phases <code>login</code> and <code>reporting</code>, two connections
         cause four calls.</p>
     <chapter title="Pass the name on to the next phase" id="pass-it-on">

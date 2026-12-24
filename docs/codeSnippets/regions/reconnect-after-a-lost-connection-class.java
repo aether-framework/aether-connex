@@ -6,13 +6,13 @@ public final class StationLink implements AutoCloseable {
     private final ScheduledThreadPoolExecutor worker =
             new ScheduledThreadPoolExecutor(1,
                     new ThreadPoolExecutor.DiscardPolicy());
-    private final AtomicInteger failures = new AtomicInteger();
-    private final Protocol protocol = StationProtocol.create();
+    private final Protocol protocol = NumberedProtocol.create();
     private final String host;
     private final int port;
     private final Login login;
     private final UnconfirmedReadings readings;
     private Connection connection;
+    private int failures;
     private boolean closed;
 
     public StationLink(String host, int port, Login login,

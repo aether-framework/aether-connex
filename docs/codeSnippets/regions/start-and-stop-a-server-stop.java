@@ -1,12 +1,24 @@
-@Override
-public void close() {
-    List<Connection> last = List.copyOf(this.open);
-    CountDownLatch ended = new CountDownLatch(last.size());
-    last.forEach(each -> each.onClose(gone -> ended.countDown()));
-    this.server.close();
-    try {
-        ended.await(5, TimeUnit.SECONDS);
-    } catch (InterruptedException stop) {
-        Thread.currentThread().interrupt();
+    private synchronized boolean admit(Connection connection) {
+        if (!this.stopping && this.open.add(connection)) {
+            connection.onClose(this.open::remove);
+        }
+        return !this.stopping;
+    }
+
+    @Override
+    public void close() {
+        synchronized (this) {
+            this.stopping = true;
+        }
+        this.server.close();
+        this.open.forEach(Connection::close);
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        try {
+            while (!this.open.isEmpty() && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
+        } catch (InterruptedException stop) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

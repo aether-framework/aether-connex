@@ -14,7 +14,11 @@ public final class WatchedStation implements LoginAnswerListener, ReadingAnswerL
     private final Heartbeat heartbeat;
     private final Runnable signSeen;
 
-    public WatchedStation(Connection connection, Heartbeat heartbeat, Runnable signSeen) {
+    public WatchedStation(Connection connection, Heartbeat heartbeat) {
+        this(connection, heartbeat, () -> { });
+    }
+
+    WatchedStation(Connection connection, Heartbeat heartbeat, Runnable signSeen) {
         this.connection = connection;
         this.heartbeat = heartbeat;
         this.signSeen = signSeen;

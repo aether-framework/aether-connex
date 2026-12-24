@@ -5,11 +5,14 @@
        id="detect-a-silent-peer" title="Detect a silent peer">
     <link-summary id="summary">Send a heartbeat from both ends, and close a connection on which nothing has arrived for some time, without a Netty handler.</link-summary>
     <web-summary rel="summary"/>
-    <p>Let both ends send a small packet every ten seconds, and close the connection if none has arrived for 30 seconds.</p>
+    <p>Connex does not notice a peer that falls silent. Let both ends send a small packet every ten seconds, and close the connection if none has arrived for
+        30 seconds.</p>
     <p>The packet has no content, because its arrival is the message:</p>
     <code-block lang="java" src="regions/detect-a-silent-peer-packet.java"/>
-    <p>Without such a heartbeat, a peer that lost its power or its network looks like one that has nothing to say. Connex has no
-        heartbeat and no idle time-out of its own, so the classes here are yours to copy.</p>
+    <p>Without such a heartbeat, a peer that lost its power or its network looks like one that has nothing to say. The classes here are yours to copy.</p>
+    <p>The samples add the heartbeat to a weather station (client) and its collector (server). Their other packets come from
+        <a href="station-example.topic">the station example</a>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="Send it from both ends" id="send-it">
         <p>One object of this class serves all connections of your program. It keeps one thread for the timer:</p>
         <code-block lang="java" src="regions/detect-a-silent-peer-heartbeat.java"/>
@@ -22,7 +25,10 @@
     </chapter>
     <chapter title="Register it in every phase" id="register-it">
         <p>The timer does not know which <tooltip term="phase">phase</tooltip> the connection is in. So register the packet for each phase and both directions, always with
-            the same id:</p>
+            the same id. <code>TO_ACCEPTOR</code> is the direction to the collector, which accepted the connection, and <code>TO_INITIATOR</code> the one to the
+            station, which opened it.</p>
+        <p>These lines go into the <a href="build-the-protocol-table.topic">protocol table</a> that both ends use. Here, that table is
+            <code>StillHereProtocol</code>:</p>
         <code-block lang="java" src="regions/detect-a-silent-peer-register.java"/>
         <p>The same id matters while the phase changes. The station can send its sign of life in <code>login</code>, and the collector reads it when it is
             already in <code>reporting</code>. With another id there, the packet
@@ -48,7 +54,8 @@
     </chapter>
     <chapter title="Check with a peer that says nothing" id="check">
         <p>Connect to the server with a plain socket and send nothing. For a quick test, use an interval of 50 milliseconds and a limit
-            of 200. The socket receives a few signs of life and then the end of the stream:</p>
+            of 200. The socket receives a few signs of life and then the end of the stream. Each sign is two bytes, the length 1 and the
+            packet id 9:</p>
         <code-block lang="java" src="regions/detect-a-silent-peer-check.java"/>
         <p>Two honest ends stay connected for as long as both programs run, even if they send nothing else.</p>
     </chapter>
@@ -57,7 +64,8 @@
             can also connect, send signs of life, and never log in. Give the login
             <a href="let-only-known-peers-in.topic" anchor="deadline">a time limit of its own</a>.</p>
         <p>If a listener blocks its thread for longer than the limit, arriving packets wait, and a good connection can be closed.
-            <a href="run-slow-work-off-the-event-loop.topic">Move slow work</a> to another thread.</p>
+            <a href="run-slow-work-off-the-event-loop.topic">Move slow work</a> to an offloaded phase. In its listeners, call
+            <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
         <p>The keep-alive of TCP is no replacement. Connex does not turn it on, and operating systems often wait two hours before they use it.</p>
     </chapter>
     <chapter title="With a Netty bootstrap of your own" id="with-netty">

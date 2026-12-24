@@ -6,24 +6,34 @@
     <link-summary id="summary">Keep a list of the peers that are logged in, send a packet to all of them or to one by name, and remove those that leave.</link-summary>
     <web-summary rel="summary"/>
     <p>Keep your own map of connections: add each one at its login and remove it when it closes. Connex has no list of them that you can
-        ask for. This class reaches all stations, or one by its name:</p>
+        ask for. This class of a collector (server) reaches all weather stations (clients), or one by its name:</p>
     <code-block lang="java" src="regions/send-to-many-connections-online.java"/>
     <p>Create one object for the whole server and pass it to the listener of each connection. All its methods can be called from any
         thread, for example from a timer.</p>
+    <p>The packets and <code>StationProtocol</code> come from <a href="station-example.topic">the station example</a>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="Add a station after its login" id="add-after-login">
-        <p>The right place is the listener of the login, after <code>enterPhase</code>:</p>
+        <p>The right place is the listener of the login, after the check of the token:</p>
         <code-block lang="java" src="regions/send-to-many-connections-login.java"/>
-        <p>The order protects the connection. The packet for everybody is registered in the phase <code>reporting</code>. If a station were in the map while it is still
-            in <code>login</code>, <a href="send-packets.topic">sending that packet from another thread</a> would close its connection.</p>
-        <p>For the same reason, do not fill the map in the listener factory. It runs before the login, so strangers would be on the list too.
+        <p>The packet for everybody is registered in the phase <code>reporting</code>. If another thread sent it to a station that is still in
+            <code>login</code>, <a href="send-packets.topic">the connection would close</a>. That is why <code>sendTo</code> checks the phase.</p>
+        <p>Do not fill the map in the listener factory. It runs before the login, so strangers would be on the list too.
             If your protocol has a phase after <code>reporting</code>, remove the station before it enters that phase.</p>
-        <p>A station that logs in twice replaces its older connection, which is then closed. The two-argument <code>remove</code> makes sure
-            that the end of the old connection does not remove the new one.</p>
+    </chapter>
+    <chapter title="Two stations with the same name" id="same-name">
+        <p>Give each station a name of its own. While a station is connected, <code>add</code> returns <code>false</code> for a second login under its name, and
+            the collector closes the new connection. If the new one replaced the old one, two programs with one name and automatic reconnect would push each
+            other out for ever.</p>
+        <p>The name is free again when the old connection has ended. After a power cut, the collector does not notice that end by itself. Let it
+            <a href="detect-a-silent-peer.topic">close silent connections</a>, or the station cannot come back. Until then, its logins are refused, and it
+            must <a href="reconnect-after-a-lost-connection.topic">try again later</a>.</p>
     </chapter>
     <chapter title="Define the packet for everybody" id="define-the-packet">
         <p>The collector wants all stations to send at another interval. The packet goes to the station, so it is registered with
-            <code>TO_INITIATOR</code>, for the end that opened the connection:</p>
+            <code>TO_INITIATOR</code>, for the end that opened the connection. <code>TO_ACCEPTOR</code> is the other direction:</p>
         <code-block lang="java" src="regions/send-to-many-connections-packet.java"/>
+        <p>The listener of the station implements this interface:</p>
+        <code-block lang="java" src="regions/send-to-many-connections-listener.java"/>
         <p>These lines go into the <a href="build-the-protocol-table.topic">protocol table</a> that both ends use:</p>
         <code-block lang="java" src="regions/send-to-many-connections-register.java"/>
         <p>One packet object serves all connections. Each connection encodes it on its own thread, so the packet must not change after you
@@ -31,10 +41,12 @@
     </chapter>
     <chapter title="Check that it arrived" id="check">
         <p>Let two stations log in, connect a third client that sends nothing, and call
-            <code>stations.sendToAll(new NewInterval(30))</code>. Both stations receive the packet in this method of their listener:</p>
+            <code>stations.sendToAll(new NewInterval(30))</code>. Both stations receive the packet in this method of their listener, where <code>useInterval</code> is
+            your own code:</p>
         <code-block lang="java" src="regions/send-to-many-connections-station.java"/>
         <p>The third client receives nothing and stays connected. After a station has closed its connection, <code>sendTo</code> with its name
             returns <code>false</code>.</p>
+        <p>Then log in a second time under the name of a connected station. The new connection closes, and the old one still receives packets.</p>
         <p>The value <code>true</code> says that the station was on the list, and not that the packet arrived. A station that closes at that
             moment misses it. If each station must know the interval, send it once more after every login.</p>
     </chapter>

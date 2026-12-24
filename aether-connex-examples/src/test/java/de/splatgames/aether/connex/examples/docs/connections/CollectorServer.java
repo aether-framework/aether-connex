@@ -9,10 +9,8 @@ import de.splatgames.aether.connex.examples.docs.station.StationProtocol;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -23,14 +21,15 @@ public final class CollectorServer implements AutoCloseable {
 
     private final Set<Connection> open = ConcurrentHashMap.newKeySet();
     private final Connex.Server server;
+    private boolean stopping;
 
     public CollectorServer(InetSocketAddress address,
                            Predicate<Login> known,
                            Consumer<Reading> store) throws IOException {
         this.server = Connex.server(StationProtocol.create(), address,
                 StationProtocol.MAX_FRAME_LENGTH, (phase, connection) -> {
-                    if (this.open.add(connection)) {
-                        connection.onClose(this.open::remove);
+                    if (!admit(connection)) {
+                        connection.close();
                     }
                     return new Collector(connection, known, store);
                 });
@@ -41,18 +40,33 @@ public final class CollectorServer implements AutoCloseable {
     }
     // @end
 
+    int size() {
+        return this.open.size();
+    }
+
     // @start region="start-and-stop-a-server-stop"
+    private synchronized boolean admit(Connection connection) {
+        if (!this.stopping && this.open.add(connection)) {
+            connection.onClose(this.open::remove);
+        }
+        return !this.stopping;
+    }
+
     @Override
     public void close() {
-        List<Connection> last = List.copyOf(this.open);
-        CountDownLatch ended = new CountDownLatch(last.size());
-        last.forEach(each -> each.onClose(gone -> ended.countDown()));
+        synchronized (this) {
+            this.stopping = true;
+        }
         this.server.close();
+        this.open.forEach(Connection::close);
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         try {
-            ended.await(5, TimeUnit.SECONDS);
+            while (!this.open.isEmpty() && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
         } catch (InterruptedException stop) {
             Thread.currentThread().interrupt();
         }
     }
-    // @end
 }
+// @end

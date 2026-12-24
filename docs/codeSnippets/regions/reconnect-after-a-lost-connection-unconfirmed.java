@@ -1,27 +1,18 @@
 public final class UnconfirmedReadings {
 
+    private static final System.Logger LOG =
+            System.getLogger(UnconfirmedReadings.class.getName());
     private static final int MAX_KEPT = 1_000;
 
-    private final SequencedMap<Integer, Reading> kept =
+    private final SequencedMap<Long, NumberedReading> kept =
             new LinkedHashMap<>();
+    private final ReadingNumbers numbers;
     private Connection connection;
 
-    public synchronized void report(Reading reading) {
-        if (this.kept.size() >= MAX_KEPT) {
-            this.kept.pollFirstEntry();
-        }
-        this.kept.put(reading.number(), reading);
-        if (this.connection != null) {
-            this.connection.send(reading);
-        }
+    public UnconfirmedReadings(ReadingNumbers numbers) {
+        this.numbers = numbers;
     }
 
-    public synchronized void stored(ReadingStored answer) {
-        this.kept.remove(answer.number());
+    public void report(int tenthsOfDegree) throws IOException {
+        keepAndSend(new NumberedReading(this.numbers.take(), tenthsOfDegree));
     }
-
-    public synchronized void online(Connection connection) {
-        this.connection = connection;
-        this.kept.values().forEach(connection::send);
-    }
-}

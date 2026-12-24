@@ -3,24 +3,26 @@
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
        id="reconnect-after-a-lost-connection" title="Reconnect after a lost connection">
-    <link-summary id="summary">Connect again with growing, random waits, log in again, and send the packets that the peer has not confirmed.</link-summary>
+    <link-summary id="summary">Connect again with growing, random waits, log in again, and send what the peer has not confirmed, so that each reading is stored once.</link-summary>
     <web-summary rel="summary"/>
-    <p>A closed connection cannot be opened again. Make a new one with <code>Connex.client</code>, on a thread of its own, and wait longer after each
-        failure.</p>
-    <p>This class connects a weather station and keeps trying until you close it:</p>
+    <p>Connex does not reconnect by itself, and a closed connection cannot be opened again. Make a new one with <code>Connex.client</code>, on a thread of its
+        own, and wait longer after each failure.</p>
+    <p>This class keeps a weather station (client) connected to its collector (server) until you close it:</p>
     <code-block lang="java" src="regions/reconnect-after-a-lost-connection-class.java"/>
-    <p>Connex does not reconnect by itself, so the class is yours to copy. All attempts run on <code>worker</code>, because <code>Connex.client</code> blocks until it has a connection or an error.
-        <code>UnconfirmedReadings</code> holds what the collector has not confirmed yet.</p>
+    <p>All attempts run on <code>worker</code>, because <code>Connex.client</code> blocks until it has a connection or an error. Create the link once,
+        report through <code>readings</code>, and call <code>link.close()</code> when the program stops:</p>
+    <code-block lang="java" src="regions/reconnect-after-a-lost-connection-use.java"/>
+    <p><code>Login</code> and the phases come from <a href="station-example.topic">the station example</a>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
     <chapter title="Connect and log in" id="connect-and-log-in">
         <p>A new connection starts in the first phase, so the station logs in again each time:</p>
         <code-block lang="java" src="regions/reconnect-after-a-lost-connection-connect.java"/>
-        <p>Every way to fail leads to the next attempt. If nobody listens, <code>Connex.client</code> throws an
+        <p>Every network failure leads to the next attempt. If nobody listens, <code>Connex.client</code> throws an
             <code>IOException</code>. If the collector accepts the connection and stays silent, the login times out after five seconds, and
             the station closes. A loss at any later time runs <code>onClose</code>.</p>
-        <p>The count of failures goes back to 0 after a successful login, not after a successful connect. Otherwise, a collector that
-            accepts and closes at once would get two or more attempts per second from each station.</p>
-        <p>The name of the collector is looked up again for each attempt. The station therefore finds a collector that has moved to
-            another address.</p>
+        <p>The name of the collector is looked up again for each attempt, so the station also finds a collector that has moved.</p>
+        <p>The listener completes <code>ready</code> after the login and passes on each answer:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-station.java" collapsible="true" collapsed-title="The listener NumberedStation"/>
     </chapter>
     <chapter title="Wait longer after each failure" id="wait-longer">
         <p>The longest wait doubles with each failure, up to one minute. The real wait is a random time between half of it and all of
@@ -34,38 +36,77 @@
             <tr><td>5</td><td>4 to 8 seconds</td></tr>
             <tr><td>8 or more</td><td>30 to 60 seconds</td></tr>
         </table>
-        <p>The random part (jitter) matters when the collector restarts. All stations lose their connection in the same
-            second, and without it all of them would come back in the same second.</p>
+        <p>The count starts again only after a connection that lasted a minute. After a login alone, a collector that accepts it
+            and closes at once would get two or more attempts per second from each station.</p>
+        <p>The random part (jitter) matters when the collector restarts. Without it, all stations would come back at once.</p>
     </chapter>
-    <chapter title="Send what was not confirmed" id="send-again">
+    <chapter title="Give each reading a number for good" id="number-the-readings">
+        <p>A reading can arrive although its answer was lost. The station then sends it again, and only a number tells the collector that it is the same
+            one:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-reading.java"/>
+        <p>The answer repeats the number and says whether the reading is stored:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-answer.java" collapsible="true" collapsed-title="The packet NumberedAnswer"/>
+        <p>In the table, <code>TO_ACCEPTOR</code> means to the end that accepts the connection, the collector. <code>TO_INITIATOR</code> means to the station, which
+            opens it:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-protocol.java" collapsible="true" collapsed-title="NumberedProtocol"/>
+        <p>The listener of the collector implements this interface:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-reading-listener.java"/>
+        <p>That of the station implements this one:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-answer-listener.java"/>
+    </chapter>
+    <chapter title="Keep counting after a restart" id="keep-counting">
+        <p>A station that starts at 1 again sends new readings under old numbers, and the collector takes them for repeats. This class therefore reserves
+            1,000 numbers at a time in a file:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-numbers.java"/>
+        <p>The file always holds the first number that no run has reserved. It is written before the first of the new numbers is used:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-reserve.java"/>
+        <p>A restart skips the rest of the 1,000 and uses none twice. The numbers are of type <code>long</code> and end at 9,223,372,036,854,775,807. At
+            1,000 readings per second, that lasts for millions of years.</p>
+        <p>Give each station a file of its own. If the file is lost, give the station a new name as well.</p>
+    </chapter>
+    <chapter title="Send again what was not answered" id="send-again">
         <p>A packet that you send while the connection is down is discarded, and one that was on its way is lost. So keep each
-            reading until the collector has answered it:</p>
+            reading until the collector has answered it. Your program calls only <code>report</code>, also during an outage:</p>
         <code-block lang="java" src="regions/reconnect-after-a-lost-connection-unconfirmed.java"/>
-        <p>Your program calls only <code>report</code>. It works before the first login and during an outage. After
-            each login, <code>online</code> sends everything that is still in the map, in the old order.</p>
+        <p>After each login, <code>online</code> sends everything that is still in the map, in the old order:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-again.java"/>
         <p>Beyond 1,000 readings, the oldest one is dropped, so that a long outage does not fill the memory. The map is also gone if the
             station itself restarts. Write the readings to a file if you cannot afford that.</p>
-        <warning><p>The collector can receive a reading twice, because the answer can be lost after the reading was stored. Let the collector skip a number
-            that it already has from this station.</p></warning>
+    </chapter>
+    <chapter title="Answer every number at the collector" id="answer-every-number">
+        <p>The collector answers a number that it already has without storing it again. Otherwise, the station would repeat it after every login:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-session.java"/>
+        <p>An exception in this method would close the connection, and the same reading would come back after the next login. So the collector
+            refuses the reading instead. A refusal is final: the station writes the reading to its log and does not send it again.</p>
+        <p>If your database can fail for a moment, try again at the collector before you refuse. Such slow work belongs in
+            <a href="run-slow-work-off-the-event-loop.topic">an offloaded phase</a>. In its listeners, call
+            <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+        <p>One <code>ReadingStore</code> serves the whole server and remembers the last 1,000 numbers of each station:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-store.java"/>
+        <p>That is enough, because a station keeps at most 1,000 readings. A restart of the collector empties this memory, and then a reading can be stored
+            twice. With a database, make station name and number the key instead.</p>
+        <p>The factory creates one listener for each phase. <code>LoginSession</code>, from
+            <a href="write-listeners-with-state.topic" anchor="pass-it-on">Keep state for each connection</a>, checks the login and puts the station name on the
+            connection:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-server.java"/>
     </chapter>
     <chapter title="Stop for good" id="stop">
-        <p><code>close()</code> ends the connection and all further attempts. An attempt that is still running finishes first, and
-            <code>keep</code> then closes the connection that came too late:</p>
-        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-close.java"/>
-    </chapter>
+        <p><code>close()</code> ends the connection and all further attempts. An attempt that is still running finishes first, which can take 30 seconds, and
+            <code>keep</code> closes the late connection:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-close.java"/></chapter>
     <chapter title="Check with a restart" id="check">
-        <p>Start the station and the collector, and report reading 1. Stop the collector, report reading 2, and start the collector on
-            the same port. It receives reading 2 after the station has logged in again, usually within a second or two.</p>
+        <p>Start both programs and report a reading. Stop the collector, report a second reading, and start the collector on
+            the same port. It stores the second reading once, usually within a second or two.</p>
         <p>A collector that vanishes without closing is a different case. The station then notices nothing and does not reconnect, unless it
             <a href="detect-a-silent-peer.topic">expects signs of life</a>.</p>
-        <p>A wrong token also looks like a loss, so the station keeps trying, once or twice a minute in the end. To stop instead, let the collector
+        <p>A wrong token also looks like a loss, so the station keeps trying. To stop instead, let the collector
             <a href="close-and-notice-a-close.topic" anchor="tell-why">send a packet with the reason</a> and call <code>close()</code>
             when it arrives.</p>
     </chapter>
     <seealso>
         <category ref="tasks">
             <a href="wait-for-an-answer.topic"/>
-            <a href="connect-a-client.topic"/>
+            <a href="send-to-many-connections.topic" anchor="same-name">Two stations with the same name</a>
         </category>
     </seealso>
 </topic>
