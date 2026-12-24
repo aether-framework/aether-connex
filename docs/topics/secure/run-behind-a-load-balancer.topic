@@ -20,6 +20,8 @@
         <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 7000</code-block>
         <p>Connex does not know this line. It reads the first bytes as a frame, so the station gets no answer, or the connection closes with <code>AC4010</code>. A handler in your own bootstrap has to read the line first. It installs the protocol afterwards and puts the address into the attributes of the connection:</p>
         <code-block lang="java" src="regions/load-balancer-proxy-line-decode.java"/>
+        <p>The class around this method keeps the installer and your listener factory:</p>
+        <code-block lang="java" src="regions/load-balancer-proxy-line.java" collapsible="true" collapsed-title="ProxyLine.java, fields and constructor"/>
         <p>The handler extends Netty's <code>ByteToMessageDecoder</code>, which passes on the bytes behind the line when the handler is removed. In your <code>ChannelInitializer</code>, add it in place of the call to <code>install</code>. <a href="use-your-own-netty-bootstrap.topic">Use your own Netty bootstrap</a> shows the rest.</p>
         <warning><p>Anybody can write such a line. Let only the balancer reach this port, or a stranger chooses the address that you see.</p></warning>
     </chapter>

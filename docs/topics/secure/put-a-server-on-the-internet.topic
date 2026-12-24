@@ -21,10 +21,12 @@
     <chapter title="Limit connections and time" id="limit-connections-and-time">
         <p>This class counts open connections, in total and per address:</p>
         <code-block lang="java" src="regions/put-server-connection-limits.java" collapsible="true" collapsed-title="ConnectionLimits.java"/>
-        <p>The next one stands before your own listeners. The server asks a listener factory once for each phase, so the check runs only for <code>login</code>, the first phase of the protocol:</p>
+        <p>The next class stands before your own listeners. It holds the limits, the time for the login, your listener factory, and a timer:</p>
+        <code-block lang="java" src="regions/put-server-doorkeeper.java"/>
+        <p>The server asks a listener factory once for each phase, so the check runs only for <code>login</code>, the first phase of the protocol:</p>
         <code-block lang="java" src="regions/put-server-doorkeeper-factory.java"/>
         <p>A connection over the limit closes at once. An accepted one has some seconds to leave <code>login</code>. That also stops a peer that sends its login one byte at a time.</p>
-        <p>Its fields are the limits, the time, your factory, and a timer from <code>Executors.newSingleThreadScheduledExecutor()</code>. Start the server with it, here with <code>loginTime</code> as <code>Duration.ofSeconds(10)</code>:</p>
+        <p>Start the server with it, here with <code>loginTime</code> as <code>Duration.ofSeconds(10)</code>:</p>
         <code-block lang="java" src="regions/put-server-start.java"/>
         <p>With a bootstrap of your own, pass the same object to <code>ConnexChannel.install</code>. Close the doorkeeper after the server.</p>
         <p>Do not set the limit per address to 1. Several stations behind one router share an address. The total still counts for somebody who has many addresses. Behind a load balancer, every connection has <a href="run-behind-a-load-balancer.topic">the address of the balancer</a>.</p>

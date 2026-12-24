@@ -41,25 +41,23 @@ class ExposedTest {
     }
     // @end
 
-    // @start region="put-server-test-limit"
     @Test
     void theTwentyFirstConnectionOfOneAddressIsClosed() throws Exception {
         try (ExposedCollector collector = collector(Duration.ofMinutes(1))) {
-            List<Socket> open = new ArrayList<>();
+            List<Connection> stations = new ArrayList<>();
             try {
-                for (int i = 0; i < 21; i++) {
-                    open.add(connect(collector));
+                for (int i = 0; i < 20; i++) {
+                    stations.add(logIn(collector));
                 }
-                open.getLast().setSoTimeout(5_000);
-                assertThat(open.getLast().getInputStream().read()).isEqualTo(-1);
+                try (Socket next = connect(collector)) {
+                    next.setSoTimeout(5_000);
+                    assertThat(next.getInputStream().read()).isEqualTo(-1);
+                }
             } finally {
-                for (Socket socket : open) {
-                    socket.close();
-                }
+                stations.forEach(Connection::close);
             }
         }
     }
-    // @end
 
     @Test
     void aClosedConnectionMakesRoomForAnother() throws Exception {
@@ -123,6 +121,17 @@ class ExposedTest {
                 station.close();
             }
         }
+    }
+
+    /** Returns once the collector has accepted the login, so the connection is counted. */
+    private static Connection logIn(final ExposedCollector collector) throws Exception {
+        final CompletableFuture<LoginAccepted> ready = new CompletableFuture<>();
+        final Connection station = Connex.client(StationProtocol.create(), collector.address(),
+                StationProtocol.MAX_FRAME_LENGTH,
+                (phase, connection) -> new Station(connection, ready, stored -> { }));
+        station.send(LOGIN);
+        ready.get(5, TimeUnit.SECONDS);
+        return station;
     }
 
     private ExposedCollector collector(final Duration loginTime) throws Exception {
