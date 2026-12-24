@@ -62,6 +62,7 @@ SE-tls-custom	secure	Encryption and compression	50	secure/start-tls-after-a-firs
 SE-compress	secure	Encryption and compression	60	secure/compress-packets.topic	howto	Compress packets	A07	todo	-	200	900	-	-	-
 SE-hostile	secure	Hostile peers	70	secure/what-a-hostile-peer-can-try.topic	concept	What a hostile peer can try	A08	todo	-	400	1400	-	-	-
 SE-exposed	secure	Hostile peers	80	secure/put-a-server-on-the-internet.topic	howto	Put a server on the internet	A08	todo	-	200	900	-	-	-
+SE-proxy	secure	Hostile peers	85	secure/run-behind-a-load-balancer.topic	howto	Run behind a load balancer or in a container	A08	todo	-	200	900	-	-	-
 SE-bounded	secure	Hostile peers	90	secure/read-untrusted-data-in-a-codec.topic	howto	Read untrusted data in your own codec	A08	todo	-	200	900	-	-	-
 SE-change	secure	Versions	100	secure/change-a-protocol-safely.topic	concept	Change a protocol that is in use	A08	todo	-	400	1400	-	-	-
 SE-negotiate	secure	Versions	110	secure/let-both-ends-agree-on-a-version.topic	howto	Let both ends agree on a version	A08	todo	-	200	900	-	-	-
