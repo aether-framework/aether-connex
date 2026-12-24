@@ -140,6 +140,18 @@ class ConnectionsTest {
     }
 
     @Test
+    void aLoginSessionDecidesOncePerConnection() {
+        final List<String> calls = new ArrayList<>();
+        final List<Login> checked = new ArrayList<>();
+        final LoginSession session = new LoginSession(recording(calls),
+                login -> checked.add(login) && isKnown(login));
+        session.onLogin(new Login("north-pier", "guessed"));
+        session.onLogin(NORTH);
+        assertThat(checked).containsExactly(new Login("north-pier", "guessed"));
+        assertThat(calls).containsExactly("close");
+    }
+
+    @Test
     void theFactoryRunsOncePerPhaseAndCannotSend() throws Exception {
         final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
         final CompletableFuture<Throwable> refused = new CompletableFuture<>();

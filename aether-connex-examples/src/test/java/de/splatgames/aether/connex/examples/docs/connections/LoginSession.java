@@ -18,6 +18,7 @@ public final class LoginSession implements LoginListener {
 
     private final Connection connection;
     private final Predicate<Login> known;
+    private boolean decided;
 
     public LoginSession(Connection connection, Predicate<Login> known) {
         this.connection = connection;
@@ -26,6 +27,10 @@ public final class LoginSession implements LoginListener {
 
     @Override
     public void onLogin(Login login) {
+        if (this.decided) {
+            return;
+        }
+        this.decided = true;
         if (!this.known.test(login)) {
             this.connection.close();
             return;
