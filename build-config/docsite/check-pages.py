@@ -1855,6 +1855,8 @@ def profile_and_variable_findings(root: Path, documents: list[Document]) -> list
         "netty": dependency_version("netty"),
         "zstd": dependency_version("zstd"),
         "datafixers": dependency_version("datafixers"),
+        "slf4j": dependency_version("slf4j"),
+        "junit": dependency_version("junit"),
         "java": java_match.group(1) if java_match else "",
         "maven": maven_match.group(1) if maven_match else "",
     }
