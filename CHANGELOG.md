@@ -10,6 +10,10 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+### Added
+
+- The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+
 ## [0.1.0] - 2026-12-18
 
 **The first release.** The entries under *Changed* describe changes made while the API was being

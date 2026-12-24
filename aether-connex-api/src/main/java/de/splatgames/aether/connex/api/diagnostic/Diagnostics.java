@@ -48,11 +48,16 @@ package de.splatgames.aether.connex.api.diagnostic;
  *     <tr><td>{@code AC5000}-{@code AC5999}</td><td>Annotation processing and the schema
  *         language</td></tr>
  *     <tr><td>{@code AC6000}-{@code AC6999}</td><td>Migration between protocol versions</td></tr>
+ *     <tr><td>{@code AC9000}-{@code AC9999}</td><td>Reserved for applications</td></tr>
  *   </tbody>
  * </table>
  *
  * <p>A band that runs out, or an area that has none, is a line added to this table rather than a
  * number taken from a neighbor.
+ *
+ * <p>The band from {@code AC9000} to {@code AC9999} is reserved for applications: this class never
+ * declares a code in it. An application that reports a violation of its own rules takes its numbers
+ * from there, as in {@code new DiagnosticCode(9001)}, and no later release gives them another meaning.
  *
  * <h2>What is here and what is not</h2>
  *

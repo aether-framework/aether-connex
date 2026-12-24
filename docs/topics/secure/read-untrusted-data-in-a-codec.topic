@@ -15,7 +15,7 @@
         <code-block lang="java" src="regions/untrusted-data-packet.java"/>
         <p>The method <code>write</code> puts the values into the buffer in the order in which <code>read</code> takes them out:</p>
         <code-block lang="java" src="regions/untrusted-data-write.java"/>
-        <p>A violation carries a <tooltip term="diagnostic code">diagnostic code</tooltip> that you find again in the log. Use a constant of <code>Diagnostics</code> if one fits. For your own rules, take a number from 9000 on, because the library has no codes there.</p>
+        <p>A violation carries a <tooltip term="diagnostic code">diagnostic code</tooltip> that you find again in the log. Use a constant of <code>Diagnostics</code> if one fits. For your own rules, take a number from 9000 to 9999. Connex reserves them for applications.</p>
         <p>Any exception in a codec closes the connection, so nothing unsafe gets through if you confuse the two. But the log then blames your program for a mistake of the peer. Do not copy a text from the peer into the message, because it can contain line breaks that look like log lines.</p>
     </chapter>
     <chapter title="Rules for every hand-written codec" id="rules-for-a-codec">
