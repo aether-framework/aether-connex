@@ -8,8 +8,8 @@
     <p>If the connection closes and you do not know why, start with the first entry. If you have a message, look for its text in the headings.</p>
     <chapter title="The connection closes and I do not know why" id="closes-without-a-reason">
         <p>The reason is in the log of the end that closed. The other end sees only the close. Look at the logs of both programs.</p>
-        <p>First make sure that there is a log. Connex writes to SLF4J and brings no log provider.
-            <a href="install.topic">Add a provider</a> such as <code>slf4j-simple</code>, or the messages can be lost.</p>
+        <p>First make sure that there is a log. Connex writes to SLF4J and brings no logging library.
+            <a href="install.topic" anchor="logging">Add one</a> such as <code>slf4j-simple</code>, or the messages can be lost.</p>
         <table>
             <tr><td>The log contains</td><td>Cause</td><td>Fix</td></tr>
             <tr><td><code>registers no id for</code>, at the sender</td><td>The sender is in another phase, or the packet is registered for the other direction</td>
@@ -31,7 +31,7 @@
         </table>
         <p>If neither log has an entry, your code called <code>close()</code>, or a program ended normally. A wrong token is the usual case. A second login under
             <a href="send-to-many-connections.topic" anchor="same-name">a name in use</a> can look the same.</p>
-        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> explains each of these messages.</p>
+        <p><a href="runtime-problems-and-fixes.topic">Refused packets and log messages</a> explains each of these messages.</p>
         <p><a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> goes through the
             steps in order.</p>
     </chapter>

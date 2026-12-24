@@ -38,7 +38,7 @@
                     <title>Generated code</title>
                     <a href="choose-how-to-declare-packets.topic" summary="By hand, annotated, or a schema file."/>
                     <a href="generate-a-codec-from-a-record.topic" summary="Annotate a record."/>
-                    <a href="write-a-schema-file.topic" summary="Describe packets outside Java."/>
+                    <a href="write-a-schema-file.topic" summary="Describe packets outside Java, with a build step."/>
                     <a href="protocol-definition-problems.topic" summary="The build or the table fails."/>
                 </group>
             </links>

@@ -58,7 +58,7 @@
         <p>The message of the exception also names the line in your code and a way to fix each problem. The first one is a matter of order:
             <code>reporting</code> is declared, but only after the transition that needs it.</p>
         <p>Two things cannot be checked here: whether <code>write</code> and the codec agree, and whether the peer has the same table.
-            <a href="protocol-definition-problems.topic">Protocol and code generation problems</a> explains every code.</p>
+            <a href="protocol-definition-problems.topic">Protocol and code generation problems</a> explains the frequent ones.</p>
     </chapter>
     <chapter title="Build it once, and in a test" id="build-it-once">
         <p>Call <code>create()</code> once when the program starts, and pass the result to <code>Connex.server</code> or <code>Connex.client</code>. A

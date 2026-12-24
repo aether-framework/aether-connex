@@ -40,11 +40,11 @@
         <p>Read the last two lines as what the phase declares. <code>PLAINTEXT</code> does not say that the connection is unencrypted, only
             that the phase does not ask for encryption.</p>
         <p>You can call both from any thread and also after the connection has closed. Then they name the last phase, which
-            is the most useful line in a close listener. While packets are still arriving, the phase can change right after
+            is the most useful line in <code>onClose</code>. While packets are still arriving, the phase can change right after
             the call.</p>
     </chapter>
     <chapter title="See which transport runs" id="see-which-transport-runs">
-        <p><code>Transports.describe()</code> returns a text with one line for each transport that was found, and an asterisk marks the one in use. For a
+        <p><code>Transports.describe()</code> returns a text with one line for each transport that was found, and a star marks the one in use. For a
             transport that cannot run here, the line has the reason. The page about
             <a href="use-a-native-transport.topic">native transports</a> shows how to choose one.</p>
     </chapter>

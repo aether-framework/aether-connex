@@ -45,7 +45,7 @@
         </table>
         <p>These parts are not among them, so add what you need:</p>
         <list>
-            <li><p>To see log messages, add an SLF4J provider.</p></li>
+            <li><p>To see log messages, add a <a href="install.topic" anchor="logging">logging library</a>.</p></li>
             <li><p>To generate codecs, put both <code>%apt%</code> and <code>%api-module%</code> on the
                 <a href="set-up-the-annotation-processor.topic">processor path</a>.</p></li>
             <li><p>For a native transport, add the <a href="use-a-native-transport.topic">file for your platform</a> from Netty.</p></li>

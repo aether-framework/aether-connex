@@ -285,7 +285,7 @@ def render(codes: list[Code]) -> str:
         "    <p>Aether Connex names most mistakes with a code. A code keeps its meaning in later versions. Search for "
         "the code, not for the whole message: messages are wrapped here, and long ones are cut.</p>",
         "    <p>A name in braces stands for a value of your program. Messages without a code are in "
-        '<a href="runtime-problems-and-fixes.topic">runtime problems and fixes</a>.</p>',
+        '<a href="runtime-problems-and-fixes.topic">refused packets and log messages</a>.</p>',
     ]
     for band, (name, introduction) in BANDS.items():
         members = [code for code in codes if code.number // 1000 == band]

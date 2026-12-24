@@ -26,7 +26,7 @@
     </chapter>
     <chapter title="Add the module for encryption" id="add-the-module">
         <p>The classes for TLS are in an artifact of their own. Netty's TLS handler comes with it. The version comes
-            from the bill of materials that <a href="install.topic">your build imports</a>:</p>
+            from the BOM that <a href="install.topic">your build imports</a>:</p>
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
                 <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>

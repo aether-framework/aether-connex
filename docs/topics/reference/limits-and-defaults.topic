@@ -49,8 +49,8 @@
             <tr><td>Levels of nested data while a packet is read</td><td>64</td><td><a href="diagnostic-codes.topic" anchor="ac2012">AC2012</a></td></tr>
             <tr><td>Levels of the tree of a migrated packet, <code>MAX_TREE_DEPTH</code></td><td>64</td><td><a href="diagnostic-codes.topic" anchor="ac6000">AC6000</a></td></tr>
         </table>
-        <p><code>MAX_TREE_DEPTH</code> is a constant of <code>PacketTree</code>. The waiting packets are counted and not measured. A small frame length keeps their memory small, as
-            <a href="when-packets-arrive-too-fast.topic">when packets arrive faster than you handle them</a> explains.</p>
+        <p><code>MAX_TREE_DEPTH</code> is a constant of <code>PacketTree</code>. How a sender stays under the limit of waiting packets is shown in
+            <a href="when-packets-arrive-too-fast.topic">when packets arrive faster than you handle them</a>.</p>
     </chapter>
     <chapter title="Threads and waiting times" id="threads-and-times">
         <p>These are the values of <code>Connex.server</code> and <code>Connex.client</code>. With your own Netty bootstrap, you choose the event
@@ -88,7 +88,7 @@
             <tr><td>Values in a codec test, <code>DEFAULT_TRIALS</code></td><td>1,000</td></tr>
             <tr><td>Largest number of values, <code>MAX_TRIALS</code></td><td>1,000,000</td></tr>
         </table>
-        <p>The line about a blocked loop appears at one of the next checks, about two seconds after the wait began.
+        <p>The line about a blocked loop appears at one of the next checks, at most about two seconds after the wait began.
             <a href="log-refusals-and-blocked-threads.topic" anchor="find-the-listener-that-blocks">Shorter waits can be missed</a>.</p>
         <p>The two constants belong to <code>CodecProperties</code>. A test class changes its wait by overriding <code>awaitBoundSeconds()</code>.</p>
     </chapter>

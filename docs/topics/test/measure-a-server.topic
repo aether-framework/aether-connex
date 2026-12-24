@@ -15,7 +15,7 @@
         <p>The factory runs once for each phase of a connection. Count only in the phase that starts every connection, here
             <code>login</code>, or one connection counts twice:</p>
         <code-block lang="java" src="regions/measure-factory.java"/>
-        <p><code>connected</code> also registers the close listener. It runs once for each connection, however the connection ends, so
+        <p><code>connected</code> also registers an <code>onClose</code>. It runs once for each connection, however the connection ends, so
             <code>open()</code> goes back to zero. <code>Collector</code> is the listener of
             <a href="station-example.topic">the station example</a>. It hands every reading that arrives to the method in its last argument.</p>
         <p>An open connection is not a logged-in one. If you want both numbers, count again in <code>onLogin</code>.</p>
@@ -44,7 +44,7 @@
             <tr><td><code>AC4013</code> appears</td><td>The listener of an offloaded phase is too slow, or a peer sends more than it should.</td></tr>
             <tr><td>open connections only rise</td><td>Peers go away without a close.</td></tr>
         </table>
-        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> has the correction for each code.</p>
+        <p><a href="runtime-problems-and-fixes.topic">Refused packets and log messages</a> has the correction for each code.</p>
         <p>For the last row, Connex has no time limit of its own.
             <a href="detect-a-silent-peer.topic">Close connections that stay silent</a>.</p>
     </chapter>

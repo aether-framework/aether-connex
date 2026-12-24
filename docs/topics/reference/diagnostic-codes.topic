@@ -8,7 +8,7 @@
     <link-summary id="summary">Look up a diagnostic code of Aether Connex, from AC1000 to AC6000: the message, what it means, and what to change.</link-summary>
     <web-summary rel="summary"/>
     <p>Aether Connex names most mistakes with a code. A code keeps its meaning in later versions. Search for the code, not for the whole message: messages are wrapped here, and long ones are cut.</p>
-    <p>A name in braces stands for a value of your program. Messages without a code are in <a href="runtime-problems-and-fixes.topic">runtime problems and fixes</a>.</p>
+    <p>A name in braces stands for a value of your program. Messages without a code are in <a href="runtime-problems-and-fixes.topic">refused packets and log messages</a>.</p>
     <chapter title="Define a protocol" id="ac1xxx">
         <p>These codes name mistakes in your own definition. Most of them arrive together in one <code>ProtocolDefinitionException</code> when you call <code>build()</code>.</p>
         <chapter title="AC1000: phase not declared" id="ac1000">

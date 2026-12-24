@@ -2,7 +2,7 @@
 <!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
 <topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
-       id="runtime-problems-and-fixes" title="Runtime problems and fixes">
+       id="runtime-problems-and-fixes" title="Refused packets and log messages">
     <link-summary id="summary">Look up AC4010, AC2011, AC2003, and other messages of a running connection: what caused them, how to tell the causes apart, and what to change.</link-summary>
     <web-summary rel="summary"/>
     <p>Search for the message or the code from your log. Only the end that refused something writes the reason, so look at the logs of

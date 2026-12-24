@@ -5,8 +5,8 @@
        id="log-refusals-and-blocked-threads" title="Log refusals and blocked threads">
     <link-summary id="summary">Configure SLF4J so that you see why a connection was refused, which packets were dropped, and which listener blocks a thread.</link-summary>
     <web-summary rel="summary"/>
-    <p>Connex writes to SLF4J. With a log provider, your log says why a connection was refused, and
-        two loggers at <code>TRACE</code> also show dropped packets and blocked threads.
+    <p>Connex writes to SLF4J. With a logging library, which SLF4J calls a provider, you see why a connection was refused.
+        Two loggers at <code>TRACE</code> also show dropped packets and blocked threads.
         This <path>logback.xml</path> switches both on:</p>
     <code-block lang="xml"><![CDATA[<configuration>
     <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
@@ -22,10 +22,10 @@
         <appender-ref ref="console"/>
     </root>
 </configuration>]]></code-block>
-    <p>The file is for Logback and belongs into <path>src/main/resources</path>. If your program has no provider, <a href="install.topic">add
+    <p>The file is for Logback and belongs into <path>src/main/resources</path>. If your program has no logging library, <a href="install.topic" anchor="logging">add
         one</a>. With <code>slf4j-simple</code>, start the program with an option for each of the two names:</p>
     <code-block lang="shell">-Dorg.slf4j.simpleLogger.log.NAME=trace</code-block>
-    <p>With another provider, set the same names in its configuration. They are names of loggers only: the
+    <p>With another library, set the same names in its configuration. They are names of loggers only: the
         classes behind them are not part of the API.</p>
     <chapter title="What you see without the two loggers" id="what-you-see-by-default">
         <p>At the level <code>INFO</code>, the log contains these events:</p>
@@ -81,7 +81,7 @@ blocked in station.LogMain$SlowCollector.onLogin(LogMain.java:66).</code-block>
             valid frame of your protocol. The connection closes, and the log shows a diagnostic code. Most often it is
             <a href="diagnostic-codes.topic" anchor="ac4010"><code>AC4010</code></a>.</p>
         <p>If nothing appears, look at the start of the output. The line <code>No SLF4J providers were found</code> means that the
-            provider is missing on the class path.</p>
+            logging library is missing on the class path.</p>
     </chapter>
     <seealso>
         <category ref="reference">

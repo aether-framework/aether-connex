@@ -82,7 +82,7 @@ TE-describe	test	Diagnose	80	test/print-a-protocol-and-a-connection.topic	howto	
 TE-log	test	Diagnose	90	test/log-refusals-and-blocked-threads.topic	howto	Log refusals and blocked threads	A10	todo	-	200	900	-	-	-
 TE-errors	test	Diagnose	100	test/handle-errors-in-listeners.topic	howto	Handle errors in listeners	A10	todo	-	200	900	-	-	-
 TE-measure	test	Diagnose	110	test/measure-a-server.topic	howto	Measure a server	A10	todo	-	200	900	-	-	-
-TE-problems	test	-	120	test/runtime-problems-and-fixes.topic	troubleshooting	Runtime problems and fixes	A10	todo	-	-	-	-	-	-
+TE-problems	test	-	120	test/runtime-problems-and-fixes.topic	troubleshooting	Refused packets and log messages	A10	todo	-	-	-	-	-	-
 RF-reference	reference	-	0	reference/reference.topic	hub	Reference	A11	todo	-	0	150	-	-	-
 RF-codes	reference	Library	10	reference/diagnostic-codes.topic	reference	Diagnostic codes	A00	generated	-	-	-	-	-	-
 RF-buffer	reference	Library	20	reference/buffer-reads-and-writes.topic	reference	Reads and writes of the packet buffer	A11	todo	-	-	-	-	-	-

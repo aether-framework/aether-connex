@@ -24,7 +24,7 @@
             <code>systemProperty</code> of the Gradle test task.</p>
     </chapter>
     <chapter title="Loggers" id="loggers">
-        <p>The library logs through SLF4J. Without a provider for it, such as Logback or <code>slf4j-simple</code>, you see none of its
+        <p>The library logs through SLF4J. Without a logging library behind it, such as Logback or <code>slf4j-simple</code>, you see none of its
             messages. Warnings of Netty still appear on the console, because Netty then uses the logging of the JDK.</p>
         <p>These are the loggers of the library, with the end of their names:</p>
         <table>

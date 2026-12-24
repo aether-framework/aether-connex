@@ -50,8 +50,8 @@
             <code>CollectorServer</code> and run <code>StationClient</code>. The file has the same five lines, but the names
             in the window of the collector start with <code>connex-offload-</code>. While that thread writes, the event loop
             serves other stations.</p>
-        <p>Press Enter to stop the collector. Readings that it has already received are still written, but their answers no
-            longer reach the station. A station that sends them again creates a second line with the same number. A finished
+        <p>Press Enter to stop the collector. The station knows that a reading is stored only when it has the
+            answer. If it sends the others again later, one of them can stand in the file twice. A finished
             collector looks for the number first, stores each reading once, and answers it every time.</p>
     </chapter>
     <chapter title="Let the test wait" id="let-the-test-wait">

@@ -25,33 +25,11 @@
             that still reports the old phase. With equal
             phases, look for the reason in the log. Only the end that refused the packet has it. Its peer sees a
             closed connection and nothing else.</p>
-        <table>
-            <tr><td>The log contains</td><td>At which end</td><td>Cause</td></tr>
-            <tr><td><code>registers no id for</code></td><td>sender</td>
-                <td>The sender is in another phase, or the packet is registered for the other direction.</td></tr>
-            <tr><td><code>A frame carries at most</code></td><td>sender</td>
-                <td>The packet is longer than the maximum frame length.</td></tr>
-            <tr><td><code>AC4010</code></td><td>receiver</td>
-                <td>The receiver is in another phase, or its table has no such packet.</td></tr>
-            <tr><td><code>AC2011</code></td><td>receiver</td>
-                <td>The receiver has a smaller maximum frame length than the sender.</td></tr>
-            <tr><td><code>AC2003</code></td><td>receiver</td>
-                <td>A text or byte array is longer than the codec allows.</td></tr>
-            <tr><td><code>AC2004</code>, <code>AC4011</code></td><td>receiver</td>
-                <td><code>write</code> and the codec do not match, or the two programs have different versions of the packet.</td></tr>
-            <tr><td>an exception of your own</td><td>either</td>
-                <td>Your listener or codec threw at the receiver, or <code>write</code> threw at the sender, and the packet never left.</td></tr>
-            <tr><td><code>Connection reset</code></td><td>either</td>
-                <td>The other program ended or crashed, or the network failed.</td></tr>
-            <tr><td>nothing at either end</td><td>none</td>
-                <td>Your code called <code>close</code>, or a program ended normally.</td></tr>
-        </table>
-        <p>In the first two rows, the packet never left the sender. An empty log proves something only if your program has a
-            <a href="log-refusals-and-blocked-threads.topic">log provider</a>.</p>
-        <p><a href="runtime-problems-and-fixes.topic">Runtime problems and fixes</a> says what to change for each of them. Every other code
-            is in the list of <a href="diagnostic-codes.topic">diagnostic codes</a>.</p>
-        <p>Also check the order of events. A packet that you send after the close is discarded, and <code>send</code> does not report
-            it.</p>
+        <p><a href="connection-problems.topic" anchor="closes-without-a-reason">Connection problems and fixes</a> lists what
+            the log can contain, with the cause and the fix. The texts <code>registers no id for</code> and <code>A frame carries at most</code>
+            come from the sender: the packet never left it. A code such as <code>AC4010</code> comes from the receiver.</p>
+        <p>If neither log has an entry, your code called <code>close</code>, or a program ended normally. An empty log proves this only if your
+            program has a <a href="install.topic" anchor="logging">logging library</a>. A packet that you send after the close is discarded, and <code>send</code> does not report it.</p>
     </chapter>
     <chapter title="The connection stayed open" id="the-connection-stayed-open">
         <p>The connection is open, and no end reported a refusal. Go through these causes from top to bottom:</p>
@@ -96,7 +74,7 @@
     </chapter>
     <seealso>
         <category ref="tasks">
-            <a href="connection-problems.topic"/>
+            <a href="runtime-problems-and-fixes.topic"/>
         </category>
     </seealso>
 </topic>
