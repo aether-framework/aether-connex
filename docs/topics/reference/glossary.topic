@@ -9,37 +9,124 @@
     <p>These words have a fixed meaning on every page. The pages use no other word for the same thing.</p>
     <deflist type="medium">
         <def title="Acceptor" id="term-acceptor">
-            <p>The end that accepted the connection, usually the server.</p>
+            <p>The end that accepted the connection, usually the server.
+                More: <a href="phases-and-directions.topic">Phases and directions</a>.</p>
+        </def>
+        <def title="Annotation processor" id="term-annotation-processor">
+            <p>The part of your build that writes a codec from an annotated record.
+                More: <a href="how-generated-codecs-work.topic">What the annotation processor writes</a>.</p>
+        </def>
+        <def title="Bootstrap" id="term-bootstrap">
+            <p>The Netty object that opens a server or a client. Connex.server and Connex.client bring their own.
+                More: <a href="use-your-own-netty-bootstrap.topic">Use your own Netty bootstrap</a>.</p>
         </def>
         <def title="Codec" id="term-codec">
-            <p>The pair of rules that writes a value into a packet buffer and reads it back.</p>
+            <p>The pair of rules that writes a value into a packet buffer and reads it back.
+                More: <a href="write-a-packet-and-its-codec.topic">Write a packet and its codec</a>.</p>
+        </def>
+        <def title="Component" id="term-component">
+            <p>One field of a record. In a packet, every component travels in its declared order.
+                More: <a href="annotations.topic" anchor="components">Annotations</a>.</p>
+        </def>
+        <def title="Compression stage" id="term-compression-stage">
+            <p>The class that compresses and decompresses one packet at a time.
+                More: <a href="compress-packets.topic">Compress packets</a>.</p>
+        </def>
+        <def title="Crypto stage" id="term-crypto-stage">
+            <p>The function that returns the Netty handler for encryption at the moment when encryption begins.
+                More: <a href="start-tls-after-a-first-packet.topic">Start TLS later or with client certificates</a>.</p>
         </def>
         <def title="Diagnostic code" id="term-diagnostic-code">
-            <p>The number of one mistake, written as AC and four digits. A code never changes its meaning.</p>
+            <p>The number of one mistake, written as AC and four digits. A code never changes its meaning.
+                More: <a href="diagnostic-codes.topic">Diagnostic codes</a>.</p>
         </def>
         <def title="Direction" id="term-direction">
-            <p>Which end sends a packet: the initiator to the acceptor, or the other way round.</p>
+            <p>Which end sends a packet: the initiator to the acceptor, or the other way round.
+                More: <a href="phases-and-directions.topic">Phases and directions</a>.</p>
+        </def>
+        <def title="Event loop" id="term-event-loop">
+            <p>The thread that reads and writes many connections. It also runs your listeners, unless their phase is offloaded.
+                More: <a href="which-thread-runs-your-code.topic">Which thread runs your code</a>.</p>
+        </def>
+        <def title="Frame" id="term-frame">
+            <p>The bytes of one packet on the wire, with their length in front.
+                More: <a href="wire-format.topic" anchor="frame">Wire format</a>.</p>
         </def>
         <def title="Initiator" id="term-initiator">
-            <p>The end that opened the connection, usually the client.</p>
+            <p>The end that opened the connection, usually the client.
+                More: <a href="phases-and-directions.topic">Phases and directions</a>.</p>
         </def>
         <def title="Listener" id="term-listener">
-            <p>Your object that receives the packets of a phase, with one method for each packet.</p>
+            <p>Your object that receives the packets of a phase, with one method for each packet.
+                More: <a href="write-listeners-with-state.topic">Keep state for each connection</a>.</p>
+        </def>
+        <def title="Listener factory" id="term-listener-factory">
+            <p>Your function that creates a listener. It runs once for each phase of a connection.
+                More: <a href="write-listeners-with-state.topic">Keep state for each connection</a>.</p>
+        </def>
+        <def title="Maximum frame length" id="term-maximum-frame-length">
+            <p>The largest frame that an end accepts. A longer one closes the connection.
+                More: <a href="choose-limits.topic">Choose limits for your data</a>.</p>
+        </def>
+        <def title="Offloaded phase" id="term-offloaded-phase">
+            <p>A phase whose listeners run on another thread than the event loop, so that they can wait.
+                More: <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a>.</p>
         </def>
         <def title="Packet" id="term-packet">
-            <p>One message of your protocol, as a Java object.</p>
+            <p>One message of your protocol, as a Java object.
+                More: <a href="write-a-packet-and-its-codec.topic">Write a packet and its codec</a>.</p>
         </def>
         <def title="Packet id" id="term-packet-id">
-            <p>The number that names a packet on the wire. It counts within one phase and one direction.</p>
+            <p>The number that names a packet on the wire. It counts within one phase and one direction.
+                More: <a href="build-the-protocol-table.topic" anchor="choose-the-ids">Build the protocol table</a>.</p>
+        </def>
+        <def title="Peer" id="term-peer">
+            <p>The program at the other end of a connection.
+                More: <a href="what-a-hostile-peer-can-try.topic">What a hostile peer can try</a>.</p>
         </def>
         <def title="Phase" id="term-phase">
-            <p>A named step in the life of a connection. A connection is in one phase at a time.</p>
+            <p>A named step in the life of a connection. A connection is in one phase at a time.
+                More: <a href="phases-and-directions.topic">Phases and directions</a>.</p>
+        </def>
+        <def title="Pipeline" id="term-pipeline">
+            <p>The chain of Netty handlers that all received and sent bytes of a connection go through.
+                More: <a href="add-your-own-netty-handler.topic">Add your own Netty handler</a>.</p>
+        </def>
+        <def title="Policy" id="term-policy">
+            <p>The rule of a phase for a packet that does not belong there.
+                More: <a href="packets-that-do-not-belong.topic" anchor="choose-a-policy">What happens to a packet that does not belong</a>.</p>
         </def>
         <def title="Protocol" id="term-protocol">
-            <p>The finished table of phases, transitions, and packets that both ends use.</p>
+            <p>The finished table of phases, transitions, and packets that both ends use.
+                More: <a href="build-the-protocol-table.topic">Build the protocol table</a>.</p>
+        </def>
+        <def title="Schema file" id="term-schema-file">
+            <p>A text file that names packets and the encoding of each component. A generator writes codecs from it.
+                More: <a href="schema-file-format.topic">Schema file format</a>.</p>
+        </def>
+        <def title="Security level" id="term-security-level">
+            <p>What a phase demands of its connection: nothing, or encryption.
+                More: <a href="how-encryption-fits-in.topic" anchor="security-level">How encryption fits into a connection</a>.</p>
+        </def>
+        <def title="Threshold" id="term-threshold">
+            <p>The size in bytes from which a packet is compressed. Both ends need the same one.
+                More: <a href="compress-packets.topic" anchor="choose-the-limits">Compress packets</a>.</p>
         </def>
         <def title="Transition" id="term-transition">
-            <p>The permission to go from one phase to another, declared in the protocol.</p>
+            <p>The permission to go from one phase to another, declared in the protocol.
+                More: <a href="phases-and-directions.topic">Phases and directions</a>.</p>
+        </def>
+        <def title="Transport" id="term-transport">
+            <p>The part of Netty that talks to the operating system, such as epoll on Linux.
+                More: <a href="use-a-native-transport.topic">Use a native transport</a>.</p>
+        </def>
+        <def title="VarInt" id="term-varint">
+            <p>A whole number from zero upward in one to three bytes. Small values take fewer bytes.
+                More: <a href="choose-an-encoding-for-numbers.topic" anchor="varint">Choose an encoding for numbers</a>.</p>
+        </def>
+        <def title="Zigzag" id="term-zigzag">
+            <p>A way to write whole numbers in which negative ones close to zero stay short.
+                More: <a href="choose-an-encoding-for-numbers.topic" anchor="zigzag">Choose an encoding for numbers</a>.</p>
         </def>
     </deflist>
 </topic>

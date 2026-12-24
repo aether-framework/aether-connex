@@ -93,6 +93,6 @@ RF-limits	reference	Library	60	reference/limits-and-defaults.topic	reference	Lim
 RF-wire	reference	Library	70	reference/wire-format.topic	reference	Wire format	A11	todo	-	-	-	-	-	-
 RF-properties	reference	Library	80	reference/system-properties-and-loggers.topic	reference	System properties and loggers	A11	todo	-	-	-	-	-	-
 RF-modules	reference	Project	90	reference/modules-and-versions.topic	reference	Modules and supported versions	A11	todo	-	-	-	-	-	-
-RF-packages	reference	Project	95	reference/packages-for-imports.topic	reference	Packages for imports	A11	todo	-	-	-	-	-	-
+RF-packages	reference	Project	95	reference/packages-for-imports.topic	reference	Packages for imports	A00	generated	-	-	-	-	-	-
 RF-example	reference	Project	100	reference/station-example.topic	example	The station example	A11	todo	-	400	1000	-	-	-
 RF-glossary	reference	Project	110	reference/glossary.topic	reference	Glossary	A00	generated	-	-	-	-	-	-

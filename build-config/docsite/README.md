@@ -48,8 +48,9 @@ at the same time. `extract-snippets.py` takes a lock and touches only the snippe
 | `check-pages.py --complete` | the same, and every planned page must exist and be linked |
 | `extract-snippets.py [FILE ...]` | copies samples; without files also deletes stale ones |
 | `gen-tree.py` | writes `docs/connex.tree` from `PAGES.tsv` and the topics that exist |
-| `gen-glossary.py` | writes the glossary page from `docs/cfg/glossary.xml` |
+| `gen-glossary.py` | writes the glossary page from `docs/cfg/glossary.xml` and `glossary-sources.tsv`, which names the page that explains a term |
 | `gen-codes.py` | writes the page of the diagnostic codes from the library source and `diagnostic-codes.tsv` |
+| `gen-packages.py` | writes the page of the packages from the imports of the samples; run it when a sample uses a new class |
 | `build-site.py --out DIR` | builds and checks the whole site; needs the Writerside builder, 5 GB of memory, and a minute |
 | `build-javadoc.py --out DIR --jars JARS` | builds one API documentation for all modules and looks up every `%api%` link |
 | `COMMAND --self-test` | tests the script itself |
@@ -60,7 +61,7 @@ at the same time. `extract-snippets.py` takes a lock and touches only the snippe
 | --- | --- |
 | `docs/topics/SECTION/*.topic` | the writer of the page |
 | `aether-connex-examples/src/test/.../docs/**` | the writer of the sample |
-| `docs/codeSnippets/**`, `docs/connex.tree`, `docs/topics/reference/glossary.topic`, `docs/topics/reference/diagnostic-codes.topic` | generated, never by hand |
+| `docs/codeSnippets/**`, `docs/connex.tree`, `docs/topics/reference/glossary.topic`, `docs/topics/reference/diagnostic-codes.topic`, `docs/topics/reference/packages-for-imports.topic` | generated, never by hand |
 | `diagnostic-codes.tsv` | the writer of the diagnostic codes; then run `gen-codes.py` |
 | `PAGES.tsv`, `docs/topics/lib.topic`, `docs/v.list`, `docs/c.list`, `docs/cfg/**`, `glossary-sources.tsv`, `words/`, the scripts | the maintainers of the site: ask, because every page depends on them |
 
@@ -84,6 +85,7 @@ Nothing here publishes. Each command writes a folder that a maintainer uploads.
    python3 build-config/docsite/extract-snippets.py
    python3 build-config/docsite/gen-glossary.py
    python3 build-config/docsite/gen-codes.py
+   python3 build-config/docsite/gen-packages.py
    python3 build-config/docsite/gen-tree.py
    python3 build-config/docsite/check-pages.py --complete
    ```

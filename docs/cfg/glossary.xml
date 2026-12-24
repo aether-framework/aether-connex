@@ -2,14 +2,33 @@
 <!DOCTYPE terms SYSTEM "https://resources.jetbrains.com/writerside/1.0/glossary.dtd">
 <terms>
     <term name="acceptor">The end that accepted the connection, usually the server.</term>
+    <term name="annotation processor">The part of your build that writes a codec from an annotated record.</term>
+    <term name="bootstrap">The Netty object that opens a server or a client. Connex.server and Connex.client bring their own.</term>
     <term name="codec">The pair of rules that writes a value into a packet buffer and reads it back.</term>
+    <term name="component">One field of a record. In a packet, every component travels in its declared order.</term>
+    <term name="compression stage">The class that compresses and decompresses one packet at a time.</term>
+    <term name="crypto stage">The function that returns the Netty handler for encryption at the moment when encryption begins.</term>
     <term name="diagnostic code">The number of one mistake, written as AC and four digits. A code never changes its meaning.</term>
     <term name="direction">Which end sends a packet: the initiator to the acceptor, or the other way round.</term>
+    <term name="event loop">The thread that reads and writes many connections. It also runs your listeners, unless their phase is offloaded.</term>
+    <term name="frame">The bytes of one packet on the wire, with their length in front.</term>
     <term name="initiator">The end that opened the connection, usually the client.</term>
     <term name="listener">Your object that receives the packets of a phase, with one method for each packet.</term>
+    <term name="listener factory">Your function that creates a listener. It runs once for each phase of a connection.</term>
+    <term name="maximum frame length">The largest frame that an end accepts. A longer one closes the connection.</term>
+    <term name="offloaded phase">A phase whose listeners run on another thread than the event loop, so that they can wait.</term>
     <term name="packet">One message of your protocol, as a Java object.</term>
     <term name="packet id">The number that names a packet on the wire. It counts within one phase and one direction.</term>
+    <term name="peer">The program at the other end of a connection.</term>
     <term name="phase">A named step in the life of a connection. A connection is in one phase at a time.</term>
+    <term name="pipeline">The chain of Netty handlers that all received and sent bytes of a connection go through.</term>
+    <term name="policy">The rule of a phase for a packet that does not belong there.</term>
     <term name="protocol">The finished table of phases, transitions, and packets that both ends use.</term>
+    <term name="schema file">A text file that names packets and the encoding of each component. A generator writes codecs from it.</term>
+    <term name="security level">What a phase demands of its connection: nothing, or encryption.</term>
+    <term name="threshold">The size in bytes from which a packet is compressed. Both ends need the same one.</term>
     <term name="transition">The permission to go from one phase to another, declared in the protocol.</term>
+    <term name="transport">The part of Netty that talks to the operating system, such as epoll on Linux.</term>
+    <term name="VarInt">A whole number from zero upward in one to three bytes. Small values take fewer bytes.</term>
+    <term name="zigzag">A way to write whole numbers in which negative ones close to zero stay short.</term>
 </terms>

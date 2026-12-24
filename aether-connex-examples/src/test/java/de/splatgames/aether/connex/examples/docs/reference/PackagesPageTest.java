@@ -21,11 +21,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Compares the page "Packages for imports" with the imports of all documentation samples.
  *
  * <p>The page must name every class that a sample region uses, with its package, and no other class. If the test
- * fails, copy the expected rows from its message into the page.</p>
+ * fails, run {@code python3 build-config/docsite/gen-packages.py} and commit the page.</p>
  */
 class PackagesPageTest {
 
     private static final String PAGE = "docs/topics/reference/packages-for-imports.topic";
+    private static final String CURE =
+            PAGE + " is out of date, run: python3 build-config/docsite/gen-packages.py";
     private static final String PREFIX = "de.splatgames.aether.";
     private static final String LIBRARY = "de.splatgames.aether.connex.";
     private static final List<String> SAMPLES = List.of(
@@ -51,8 +53,8 @@ class PackagesPageTest {
         assertThat(library).containsKeys("connex.api.packet", "connex.api.registry");
 
         String page = Files.readString(root.resolve(PAGE));
-        assertThat(rows(chapter(page, "library"))).isEqualTo(rows(library));
-        assertThat(rows(chapter(page, "other-libraries"))).isEqualTo(rows(others));
+        assertThat(rows(chapter(page, "library"))).as(CURE).isEqualTo(rows(library));
+        assertThat(rows(chapter(page, "other-libraries"))).as(CURE).isEqualTo(rows(others));
     }
 
     private static void collect(String source, Map<String, TreeSet<String>> library,
