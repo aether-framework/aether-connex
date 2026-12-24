@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="detect-a-silent-peer" title="Detect a silent peer">
+    <link-summary id="summary">Send a heartbeat from both ends, and close a connection on which nothing has arrived for some time, without a Netty handler.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Let both ends send a small packet every ten seconds, and close the connection if none has arrived for 30 seconds.</p>
+    <p>The packet has no content, because its arrival is the message:</p>
+    <code-block lang="java" src="regions/detect-a-silent-peer-packet.java"/>
+    <p>Without such a heartbeat, a peer that lost its power or its network looks like one that has nothing to say. Connex has no
+        heartbeat and no idle time-out of its own, so the classes here are yours to copy.</p>
+    <chapter title="Send it from both ends" id="send-it">
+        <p>One object of this class serves all connections of your program. It keeps one thread for the timer:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-heartbeat.java"/>
+        <p><code>watch</code> starts a task for one connection and ends it when the connection closes. On every run, the task closes the
+            connection or sends the next sign of life:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-watch.java"/>
+        <p>Create it with <code>new Heartbeat(Duration.ofSeconds(10), Duration.ofSeconds(30))</code>. The limit must be several times the
+            interval, so that one late packet does not end a good connection. A dead peer is noticed after 30 to 40 seconds,
+            because the task looks every ten seconds.</p>
+    </chapter>
+    <chapter title="Register it in every phase" id="register-it">
+        <p>The timer does not know which <tooltip term="phase">phase</tooltip> the connection is in. So register the packet for each phase and both directions, always with
+            the same id:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-register.java"/>
+        <p>The same id matters while the phase changes. The station can send its sign of life in <code>login</code>, and the collector reads it when it is
+            already in <code>reporting</code>. With another id there, the packet
+            <a href="packets-that-do-not-belong.topic">does not belong</a>, and the connection closes.</p>
+    </chapter>
+    <chapter title="Watch each connection" id="watch-it">
+        <p>Start watching when the connection begins. The server does it in the listener factory, for one phase only, because
+            <a href="write-listeners-with-state.topic">the factory runs once for each phase</a>:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/detect-a-silent-peer-server.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/detect-a-silent-peer-client.java"/>
+            </tab>
+        </tabs>
+        <p>The listeners of both ends and of all phases implement this interface for the packet:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-listener.java"/>
+        <p>The method notes the arrival:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-heard.java"/>
+        <p>Other packets need no such line, since the peer sends its signs of life beside them. Close the server first and the
+            <code>Heartbeat</code> after it. Its thread keeps the program alive until then.</p>
+    </chapter>
+    <chapter title="Check with a peer that says nothing" id="check">
+        <p>Connect to the server with a plain socket and send nothing. For a quick test, use an interval of 50 milliseconds and a limit
+            of 200. The socket receives a few signs of life and then the end of the stream:</p>
+        <code-block lang="java" src="regions/detect-a-silent-peer-check.java"/>
+        <p>Two honest ends stay connected for as long as both programs run, even if they send nothing else.</p>
+    </chapter>
+    <chapter title="What a heartbeat does not show" id="limits">
+        <p>A sign of life proves that the program runs and the network works. It does not prove that the peer does its work. A stranger
+            can also connect, send signs of life, and never log in. Give the login
+            <a href="let-only-known-peers-in.topic" anchor="deadline">a time limit of its own</a>.</p>
+        <p>If a listener blocks its thread for longer than the limit, arriving packets wait, and a good connection can be closed.
+            <a href="run-slow-work-off-the-event-loop.topic">Move slow work</a> to another thread.</p>
+        <p>The keep-alive of TCP is no replacement. Connex does not turn it on, and operating systems often wait two hours before they use it.</p>
+    </chapter>
+    <chapter title="With a Netty bootstrap of your own" id="with-netty">
+        <p>If you open the port with your own bootstrap, Netty's <code>ReadTimeoutHandler</code> can take over the closing. Put it into the
+            pipeline before Connex, as shown in <a href="add-your-own-netty-handler.topic">Add your own Netty handler</a>. The peer must still send
+            something regularly, so the packet and its timer stay.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="reconnect-after-a-lost-connection.topic"/>
+            <a href="close-and-notice-a-close.topic"/>
+        </category>
+    </seealso>
+</topic>

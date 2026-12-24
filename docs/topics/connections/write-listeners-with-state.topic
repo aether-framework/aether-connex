@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="write-listeners-with-state" title="Keep state for each connection">
+    <link-summary id="summary">Keep the name of the peer, counters, and other data for each connection, also when the connection moves to the next phase.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Return a new listener for each call of the factory and keep the state in its fields. For data that the next
+        <tooltip term="phase">phase</tooltip> needs too, use <code>connection.attributes()</code>. This collector counts the readings of each station:</p>
+    <code-block lang="java" src="regions/write-listeners-with-state-factory.java"/>
+    <p>The factory runs for every connection and for every phase that the protocol declares. All its calls happen at the start of the
+        connection, before the first packet. With the phases <code>login</code> and <code>reporting</code>, two connections
+        cause four calls.</p>
+    <chapter title="Pass the name on to the next phase" id="pass-it-on">
+        <p>The station says its name in <code>login</code>, but the collector needs it in <code>reporting</code>. The two listeners are
+            different objects, so the first one puts the name on the connection. The key says which type
+            the value has:</p>
+        <code-block lang="java" src="regions/write-listeners-with-state-login.java"/>
+        <p>Make a key once, as a constant. Two keys with the same name are two different keys, and a value set with one is
+            not found with the other.</p>
+        <p>The second listener reads the name. Its counter is an ordinary field, because no other phase needs it:</p>
+        <code-block lang="java" src="regions/write-listeners-with-state-reporting.java"/>
+        <p><code>get</code> returns <code>null</code> if nobody set the value. Here that cannot happen, because
+            <code>onLogin</code> sets it before it enters <code>reporting</code>.</p>
+    </chapter>
+    <chapter title="Check with two stations" id="check">
+        <p>Let two stations log in and send one reading each. Each has its own name and its own count:</p>
+        <code-block lang="plain text" src="samples/connections/two-sessions.txt"/>
+        <p>If the second line counts to 2, the factory returns the same listener for both connections.</p>
+    </chapter>
+    <chapter title="One object is not one connection" id="traps">
+        <p>A factory such as <code>(phase, connection) -> new Session(connection)</code> makes one object for each phase. That
+            causes three surprises:</p>
+        <list>
+            <li><p>A field that the first phase fills is empty in the second. Use the attributes.</p></li>
+            <li><p>An <code>onClose</code> in the constructor is registered twice and runs twice. Register it in one phase
+                only.</p></li>
+            <li><p>A list of connections gets its entry before the login, and for strangers too. Add the connection
+                <a href="send-to-many-connections.topic">in the listener of the login</a>.</p></li>
+        </list>
+        <p>In the factory and in the constructor, you can use <code>attributes()</code>, <code>remoteAddress()</code>, and
+            <code>onClose</code>. A <code>send</code> there throws an <code>IllegalStateException</code>, because the connection
+            is not ready yet.</p>
+    </chapter>
+    <chapter title="Who is at the other end" id="who-is-it">
+        <p><code>connection.remoteAddress()</code> returns the address and port of the peer. It is good for a log line. It is not an
+            identity: several stations behind one router share an address. Take the identity from
+            <a href="let-only-known-peers-in.topic">the login</a>.</p>
+    </chapter>
+    <chapter title="No locks for the fields" id="no-locks">
+        <p>By default, one thread handles all packets of a connection, one after the other. The counter
+            needs no lock.</p>
+        <p>The attributes can be used from any thread. A field that a timer also reads needs the usual care, and so does state shared by several
+            connections. <a href="which-thread-runs-your-code.topic">Which thread runs your code</a> has the details.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="close-and-notice-a-close.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/api/connection/ConnectionAttributes.html">ConnectionAttributes</a>
+        </category>
+    </seealso>
+</topic>

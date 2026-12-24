@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="close-and-notice-a-close" title="Close a connection and notice a close">
+    <link-summary id="summary">Send a last packet before you close, learn that the peer is gone, and know which losses nobody reports to you.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Call <code>connection.close()</code> to end a connection, and register <code>onClose</code> to learn that it has ended. The function runs once, whoever
+        closed. This station prints how its connection ends:</p>
+    <code-block lang="java" src="regions/close-and-notice-a-close-client.java"/>
+    <p>You can register several functions, from any thread. If the connection has already ended, the function runs at once, so you cannot miss
+        the end by being late.</p>
+    <chapter title="Which ends you notice" id="which-ends">
+        <p><code>onClose</code> runs when your own end knows that the connection is over. When that is depends on the cause:</p>
+        <table>
+            <tr><td>What happened</td><td>When <code>onClose</code> runs</td></tr>
+            <tr><td>Your program or the peer called <code>close</code></td><td>At once</td></tr>
+            <tr><td>The peer's program crashed or was stopped</td><td>At once, its system closes the connection</td></tr>
+            <tr><td>A packet broke the rules, or a listener threw an exception</td><td>At once</td></tr>
+            <tr><td>The peer lost power, or a cable was pulled</td><td>Minutes after you send something, or never if you send
+                nothing</td></tr>
+        </table>
+        <p>The last row is the one that surprises people. Without a packet from the peer, a lost connection looks the same as a quiet one. If
+            your program must notice, let both ends <a href="detect-a-silent-peer.topic">send a sign of life</a>.</p>
+    </chapter>
+    <chapter title="Send a last packet" id="last-packet">
+        <p>Packets that you sent before <code>close()</code> leave first:</p>
+        <code-block lang="java" src="regions/close-and-notice-a-close-last-packet.java"/>
+        <p>The connection waits up to two seconds for them and then closes in any case. A packet sent after <code>close()</code> is
+            discarded without an exception.</p>
+        <p><code>close()</code> returns before the connection has ended. If your program exits next, wait for <code>onClose</code>
+            first, with a time limit. <a href="start-and-stop-a-server.topic" anchor="stop">Stopping a server</a> works the same way.</p>
+    </chapter>
+    <chapter title="Tell the peer why" id="tell-why">
+        <p>The peer sees a closed connection and no reason, and <code>onClose</code> does not get one either. If the reason matters, send it
+            in a packet of its own. Here, the collector refuses a login:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/close-and-notice-a-close-refuse.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/close-and-notice-a-close-refused.java"/>
+            </tab>
+        </tabs>
+        <p><code>LoginRefused</code> is <a href="write-a-packet-and-its-codec.topic">a packet</a> with one text of at most 200 bytes. It is
+            registered in <code>login</code>, because the station is still in that phase:</p>
+        <code-block lang="java" src="regions/close-and-notice-a-close-register.java"/>
+        <p>With a wrong token, the station prints the reason that it received:</p>
+        <code-block lang="plain text" src="samples/connections/refused-output.txt"/>
+        <p>Keep the reason short and general. Whether the name or the token was wrong is of use to an attacker.</p>
+    </chapter>
+    <chapter title="Clean up after a connection" id="clean-up">
+        <p>Use <code>onClose</code> for everything that belongs to the connection: remove it from your lists, stop its timer, end the
+            waits for its answers. The attributes and <code>phase()</code> can still be read there. A <code>send</code> has no effect
+            anymore.</p>
+        <p>The function runs on the thread that serves the connection, so it must not block. Functions that you registered before
+            the end run in the order in which you registered them.</p>
+        <p>Do not register <code>onClose</code> in the constructor of a listener that you
+            <a href="write-listeners-with-state.topic" anchor="traps">create once for each phase</a>. It would run once for each object.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="reconnect-after-a-lost-connection.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="connection-problems.topic"/>
+        </category>
+    </seealso>
+</topic>

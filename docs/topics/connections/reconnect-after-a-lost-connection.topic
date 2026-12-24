@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="reconnect-after-a-lost-connection" title="Reconnect after a lost connection">
+    <link-summary id="summary">Connect again with growing, random waits, log in again, and send the packets that the peer has not confirmed.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A closed connection cannot be opened again. Make a new one with <code>Connex.client</code>, on a thread of its own, and wait longer after each
+        failure.</p>
+    <p>This class connects a weather station and keeps trying until you close it:</p>
+    <code-block lang="java" src="regions/reconnect-after-a-lost-connection-class.java"/>
+    <p>Connex does not reconnect by itself, so the class is yours to copy. All attempts run on <code>worker</code>, because <code>Connex.client</code> blocks until it has a connection or an error.
+        <code>UnconfirmedReadings</code> holds what the collector has not confirmed yet.</p>
+    <chapter title="Connect and log in" id="connect-and-log-in">
+        <p>A new connection starts in the first phase, so the station logs in again each time:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-connect.java"/>
+        <p>Every way to fail leads to the next attempt. If nobody listens, <code>Connex.client</code> throws an
+            <code>IOException</code>. If the collector accepts the connection and stays silent, the login times out after five seconds, and
+            the station closes. A loss at any later time runs <code>onClose</code>.</p>
+        <p>The count of failures goes back to 0 after a successful login, not after a successful connect. Otherwise, a collector that
+            accepts and closes at once would get two or more attempts per second from each station.</p>
+        <p>The name of the collector is looked up again for each attempt. The station therefore finds a collector that has moved to
+            another address.</p>
+    </chapter>
+    <chapter title="Wait longer after each failure" id="wait-longer">
+        <p>The longest wait doubles with each failure, up to one minute. The real wait is a random time between half of it and all of
+            it:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-wait.java"/>
+        <p>This gives the following waits:</p>
+        <table>
+            <tr><td>Failures in a row</td><td>Wait before the next attempt</td></tr>
+            <tr><td>1</td><td>0.25 to 0.5 seconds</td></tr>
+            <tr><td>2</td><td>0.5 to 1 second</td></tr>
+            <tr><td>5</td><td>4 to 8 seconds</td></tr>
+            <tr><td>8 or more</td><td>30 to 60 seconds</td></tr>
+        </table>
+        <p>The random part (jitter) matters when the collector restarts. All stations lose their connection in the same
+            second, and without it all of them would come back in the same second.</p>
+    </chapter>
+    <chapter title="Send what was not confirmed" id="send-again">
+        <p>A packet that you send while the connection is down is discarded, and one that was on its way is lost. So keep each
+            reading until the collector has answered it:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-unconfirmed.java"/>
+        <p>Your program calls only <code>report</code>. It works before the first login and during an outage. After
+            each login, <code>online</code> sends everything that is still in the map, in the old order.</p>
+        <p>Beyond 1,000 readings, the oldest one is dropped, so that a long outage does not fill the memory. The map is also gone if the
+            station itself restarts. Write the readings to a file if you cannot afford that.</p>
+        <warning><p>The collector can receive a reading twice, because the answer can be lost after the reading was stored. Let the collector skip a number
+            that it already has from this station.</p></warning>
+    </chapter>
+    <chapter title="Stop for good" id="stop">
+        <p><code>close()</code> ends the connection and all further attempts. An attempt that is still running finishes first, and
+            <code>keep</code> then closes the connection that came too late:</p>
+        <code-block lang="java" src="regions/reconnect-after-a-lost-connection-close.java"/>
+    </chapter>
+    <chapter title="Check with a restart" id="check">
+        <p>Start the station and the collector, and report reading 1. Stop the collector, report reading 2, and start the collector on
+            the same port. It receives reading 2 after the station has logged in again, usually within a second or two.</p>
+        <p>A collector that vanishes without closing is a different case. The station then notices nothing and does not reconnect, unless it
+            <a href="detect-a-silent-peer.topic">expects signs of life</a>.</p>
+        <p>A wrong token also looks like a loss, so the station keeps trying, once or twice a minute in the end. To stop instead, let the collector
+            <a href="close-and-notice-a-close.topic" anchor="tell-why">send a packet with the reason</a> and call <code>close()</code>
+            when it arrives.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="wait-for-an-answer.topic"/>
+            <a href="connect-a-client.topic"/>
+        </category>
+    </seealso>
+</topic>

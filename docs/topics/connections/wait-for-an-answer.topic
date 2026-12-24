@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="wait-for-an-answer" title="Wait for an answer">
+    <link-summary id="summary">Match each answer of the peer to the call that asked for it, with a time limit, and end the wait when the connection closes.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put a number into the request and let the peer send it back. Keep a future for each number and complete it when the answer arrives.</p>
+    <p>Here, a weather station sends two readings and waits for both answers:</p>
+    <code-block lang="java" src="regions/wait-for-an-answer-connect.java"/>
+    <p>Connex has no function of its own for this, so the class <code>PendingReadings</code> is yours to copy. A <code>Reading</code> carries
+        a number, and the collector returns it in <code>ReadingStored</code>.</p>
+    <p>The login needs no number, because there is one login and one answer: a single future is enough.</p>
+    <chapter title="Keep a future for each request" id="keep-a-future">
+        <p>Create one object of this class for each connection. It starts with the numbers and the futures that are waiting:</p>
+        <code-block lang="java" src="regions/wait-for-an-answer-pending.java"/>
+        <p><code>report</code> takes the next number, stores the future, and only then sends. In the other order, a fast answer could arrive before
+            its future exists:</p>
+        <code-block lang="java" src="regions/wait-for-an-answer-report.java"/>
+        <p>Three details keep the map small. At most 100 requests wait at a time. A future that is done leaves the map, whatever ended it. The numbers
+            start again at 0 after 2,097,151, the largest value that <code>writeVarInt</code> can write.</p>
+    </chapter>
+    <chapter title="Complete it, or end the wait" id="complete-it">
+        <p>The listener passes each answer to <code>answered</code>. An answer without a future came too late or was never
+            asked for, and it is ignored. <code>connectionClosed</code> fails everything that is still waiting:</p>
+        <code-block lang="java" src="regions/wait-for-an-answer-complete.java"/>
+        <p>Every future therefore ends in one of these ways:</p>
+        <table>
+            <tr><td>What happens</td><td>The future</td></tr>
+            <tr><td>The answer arrives</td><td>completes with <code>ReadingStored</code></td></tr>
+            <tr><td>The peer is silent for five seconds</td><td>fails with a <code>TimeoutException</code></td></tr>
+            <tr><td>The connection closes</td><td>fails with <code>Connection closed</code></td></tr>
+            <tr><td>100 requests are already waiting</td><td>fails at once with <code>Too many</code></td></tr>
+        </table>
+        <p>The method <code>get()</code> wraps these failures in an <code>ExecutionException</code>. Call <code>getCause()</code> to tell them
+            apart.</p>
+    </chapter>
+    <chapter title="Answer with the same number" id="the-other-end">
+        <p>The collector copies the number from the request into its answer. It must do so for every request, also for one that it
+            cannot fulfill. Otherwise, the caller waits until the time is up. Its listener sends the answer in <code>onReading</code>:</p>
+        <code-block lang="java" src="regions/station-collector.java" collapsible="true" collapsed-title="The listener of the collector"/>
+        <p>Because of the number, the answers can come in any order. If your collector answers strictly in order, the number still helps: a late answer
+            cannot be taken for the next one.</p>
+    </chapter>
+    <chapter title="Never wait in a listener" id="never-wait-in-a-listener">
+        <p>Do not call <code>get()</code> or <code>join()</code> in a listener. The thread that waits there is the one that receives the answer, so
+            the answer cannot come in until the wait has timed out. Continue with <code>thenAccept</code>
+            instead, or wait on a thread of your application.</p>
+        <p>The function that you pass to <code>thenAccept</code> usually runs on that same thread, so it must not block either.
+            <a href="which-thread-runs-your-code.topic">Which thread runs your code</a> shows what you can do there.</p>
+    </chapter>
+    <chapter title="No answer does not mean no effect" id="no-answer">
+        <p>After a time-out or a close, you do not know whether the collector has stored the reading. The request can be lost, or the answer. If
+            you send the reading again, the collector can receive it twice. Give a repeated request the
+            same number and let the collector skip numbers it already has, as in
+            <a href="reconnect-after-a-lost-connection.topic">the recipe for reconnecting</a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="send-packets.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="detect-a-silent-peer.topic"/>
+        </category>
+    </seealso>
+</topic>
