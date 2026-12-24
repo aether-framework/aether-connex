@@ -58,8 +58,8 @@
         <code-block lang="java" src="regions/send-nested-and-alternative-values-tree-test.java"/>
         <p>The count runs while a packet is read, but only in codecs from <code>CodecCombinators</code>. A codec that calls its own <code>decode</code>
             directly has no such limit. The sending end does not count, so keep your own trees flatter than that.</p>
-        <p>The number 1 does not describe a whole tree, because its size has no fixed maximum. Here, the maximum frame length limits the size: each
-            group takes at least two bytes.</p>
+        <p>The number 1 does not describe a whole tree, because its size has no fixed maximum. Here, the maximum frame length limits the size. Each
+            group takes at least two bytes, so a frame of 1024 bytes holds about 500 groups at most.</p>
         <p>Without a tree, you hardly reach 64 levels. If you do, the composition is refused with <code>AC2013</code> when you build it.</p>
     </chapter>
     <chapter title="Check every kind" id="check-every-kind">

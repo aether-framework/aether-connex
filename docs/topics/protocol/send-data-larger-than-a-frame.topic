@@ -48,14 +48,15 @@
                 <code-block lang="java" src="regions/send-data-larger-than-a-frame-upload.java"/>
             </tab>
         </tabs>
-        <p><code>upload</code> blocks the thread that calls it, so never call it in a listener.</p>
+        <p><code>upload</code> blocks the thread that calls it, so never call it in a listener. If the collector's machine does not answer,
+            <a href="connect-a-client.topic">connecting alone takes 30 seconds</a>. The two time limits of <code>upload</code> do not shorten that.</p>
     </chapter>
     <chapter title="Accept one answer for each part" id="check-the-answer">
-        <p>The station checks the collector as strictly as the collector checks the station. Only the number of the part that is on its way counts, and only
-            once:</p>
+        <p>The station checks the collector as well. After each part, the next answer must have the number of exactly this part:</p>
         <code-block lang="java" src="regions/send-data-larger-than-a-frame-check.java"/>
         <p>Another number is a mistake of the collector. A second answer to the same part is one, too. It stands in the queue when the station waits for the
             next part. In both cases <code>upload</code> throws and closes the connection.</p>
+        <p>The numbers find mistakes, but they prove nothing. If the collector sends the right number before it has the part, the station does not notice.</p>
     </chapter>
     <chapter title="Limit the wait on both ends" id="limit-the-wait">
         <p>Connex has no time limit of its own, so without one a silent collector would block this thread for good. <code>upload</code> takes two. The first is for
