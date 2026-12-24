@@ -5,14 +5,23 @@
        id="change-a-protocol-safely" title="Change a protocol that is in use">
     <link-summary id="summary">Which changes an old peer survives: a new field closes the connection, a new packet needs an updated reader, and a renamed phase changes nothing.</link-summary>
     <web-summary rel="summary"/>
-    <p>You cannot add a field to a packet that an old peer still reads: it closes the connection. Register the changed packet in a new phase, and keep the old phase for old peers.</p>
-    <p>This is what the end without the change does:</p>
+    <p>An old peer refuses a packet with one field more and closes the connection. So the old packet stays as it is, and the new one comes beside it. Where you put it depends on who reads it:</p>
     <table>
-        <tr><td>Change</td><td>The end without the change</td></tr>
-        <tr><td>A field more in a packet it reads</td><td>closes, <code>AC4011</code></td></tr>
-        <tr><td>A field more in a packet it sends</td><td>is closed by the peer, <code>AC2004</code></td></tr>
-        <tr><td>A new packet that it receives</td><td>closes, <code>AC4010</code></td></tr>
-        <tr><td>A new packet that it never sends</td><td>works as before</td></tr>
+        <tr><td>What changes</td><td>What to do</td></tr>
+        <tr><td>a packet that clients send</td><td>register a new packet class under a new id in the same phase, and update the server first</td></tr>
+        <tr><td>a packet that the server sends</td><td>give the new version a phase of its own, because the server must know who understands it</td></tr>
+        <tr><td>many packets, or their meaning</td><td>the same: a new version</td></tr>
+        <tr><td>a packet that one listener takes in both versions</td><td>a new version, and a migration in the phase of the old one</td></tr>
+        <tr><td>names in your code, or what a listener does</td><td>nothing</td></tr>
+    </table>
+    <p>A migration is <a href="accept-packets-of-an-older-version.topic">a <tooltip term="codec">codec</tooltip> for the old packet</a> that gives you the class of today. It saves you a second listener, but it does not replace the new version.</p>
+    <p>This is what an end does that you did not update:</p>
+    <table>
+        <tr><td>Change</td><td>The end that was not updated</td></tr>
+        <tr><td>It receives a packet with a new field</td><td>closes, <code>AC4011</code></td></tr>
+        <tr><td>It sends a packet without the new field</td><td>is closed by the peer, <code>AC2004</code></td></tr>
+        <tr><td>It receives a new packet</td><td>closes, <code>AC4010</code></td></tr>
+        <tr><td>A new packet exists that it never sends</td><td>works as before</td></tr>
         <tr><td>An enum constant added at the end</td><td>closes when the constant arrives, <code>AC2006</code></td></tr>
         <tr><td>An enum constant added in between</td><td>can read another constant, without an error</td></tr>
         <tr><td>Two fields of the same type swapped</td><td>reads the wrong values, without an error</td></tr>
@@ -21,7 +30,7 @@
         <tr><td>Another name for a phase, a class, or a field</td><td>works as before</td></tr>
     </table>
     <chapter title="Why a new field is refused" id="why-a-new-field-is-refused">
-        <p>Suppose that a collector is updated and some of its weather stations are not. A packet on the wire is its id and its values, one after the other. There are no field names and no field numbers that a reader could skip. Here, version 2 of a reading adds the name of the sensor:</p>
+        <p>Suppose that a collector (server) is updated and some of its weather stations (clients) are not. A packet on the wire is its <tooltip term="packet id">packet id</tooltip> and its values, one after the other. There are no field names and no field numbers that a reader could skip. Here, version 2 of a reading adds the name of the sensor:</p>
         <compare type="top-bottom" first-title="Version 1" second-title="Version 2">
             <code-block lang="plain text" src="samples/versions/reading-version-1.txt"/>
             <code-block lang="plain text" src="samples/versions/reading-version-2.txt"/>
@@ -30,24 +39,25 @@
         <p>The other way round, the codec of version 2 looks for a sensor in the shorter packet. It finds the end of the frame, and the connection closes with <code>AC2004</code>. An optional value does not help either, because its codec also expects a byte that version 1 never wrote.</p>
     </chapter>
     <chapter title="Changes that nobody notices" id="changes-that-nobody-notices">
-        <p>The refusals are the good case. A swapped pair of texts has the right length and the right types, so both ends are satisfied and the values are wrong. The same is true for a temperature that becomes hundredths of a degree instead of tenths.</p>
+        <p>A refused packet is the good case, because you notice it. A swapped pair of texts has the right length and the right types, so both ends are satisfied and the values are wrong. The same is true for a temperature that becomes hundredths of a degree instead of tenths.</p>
         <p>An enum value travels as its position. If you insert <code>FOG</code> between <code>CLEAR</code> and <code>CLOUDY</code>, an old peer reads fog as clouds. Add constants only at the end, never reorder them, and never delete one. Even then, send the new constant only to a peer that knows it.</p>
-        <warning><p>No check finds a change of meaning. Treat a new unit, order, or default like a new field: it needs a new version.</p></warning>
+        <warning><p>No check finds a change of meaning. Treat a new unit, order, or default like a new field: it needs a new packet or a new version.</p></warning>
     </chapter>
     <chapter title="Changes you can make at any time" id="changes-you-can-make">
-        <p>Names never leave your program. You can rename phases, classes, fields, and listeners on one end alone. Listeners can also do something else with the same packet.</p>
-        <p>A new packet is safe if its reader is updated first. For a wind report from the stations, update the collector, and then let updated stations send it. A packet from the collector to its stations is harder. The collector must know which stations understand it, and only a version number tells it.</p>
-        <p>Lower a maximum only on both ends. A reader with a smaller maximum refuses what the peer was allowed to send until yesterday.</p>
+        <p>Names never leave your program, so you can rename phases, classes, fields, and listeners on one end alone.</p>
+        <p>A new packet is safe if its reader is updated first. For a reading with a new field, keep the class <code>Reading</code> and add another class under a new id. One class under two ids in the same phase and direction is refused with <code>AC1013</code>. Update the collector, whose listener takes both, and then let updated stations send the new one.</p>
+        <p>A packet from the collector to its stations is harder. The collector must know which stations understand it, and only a version number tells it. Lower a maximum at the sender first, and at the receiver when no old sender is left.</p>
     </chapter>
     <chapter title="Give each version its own phase" id="one-phase-per-version">
-        <p>For every other change, keep the old packets as they are and register the new ones in a second phase. The first packet of a connection carries the version, and the collector leads each station into the phase that it understands. <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> has the code.</p>
-        <p>You do not write the listener twice. The phase of the old version can register the packet class of today with <a href="accept-packets-of-an-older-version.topic">a codec that reads the old bytes</a>. Then the collector is updated first and the stations follow when they can.</p>
+        <p>This is the way if the server sends the changed packet, or if many packets change. Keep the old packets as they are, and register the new ones in a second phase. The first packet of a connection carries the version, and the collector leads each station into the phase that it understands. <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> has the code.</p>
+        <p>You do not write the listener twice. The phase of the old version can register the packet class of today with a codec that reads the old bytes. Then the collector is updated first and the stations follow when they can.</p>
     </chapter>
     <chapter title="Prepare the first release" id="prepare-the-first-release">
-        <p>Connex exchanges no version by itself. A version packet costs little in the first release, and it is harder to add when stations are already in the field. Never change that packet afterwards, because it is the one that both ends must understand before they know anything about each other.</p>
+        <p>Connex exchanges no version by itself. A version packet costs little in the first release, and it is harder to add when stations are already in the field. If you are already there, <a href="let-both-ends-agree-on-a-version.topic" anchor="add-the-version-packet-later">add it later</a>. Never change that packet afterwards, because it is the one that both ends must understand before they know anything about each other.</p>
         <p>If you expect new packets that an old peer can do without, let its phase drop unknown ones:</p>
         <code-block lang="java" src="regions/change-protocol-drop.java"/>
         <p>Such a peer ignores a packet with an unknown id and reads the next one. This covers whole packets only: a known packet with a field more still closes the connection. The policy also hides mistakes, which <a href="packets-that-do-not-belong.topic" anchor="choose-a-policy">the right policy for a phase</a> weighs up.</p>
+        <p>The policy is part of the table, so it applies to every end that is built with it. Use it only in a phase after the login.</p>
     </chapter>
     <seealso>
         <category ref="tasks">

@@ -5,37 +5,36 @@
        id="migrate-packets-with-datafixers" title="Migrate packets with Aether Datafixers">
     <link-summary id="summary">Use fixes from Aether Datafixers to turn a packet of an older version into the packet of today, and see what a fix cannot do with a packet.</link-summary>
     <web-summary rel="summary"/>
-    <p>Yes, you can write the step between two protocol versions as a fix. A <code>DatafixersMigrator</code> runs it on the fields of an old packet, and only forward, from old to new.</p>
-    <p>In this example, version 2 of a weather reading adds the name of the sensor:</p>
+    <p>Aether Datafixers is a Java library that updates old data in small steps, called fixes. A fix changes a <code>Dynamic</code>, a wrapper around data of any format, and a <code>TypeReference</code> names its kind. This one adds the sensor to a weather reading of version 1:</p>
     <code-block lang="java" src="regions/migrate-datafixers-fix.java"/>
-    <p>This way pays off with many versions, because the fixer runs all steps in between. For a few changed packets, <a href="accept-packets-of-an-older-version.topic">a codec for the old bytes</a> is shorter.</p>
+    <p>The fix names the version that it starts from and the one that it leads to, here versions of your protocol. <code>set</code> adds a field, and <code>reading.ops()</code> says that the data is a packet. If you have fixes for files, they run here only if they keep to <a href="migrate-packets-with-datafixers.topic" anchor="what-a-fix-cannot-do-here">the rules for packets</a>.</p>
+    <p>With many versions, the library runs all steps in between by itself, but only forward, from old to new. If you do not use it yet, start with <a href="accept-packets-of-an-older-version.topic">a <tooltip term="codec">codec</tooltip> for the old bytes</a>. That is shorter for a few changed packets.</p>
     <chapter title="Add the module" id="add-the-module">
-        <p>The bridge is a module of its own and brings Aether Datafixers %datafixers% with it:</p>
+        <p>The bridge between both libraries is a module of its own and brings Aether Datafixers %datafixers% with it. The bill of materials that <a href="install.topic">your build imports</a> sets its version:</p>
         <tabs group="build-tool">
             <tab title="Maven" group-key="maven">
                 <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
     <groupId>%group%</groupId>
     <artifactId>%migration-datafixers%</artifactId>
-    <version>%version%</version>
 </dependency>]]></code-block>
             </tab>
             <tab title="Gradle" group-key="gradle">
                 <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
     implementation(
-        "%group%:%migration-datafixers%:%version%"
+        "%group%:%migration-datafixers%"
     )
 }]]></code-block>
             </tab>
         </tabs>
     </chapter>
     <chapter title="Call the fix from a codec" id="call-the-fix-from-a-codec">
-        <p>Fixes for files work on JSON or YAML. Here they work on a <code>PacketTree</code>, which holds the values of a packet and the form of each one. Build one migrator for each packet type and pair of versions, and share it between all connections:</p>
+        <p>Fixes for files work on formats such as JSON. Here they work on a <code>PacketTree</code>, which holds the values of a packet and the form of each one. Build one migrator for each packet type and pair of versions, and share it between all connections:</p>
         <code-block lang="java" src="regions/migrate-datafixers-codec.java"/>
         <p>Connex does not call the migrator for you. The codec names the fields of version 1, migrates them, and lets the codec of today read the result:</p>
         <code-block lang="java" src="regions/migrate-datafixers-read.java"/>
-        <p>Register this codec with the packet of today, in the phase for stations of version 1:</p>
+        <p>Register this codec with the packet of today, in the phase for stations (clients) of version 1. <code>registry</code> is the <code>PacketRegistry</code> of your protocol:</p>
         <code-block lang="java" src="regions/migrate-datafixers-register.java"/>
-        <p>How a station gets into that phase is described in <a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a>. The fixes run where the codec runs, on the event loop, so a fix must not wait for anything.</p>
+        <p><a href="let-both-ends-agree-on-a-version.topic">Let both ends agree on a version</a> describes how a station gets into that phase. The fixes run where the codec runs, on the <tooltip term="event loop">event loop</tooltip> of the collector (server), so a fix must not wait for anything.</p>
     </chapter>
     <chapter title="Check the result" id="check-the-result">
         <p>Keep the bytes of a real packet of version 1 in a test:</p>
@@ -51,10 +50,11 @@
             <tr><td><code>createList</code>, <code>emptyList</code></td><td>refused: a tree has no lists</td></tr>
             <tr><td><code>set</code> with a new name</td><td>adds the field at the end</td></tr>
         </table>
-        <p>For numbers and texts, wrap a leaf that states its form, as the fix does with <code>PacketTree.Text</code>. An integer is a <code>PacketTree.Int32</code> or <code>PacketTree.Int64</code> with a <code>WireForm</code>. The methods for <code>boolean</code>, <code>byte</code>, <code>short</code>, <code>float</code>, and <code>double</code> work as usual.</p>
+        <p>Give the new value its form on the wire. For a text that is <code>new PacketTree.Text("main", 32)</code>, with the maximum in bytes. For an integer it is <code>new PacketTree.Int32(PacketTree.WireForm.VAR_INT, 60)</code>. Put either into <code>new Dynamic&lt;&gt;(reading.ops(), value)</code>.</p>
+        <p>The methods for <code>boolean</code>, <code>byte</code>, <code>short</code>, <code>float</code>, and <code>double</code> work as usual.</p>
         <p>The order of the fields is the order on the wire. To put a field in front of another, take the later one out and set it again:</p>
         <code-block lang="java" src="regions/migrate-datafixers-order.java"/>
-        <p>So a fix that you wrote for a file runs here only if it keeps to these rules. A refused operation throws a <code>FixException</code> that names the fix, and the connection closes.</p>
+        <p>A refused operation throws a <code>FixException</code> that names the fix, and the connection closes.</p>
     </chapter>
     <chapter title="Send to an old station" id="send-to-an-old-station">
         <p>Aether Datafixers has no way back. For <code>MigrationDirection.BACKWARD</code>, <code>supports</code> returns <code>false</code> and <code>migrate</code> throws a <code>MigrationDirectionRefusedException</code>. Write the packets that go to an old station with <a href="accept-packets-of-an-older-version.topic" anchor="write-the-way-back">a codec by hand</a>.</p>

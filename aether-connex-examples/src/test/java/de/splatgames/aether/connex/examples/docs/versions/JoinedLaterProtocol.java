@@ -38,11 +38,12 @@ public final class JoinedLaterProtocol {
                         Login.class, LoginListener.class, Login.CODEC)
                 // Newer stations start with this packet instead.
                 .register(LOGIN, TO_ACCEPTOR, 1,
-                        Hello.class, HelloListener.class, Hello.CODEC);
+                        Hello.class, HelloListener.class, Hello.CODEC)
+                .register(LOGIN, TO_INITIATOR, 1,
+                        Welcome.class, WelcomeListener.class, Welcome.CODEC);
         // @end
         return registry.register(LOGIN, TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class, LoginAccepted.CODEC)
-                .register(LOGIN, TO_INITIATOR, 1, Welcome.class, WelcomeListener.class, Welcome.CODEC)
                 .register(LOGIN_2, TO_ACCEPTOR, 0, Login.class, LoginListener.class, Login.CODEC)
                 .register(LOGIN_2, TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class, LoginAccepted.CODEC)

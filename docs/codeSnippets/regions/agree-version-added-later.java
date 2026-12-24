@@ -11,4 +11,6 @@ registry.declarePhase(LOGIN)
                 Login.class, LoginListener.class, Login.CODEC)
         // Newer stations start with this packet instead.
         .register(LOGIN, TO_ACCEPTOR, 1,
-                Hello.class, HelloListener.class, Hello.CODEC);
+                Hello.class, HelloListener.class, Hello.CODEC)
+        .register(LOGIN, TO_INITIATOR, 1,
+                Welcome.class, WelcomeListener.class, Welcome.CODEC);

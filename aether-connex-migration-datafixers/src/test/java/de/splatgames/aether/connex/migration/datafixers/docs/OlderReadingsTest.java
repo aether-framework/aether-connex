@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OlderReadingsTest {
 
+    private static final PhaseId REPORTING_1 = PhaseId.of("reporting-1");
     private static final PacketTree TREE = new PacketTree.Fields(List.of(
             new NamedField("number", new PacketTree.Int32(PacketTree.WireForm.VAR_INT, 1)),
             new NamedField("tenths", new PacketTree.Int32(PacketTree.WireForm.VAR_INT_ZIG_ZAG, -125))));
@@ -47,16 +48,15 @@ class OlderReadingsTest {
 
     @Test
     void theCodecCanBeRegistered() {
-        final PhaseId phase = PhaseId.of("reporting-1");
-        // @start region="migrate-datafixers-register"
         PacketRegistry registry = new PacketRegistry()
-                .declarePhase(phase)
-                .declareInitialPhase(phase)
-                .register(phase, PacketDirection.TO_ACCEPTOR, 1,
-                        Reading.class, ReadingListener.class,
-                        OlderReadings.VERSION_1);
+                .declarePhase(REPORTING_1)
+                .declareInitialPhase(REPORTING_1);
+        // @start region="migrate-datafixers-register"
+        registry.register(REPORTING_1, PacketDirection.TO_ACCEPTOR, 1,
+                Reading.class, ReadingListener.class,
+                OlderReadings.VERSION_1);
         // @end
-        assertThat(registry.build().phases()).containsExactly(phase);
+        assertThat(registry.build().phases()).containsExactly(REPORTING_1);
     }
 
     @Test
@@ -75,6 +75,14 @@ class OlderReadingsTest {
                 .isInstanceOf(FixException.class)
                 .hasMessageContaining("The tree form has no node for a string built without its maximum");
         assertThat(migrated(reading -> reading.set("indoors", reading.createBoolean(true)))).isNotNull();
+    }
+
+    @Test
+    void aNumberAndATextWithTheirFormAreAccepted() {
+        assertThat(migrated(reading -> reading
+                .set("battery", new Dynamic<>(reading.ops(),
+                        new PacketTree.Int32(PacketTree.WireForm.VAR_INT, 60)))
+                .set("sensor", new Dynamic<>(reading.ops(), new PacketTree.Text("main", 32))))).isNotNull();
     }
 
     @Test

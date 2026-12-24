@@ -10,6 +10,7 @@ import de.splatgames.aether.connex.migration.MigrationDirection;
 import de.splatgames.aether.connex.migration.MigrationDirectionRefusedException;
 import de.splatgames.aether.connex.migration.PacketMigrator;
 import de.splatgames.aether.connex.migration.PacketTree;
+import de.splatgames.aether.connex.examples.docs.station.Collector;
 import de.splatgames.aether.connex.examples.docs.station.Login;
 import de.splatgames.aether.connex.examples.docs.station.LoginAccepted;
 import de.splatgames.aether.connex.examples.docs.station.LoginAnswerListener;
@@ -182,6 +183,29 @@ class VersionsTest {
             } finally {
                 station.close();
             }
+        }
+    }
+
+    @Test
+    void anOldCollectorClosesAStationThatSaysHelloFirst() throws Exception {
+        final CompletableFuture<Connection> closed = new CompletableFuture<>();
+        try (Connex.Server old = Connex.server(StationProtocol.create(), anyPort(), StationProtocol.MAX_FRAME_LENGTH,
+                (phase, connection) -> new Collector(connection, LOGIN::equals, reading -> { }))) {
+            final Connection station = connect(JoinedLaterProtocol.create(), old,
+                    (phase, connection) -> new JoinedLaterStation(connection, this.ready));
+            station.onClose(closed::complete);
+            station.send(new Hello(2));
+            assertThat(closed.get(5, TimeUnit.SECONDS)).isSameAs(station);
+            assertThat(this.ready).isNotDone();
+        }
+    }
+
+    @Test
+    void aStationReportsWithTheVersionOfTheCollector() throws Exception {
+        final Reading reading = new Reading(1, -125, "roof");
+        try (Connex.Server server = collector()) {
+            assertThat(VersionedReport.send(server.localAddress(), LOGIN, reading)).isEqualTo(new ReadingStored(1, 60));
+            assertThat(this.readings.poll(5, TimeUnit.SECONDS)).isEqualTo(reading);
         }
     }
 
