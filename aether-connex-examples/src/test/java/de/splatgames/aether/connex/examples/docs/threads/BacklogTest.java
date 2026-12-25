@@ -21,7 +21,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
-import io.netty.channel.ChannelOption;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -171,7 +171,6 @@ class BacklogTest {
     void theGuardClosesAConnectionWhosePeerDoesNotCatchUp() throws Exception {
         final CompletableFuture<Channel> accepted = new CompletableFuture<>();
         final CompletableFuture<Connection> closed = new CompletableFuture<>();
-        final CountDownLatch ended = new CountDownLatch(1);
         final CompletableFuture<Connection> sender = new CompletableFuture<>();
         final ConnexChannel connex = ConnexChannel.forProtocol(StationProtocol.create(),
                 PacketDirection.TO_ACCEPTOR, StationProtocol.MAX_FRAME_LENGTH);
@@ -183,34 +182,29 @@ class BacklogTest {
             final Channel listening = listen(group, new ChannelInitializer<>() {
                 @Override
                 protected void initChannel(final Channel channel) {
+                    channel.pipeline().addLast(new NothingLeaves());
                     // @start region="when-packets-arrive-too-fast-install"
                     Connection connection = connex.install(channel, listeners);
                     channel.pipeline().addLast(
                             new SlowReaderGuard(limitMillis));
                     // @end
                     connection.onClose(closed::complete);
-                    connection.onClose(gone -> ended.countDown());
                     sender.complete(connection);
                     accepted.complete(channel);
                 }
             });
             final InetSocketAddress address = (InetSocketAddress) listening.localAddress();
             try (Socket idle = new Socket()) {
-                // Small buffers at both ends: the systems would otherwise take megabytes before a peer counts as slow.
-                idle.setReceiveBufferSize(4096);
                 idle.connect(address, 5000);
                 final Channel channel = accepted.get(5, TimeUnit.SECONDS);
                 final Connection connection = sender.get(5, TimeUnit.SECONDS);
-                final long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-                while (!closed.isDone() && System.nanoTime() < limit) {
-                    // The network can take more than it first did, so the sender goes on until the guard steps in.
-                    channel.eventLoop().submit(() -> {
-                        for (int packet = 0; packet < 1000 && channel.isWritable(); packet++) {
-                            connection.send(new LoginAccepted(60));
-                        }
-                    }).sync();
-                    ended.await(channel.isWritable() ? 0 : 10, TimeUnit.MILLISECONDS);
-                }
+                channel.eventLoop().submit(() -> {
+                    for (int packet = 0; packet < 10_000 && channel.isWritable(); packet++) {
+                        connection.send(new LoginAccepted(60));
+                    }
+                }).sync();
+                assertThat(channel.isWritable()).isFalse();
+                assertThat(closed).isNotDone();
                 assertThat(closed.get(5, TimeUnit.SECONDS)).isSameAs(connection);
                 assertThat(idle.isConnected()).isTrue();
             }
@@ -219,9 +213,20 @@ class BacklogTest {
         }
     }
 
+    /**
+     * A network that takes no more bytes, as for a peer that has stopped to read. How many bytes a real one takes
+     * before that differs between operating systems, from kilobytes to many megabytes.
+     */
+    private static final class NothingLeaves extends ChannelOutboundHandlerAdapter {
+
+        @Override
+        public void flush(final ChannelHandlerContext context) {
+        }
+    }
+
     private static Channel listen(final MultiThreadIoEventLoopGroup group, final ChannelInitializer<Channel> children)
             throws InterruptedException {
         return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class)
-                .childOption(ChannelOption.SO_SNDBUF, 8192).childHandler(children).bind(ANY_PORT).sync().channel();
+                .childHandler(children).bind(ANY_PORT).sync().channel();
     }
 }
