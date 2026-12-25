@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="log-refusals-and-blocked-threads" title="Log refusals and blocked threads">
+    <link-summary id="summary">Configure SLF4J so that you see why a connection was refused, which packets were dropped, and which listener blocks a thread.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Connex writes to SLF4J. With a logging library, which SLF4J calls a provider, you see why a connection was refused.
+        Two loggers at <code>TRACE</code> also show dropped packets and blocked threads:</p>
+    <code-block lang="xml"><![CDATA[<configuration>
+    <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d %-5level %logger{0} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <logger name="de.splatgames.aether.connex.core.internal.RejectionReporter"
+            level="TRACE"/>
+    <logger name="de.splatgames.aether.connex.core.internal.BlockedLoopDetector"
+            level="TRACE"/>
+    <root level="INFO">
+        <appender-ref ref="console"/>
+    </root>
+</configuration>]]></code-block>
+    <p>The file is for Logback and belongs into <path>src/main/resources</path>. If your program has no logging library, <a href="install.topic" anchor="logging">add
+        one</a>. With <code>slf4j-simple</code>, start the program with an option for each of the two names:</p>
+    <code-block lang="shell">-Dorg.slf4j.simpleLogger.log.NAME=trace</code-block>
+    <p>With another library, set the same names in its configuration. They are names of loggers only: the
+        classes behind them are not part of the API.</p>
+    <chapter title="What you see without the two loggers" id="what-you-see-by-default">
+        <p>At the level <code>INFO</code>, the log contains these events:</p>
+        <list>
+            <li><p>a refused peer, with the <tooltip term="diagnostic code">diagnostic code</tooltip></p></li>
+            <li><p>an exception that your listener or your listener factory threw</p></li>
+            <li><p>the result of the checks at the first start</p></li>
+        </list>
+        <p>The checks appear once per process, as the block <code>Aether Connex startup checks</code>. A line with <code>not passed:</code>
+            names something to correct, such as a Netty version with a known vulnerability. The level is then <code>WARN</code>. The lines with
+            <code>not checked here</code> are reminders and always appear.</p>
+    </chapter>
+    <chapter title="An exceptionCaught() event at the tail of the pipeline" id="tail-of-the-pipeline">
+        <p>Netty writes the exception of a listener, after a sentence that sounds like a mistake in your pipeline:</p>
+        <code-block lang="plain text">An exceptionCaught() event was fired, and it reached at the tail of the
+pipeline. It usually means the last handler in the pipeline did not
+handle the exception.</code-block>
+        <p>The exception after it is the cause, and the connection is usually closed. You do not need a handler to correct this. If
+            you want lines of your own instead, <a href="handle-errors-in-listeners.topic">add a handler for failures</a>.</p>
+    </chapter>
+    <chapter title="See every refused packet" id="see-every-refusal">
+        <p>A phase with the policy <a href="packets-that-do-not-belong.topic"><code>drop()</code></a> loses a packet without a word.
+            The first of the two loggers reports it. Here, a station (client) sends a reading to its collector (server)
+            before the login. With <path>logback.xml</path>, your line starts with the date, and its logger has the short name:</p>
+        <code-block lang="plain text" src="samples/diagnose/dropped-packet.txt"/>
+        <p>Read it in three parts:</p>
+        <list>
+            <li><p>What arrived: the packet id, the phase of this end, and the direction that it reads.</p></li>
+            <li><p>What happened: <code>drop</code>, <code>close</code>, or <code>custom</code>, the policy of the phase.</p></li>
+            <li><p>Where the id is registered. Another phase means that the two ends are out of step, and no phase means
+                another protocol or version.</p></li>
+        </list>
+        <p>The line has no address. You can change the level while the program runs, and it counts from the next packet on. A peer
+            cannot flood the log this way: one connection writes at most 8 lines, and the whole process 100 per second.</p>
+    </chapter>
+    <chapter title="Find the listener that blocks" id="find-the-listener-that-blocks">
+        <p>An <a href="which-thread-runs-your-code.topic">event loop</a> serves many connections. If a listener waits on it, all of them
+            wait, and nothing is refused. The second logger names the line of your code. Here a login takes four seconds:</p>
+        <code-block lang="plain text">The event loop multiThreadIoEventLoopGroup-2-2 has not run a task handed
+to it 1503 ms ago, so every connection on that loop is waiting. It is
+blocked in station.LogMain$SlowCollector.onLogin(LogMain.java:66).</code-block>
+        <p>Up to 16 lines of the stack trace follow. The first line of your own code in it is the place to change:
+            <a href="run-slow-work-off-the-event-loop.topic">move the slow work off the event loop</a>. Do this only at the end that
+            is blocked. Its listeners then call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+        <p>Set this level before the connections open. A connection that is already open when you change it is not watched. The
+            watch uses one extra thread and hands each event loop a small task about twice per second.</p>
+        <p>A loop counts as blocked after one second. The line appears at one of the next checks, at most about two seconds after the wait
+            began. A shorter wait is reported only sometimes, and a series of short ones can be missed. Listeners of an offloaded phase
+            run on other threads and do not appear.</p>
+    </chapter>
+    <chapter title="Check that the log works" id="check-that-the-log-works">
+        <p>Open a connection to your server that is not Connex, for example with a web browser. Its request is no
+            valid frame of your protocol. The connection closes, and the log shows a diagnostic code. Most often it is
+            <a href="diagnostic-codes.topic" anchor="ac4010"><code>AC4010</code></a>.</p>
+        <p>If nothing appears, look at the start of the output. The line <code>No SLF4J providers were found</code> means that the
+            logging library is missing on the class path.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="system-properties-and-loggers.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="measure-a-server.topic"/>
+        </category>
+    </seealso>
+</topic>

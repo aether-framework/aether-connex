@@ -1,0 +1,2 @@
+Phase login registers no id for de.splatgames.aether.connex.examples.docs.station.Reading in direction TO_ACCEPTOR, so this connection has nothing to send it as.
+Stored 2

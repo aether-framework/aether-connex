@@ -1,0 +1,5 @@
+text        characters  bytes
+north-pier  10          10
+Böen        4           5
+-12 °C      6           7
+東京          2           6

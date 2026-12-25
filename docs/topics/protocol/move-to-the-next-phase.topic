@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="move-to-the-next-phase" title="Move to the next phase">
+    <link-summary id="summary">Change the phase of a connection on both ends at the same packet, in the right order, and see why a move can be refused.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Both ends call <code>enterPhase</code> at the last packet of the old <tooltip term="phase">phase</tooltip>: one after sending it, the
+        other in the listener that receives it. Nothing tells the peer that you moved. Here, a weather station logs in at a collector:</p>
+    <table>
+        <tr><td>Step</td><td>Collector (server)</td><td>Station (client)</td></tr>
+        <tr><td>1</td><td>waits in <code>login</code></td><td>sends <code>Login</code></td></tr>
+        <tr><td>2</td><td>sends <code>LoginAccepted</code>, then enters <code>reporting</code></td>
+            <td>waits in <code>login</code></td></tr>
+        <tr><td>3</td><td>waits in <code>reporting</code></td>
+            <td>receives <code>LoginAccepted</code>, then enters <code>reporting</code></td></tr>
+        <tr><td>4</td><td>receives <code>Reading</code></td><td>sends <code>Reading</code></td></tr>
+    </table>
+    <chapter title="Declare the transition" id="declare-the-transition">
+        <p>A connection can only make a move that the <a href="build-the-protocol-table.topic">protocol table</a> declares. This call on the
+            registry allows the step from <code>login</code> to <code>reporting</code>, and only in this direction:
+            <code>declareTransition(LOGIN, REPORTING)</code>.</p>
+    </chapter>
+    <chapter title="Move both ends" id="move-both-ends">
+        <p><code>LoginAccepted</code> is the last packet of <code>login</code>: the collector moves after sending it, the station when it
+            arrives. The collector sends its answer first, because
+            the answer belongs to <code>login</code>. The station moves first and then sends, because a reading belongs to
+            <code>reporting</code>.</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/move-to-the-next-phase-collector.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/move-to-the-next-phase-station.java"/>
+            </tab>
+        </tabs>
+        <p>The comparison with <code>"secret"</code> only stands for your own check.
+            <a href="let-only-known-peers-in.topic">Let only known peers in</a> shows a safe one. The packets are in
+            <a href="station-example.topic">the station example</a>.</p>
+        <p>In these listeners, the move takes effect before <code>enterPhase</code> returns. If the peer has already sent the next packet, it is read in the
+            new phase, even when both packets arrive together.</p>
+        <p>Give each phase a listener of its own. The factory that you pass to <code>Connex.server</code> or
+            <code>Connex.client</code> receives the phase:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-listeners.java"/>
+        <p><code>CollectorReports</code> prints each reading and answers <code>ReadingStored</code>. <code>StationReports</code> prints that
+            answer.</p>
+    </chapter>
+    <chapter title="Check that both ends moved" id="check-that-both-ends-moved">
+        <p>Start the conversation on the client with <code>connection.send(new Login("north-pier", "secret"))</code>. A reading that arrives and an answer that comes back prove that
+            both ends are in <code>reporting</code>.</p>
+        <compare type="top-bottom" first-title="Server prints" second-title="Client prints">
+            <code-block lang="plain text" src="samples/phases/move-collector-output.txt"/>
+            <code-block lang="plain text" src="samples/phases/move-station-output.txt"/>
+        </compare>
+        <p>If the connection closes instead, one end is still in the old phase, or an answer was sent after the move:</p>
+        <table>
+            <tr><td>Mistake</td><td>Result</td></tr>
+            <tr><td>The station does not move</td>
+                <td>Its own end refuses to send the reading and closes the connection.</td></tr>
+            <tr><td>The collector does not move</td>
+                <td>The reading arrives in <code>login</code> and closes the connection with <code>AC4010</code>.</td></tr>
+            <tr><td>The collector moves before it answers</td>
+                <td><code>send</code> throws an <code>IllegalArgumentException</code>, because the answer has no place in
+                    <code>reporting</code>.</td></tr>
+        </table>
+    </chapter>
+    <chapter title="Know when a move is refused" id="when-a-move-is-refused">
+        <p>In a listener, a move that the protocol does not declare throws an <code>IllegalArgumentException</code>. If the station
+            in <code>reporting</code> tries to enter <code>login</code> again, the message names both phases:</p>
+        <code-block lang="plain text">A connection leaves a phase only along a transition its protocol
+declared, and this one declares none from "reporting" to "login".</code-block>
+        <p>The rest of the message says which call of <code>declareTransition</code> is missing.</p>
+        <p>Two more refusals have a <tooltip term="diagnostic code">diagnostic code</tooltip>:</p>
+        <list>
+            <li><p><code>AC3004</code>: the new phase requires encryption, and the connection has none.
+                <a href="how-encryption-fits-in.topic">Encryption begins</a> before the move.</p></li>
+            <li><p><code>AC4012</code>: the listener runs on a separate thread, because its phase is offloaded. Such a listener
+                calls <a href="run-slow-work-off-the-event-loop.topic"><code>requestPhase</code></a> instead.</p></li>
+        </list>
+        <p>After a connection has closed, a move does nothing.</p>
+    </chapter>
+    <chapter title="Move from another thread" id="move-from-another-thread">
+        <p>You can also change the phase from any other thread, for example after an operator has approved a station. Call
+            <code>requestPhase</code> first, and then send the answer as a packet of the new phase:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-later.java"/>
+        <p>Both calls return at once, and the event loop carries them out as two separate tasks. The peer's next packet can arrive between them. If the
+            answer went first, a fast station could send its reading before the collector has moved. That reading would still be read in
+            <code>login</code> and close the connection with <code>AC4010</code>.</p>
+        <p>So register the answer in the new phase. Keep it in the old phase, too, with the same id. The station is still there when the
+            answer arrives:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-both-phases.java"/>
+        <p>The station moves in <code>onLoginAccepted</code> with <code>enterPhase</code>, as before. Its <code>login</code> must stay on the event loop. Then the collector
+            can send <a href="run-slow-work-off-the-event-loop.topic" anchor="send-after-the-answer">more packets right after the answer</a>.</p>
+        <p>A listener must implement every packet of its phase, so the station
+            uses one class with <code>LoginAnswerListener</code> and <code>ReadingAnswerListener</code> for both phases.</p>
+        <p>A listener of an offloaded phase follows the same order. A move that is refused on another thread closes the connection, because
+            there is no caller left to throw at.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="split-a-protocol-into-phases.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="packets-that-do-not-belong.topic"/>
+        </category>
+    </seealso>
+</topic>

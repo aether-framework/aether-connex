@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="let-only-known-peers-in" title="Let only known peers in">
+    <link-summary id="summary">Check a token before any other packet is accepted, limit the time for the login, and remember who is on the other end.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put the login into the first <tooltip term="phase">phase</tooltip> and register nothing else there, except the sign of life of a heartbeat. Until a peer is accepted, no other packet reaches your
+        code. The listener of that phase makes one decision:</p>
+    <table>
+        <tr><td>The station sends</td><td>The collector</td></tr>
+        <tr><td>a known name and token</td><td>answers <code>LoginAccepted</code> and enters <code>reporting</code></td></tr>
+        <tr><td>a wrong name or token</td><td>closes the connection</td></tr>
+        <tr><td>any other packet</td><td>closes the connection, without a call of your code</td></tr>
+        <tr><td>nothing</td><td>closes the connection when the time is up</td></tr>
+    </table>
+    <warning><p>The token travels as readable text unless the connection is encrypted. Outside a test, use this recipe only
+        <a href="how-encryption-fits-in.topic">together with TLS</a>.</p></warning>
+    <chapter title="Decide in the login listener" id="decide">
+        <p>The collector (server) creates one <code>LoginCheck</code> for each connection. <code>Login</code> holds the name and the token
+            of the station (client), and <code>LoginAccepted</code> the seconds between two readings. <code>known</code> is your check:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-check.java"/>
+        <p><code>StationProtocol</code> is <a href="build-the-protocol-table.topic">the protocol table</a> with the phases <code>login</code> and
+            <code>reporting</code>. The packets stand in <a href="station-example.topic">the station example</a>. The field <code>decided</code>
+            allows one attempt per connection. The name goes into the attributes only after the check, so code that finds it there can trust it.</p>
+        <p>A refused station learns only that the connection closed. Do not tell it whether the name or the token was wrong,
+            because that helps somebody who guesses. If honest stations need an answer,
+            <a href="close-and-notice-a-close.topic">send one last packet</a> with the same text for both cases.</p>
+        <p>The station sends <code>Login</code> with its name and token when it is connected, and enters <code>reporting</code> when <code>LoginAccepted</code> arrives.
+            <a href="move-to-the-next-phase.topic" anchor="move-both-ends">Its listener</a> needs no change for this recipe.</p>
+    </chapter>
+    <chapter title="Compare the token safely" id="compare">
+        <p><code>String.equals</code> stops at the first difference, so its duration depends on how much of a guess is right.
+            <code>MessageDigest.isEqual</code> does not stop early. This class compares hashes, and does the same work for an
+            unknown name:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-tokens.java"/>
+        <p>Its method <code>isKnown</code> is the check that <code>LoginCheck</code> calls <code>known</code>. SHA-256 is enough for long random tokens. Somebody who guesses can
+            connect again, so count failed logins per address or name if tokens are short. Passwords that people choose need a slow password hash, which must not run on the event loop.</p>
+        <p>Keep tokens out of your log. <code>Login</code> is a record, so its <code>toString()</code> contains the token.</p>
+    </chapter>
+    <chapter title="Use the name later" id="use-the-name">
+        <p>The next phase has its own listener. It reads the name from the connection, not from a packet, so a station cannot report
+            under another name:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-reports.java"/>
+        <p>Two connections can log in under one name. If that must not happen, keep the names in use in a <code>ConcurrentHashMap</code> and
+            <a href="send-to-many-connections.topic" anchor="same-name">refuse a name that is taken</a>. The connection that took the name, and no other, removes it in <code>onClose</code>.</p>
+    </chapter>
+    <chapter title="Limit the time for the login" id="deadline">
+        <p>The library has no time-outs. A peer that connects and stays silent would stay in <code>login</code> forever. This
+            <code>ListenerFactory</code> starts a timer for each connection:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-deadline.java"/>
+        <p>This method puts all parts together and starts the collector. <code>tokens</code> holds the token of each station under its name,
+            <code>log</code> is where the readings go, and <code>limit</code> can be ten seconds:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-server.java"/>
+        <p>All connections share one <code>timer</code>, a <code>ScheduledThreadPoolExecutor</code> with one thread. Call
+            <code>setRemoveOnCancelPolicy(true)</code> on it, so that it forgets the timers of connections that ended. Shut it down after the server.</p>
+        <p>The time limit does not limit how many peers wait at the same time.
+            <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">Limit the connections</a>, too: the class there replaces <code>LoginDeadline</code> and does both.</p>
+        <p>The station needs a time
+            limit as well: close the connection if <code>LoginAccepted</code> has not arrived in time, as in
+            <a href="connect-a-client.topic">Connect a client</a>.
+            For stations that fall silent later, see <a href="detect-a-silent-peer.topic">Detect a silent peer</a>.</p>
+    </chapter>
+    <chapter title="Ask a database" id="ask-a-database">
+        <p>A look-up that waits must not run on the event loop, because other connections would wait too. Declare the phase <code>login</code> as
+            offloaded in the table of the collector, and only there. The collector then calls <code>requestPhase</code> before it answers, and the table registers the answer in both phases.
+            <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows this login with a database, at both ends.</p>
+        <p>Give the look-up a time limit of its own. The deadline closes the connection, but it does not interrupt a query that hangs.</p>
+    </chapter>
+    <chapter title="Check that strangers stay out" id="check">
+        <p>Test the refusals, not only the login that works. In these tests, <code>logIn</code> connects, sends the packet unless it is
+            <code>null</code>, and returns what the station sees first:</p>
+        <code-block lang="java" src="regions/let-only-known-peers-in-test.java"/>
+        <p><code>logIn</code> is a client whose <code>onClose</code> puts <code>closed</code> into a queue, and it waits five seconds for the first entry.
+            <code>LONG</code> is a time limit of 30 seconds. So the first test passes only if the token was refused.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="test-that-a-packet-is-refused.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="packets-that-do-not-belong.topic"/>
+        </category>
+    </seealso>
+</topic>

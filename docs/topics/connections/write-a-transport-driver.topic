@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="write-a-transport-driver" title="Add a transport of your own">
+    <link-summary id="summary">Make Connex use a Netty transport that it does not know: write a driver, register it, and select it by name.</link-summary>
+    <web-summary rel="summary"/>
+    <p>You need this only for a Netty transport that Connex does not know. For epoll, io_uring, and kqueue,
+        <a href="use-a-native-transport.topic">add a library</a> instead. This driver, a class that
+        implements <code>TransportDriver</code>, opens sockets that speak IPv4 only:</p>
+    <code-block lang="java" src="regions/write-a-transport-driver-driver.java" collapsible="true" collapsed-title="Ipv4TransportDriver.java" default-state="expanded"/>
+    <p><code>Connex.server</code> and <code>Connex.client</code> find it on the class path when a service file names it. The example is small on purpose. To use only IPv4 in the whole program, the Java property
+        <code>java.net.preferIPv4Stack=true</code> is enough.</p>
+    <p>The two channel types are small classes of your own, one for the client and one for the server:</p>
+    <code-block lang="java" src="regions/write-a-transport-driver-client-channel.java"/>
+    <p>The server class extends <code>NioServerSocketChannel</code> in the same way. Both need a public constructor without parameters,
+        because Netty creates the channels with it.</p>
+    <chapter title="Register it" id="register-it">
+        <p>Create the file
+            <path>src/main/resources/META-INF/services/de.splatgames.aether.connex.transport.TransportDriver</path>. It contains the full name
+            of the class, one for each line:</p>
+        <code-block lang="plain text">com.example.collector.Ipv4TransportDriver</code-block>
+        <p>The driver also needs a public constructor without parameters. If it cannot be loaded, for example because of a typing error in the
+            file, Connex leaves it out and goes on with the others. So check the list after each change.</p>
+    </chapter>
+    <chapter title="Decide when it is used" id="decide-when-it-is-used">
+        <p>Connex takes the driver with the highest <code>preference()</code> whose <code>isAvailable()</code> is true. These are the numbers of
+            the drivers that exist:</p>
+        <table>
+            <tr><td>Driver</td><td>Preference</td></tr>
+            <tr><td><code>io_uring</code></td><td>300</td></tr>
+            <tr><td><code>epoll</code>, <code>kqueue</code></td><td>200</td></tr>
+            <tr><td><code>nio</code></td><td>0</td></tr>
+        </table>
+        <p>The example answers -1. It is never chosen by itself, because <code>nio</code> always runs, but you can
+            <a href="use-a-native-transport.topic" anchor="pin-one-transport">pin it by its name</a>:</p>
+        <code-block lang="shell">java -Daether.connex.transport=nio-ipv4 -jar collector.jar</code-block>
+        <p>Write the name in lower case. Connex converts the value of the property to lower case before it compares.</p>
+    </chapter>
+    <chapter title="What a driver must keep to" id="what-a-driver-must-keep-to">
+        <p><code>ioHandlerFactory()</code>, <code>serverChannelType()</code>, and <code>clientChannelType()</code> must come from the same
+            transport. Netty refuses a channel that the event loop cannot run, and it does so only when the server
+            binds or the client connects.</p>
+        <p>If your transport needs a native library or a certain system, answer <code>false</code> in <code>isAvailable()</code> and return the reason from
+            <code>unavailabilityCause()</code>. Throw nothing there. The reason appears in the description of the transports.</p>
+    </chapter>
+    <chapter title="Threads and addresses" id="threads-and-addresses">
+        <p>Return a new factory from each call of <code>ioHandlerFactory()</code>. One driver object serves the whole program and is asked
+            by several threads, so keep no state in it.</p>
+        <p>The transport must carry a stream of bytes, and it must take the <code>InetSocketAddress</code> that you pass to
+            <code>Connex.server</code>. For other addresses, <a href="use-your-own-netty-bootstrap.topic">open the channel yourself</a>.
+            In a bootstrap of your own, you name the channel types yourself and need no driver.</p>
+    </chapter>
+    <chapter title="Check it" id="check-it">
+        <p>Start your program with the pinned name and print <code>Transports.describe()</code>. The star must stand before your driver:</p>
+        <code-block lang="plain text">* nio-ipv4 (preference -1): available</code-block>
+        <p>Then let a client log in at a server and send a packet. An answer proves that the event loop and both channel types fit
+            together.</p>
+    </chapter>
+    <seealso>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/transport/TransportDriver.html">TransportDriver</a>
+            <a href="%api%/de/splatgames/aether/connex/transport/Transports.html">Transports</a>
+        </category>
+    </seealso>
+</topic>

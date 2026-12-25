@@ -1,0 +1,2 @@
+Logged in, one reading every 60 seconds.
+All 5 readings are stored.

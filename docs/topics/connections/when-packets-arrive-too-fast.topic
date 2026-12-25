@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="when-packets-arrive-too-fast" title="When packets arrive faster than you handle them">
+    <link-summary id="summary">What happens when one end sends faster than the other works, where packets wait, and how to limit how many are on the way.</link-summary>
+    <web-summary rel="summary"/>
+    <p>They wait, and Connex does not slow down the sender, because <code>send</code> never waits. Your protocol must limit how many packets are on
+        the way. If a weather station (client) sends readings faster than the collector (server) stores them, they wait here:</p>
+    <table>
+        <tr><td>Where the readings wait</td><td>When</td><td>What limits it</td></tr>
+        <tr><td>in the network and at the station</td><td>the listener runs on the event loop</td><td>nothing, unless your protocol does</td></tr>
+        <tr><td>in a queue of the collector</td><td>the phase is offloaded</td><td>8,192 packets for each connection</td></tr>
+        <tr><td>in the memory of the sender</td><td>the peer reads slowly</td><td>nothing, unless your protocol does</td></tr>
+    </table>
+    <chapter title="A slow listener on the event loop" id="slow-listener-on-the-loop">
+        <p>While <code>onReading</code> runs, its <a href="which-thread-runs-your-code.topic">event loop</a> reads nothing. The next readings
+            stay in the buffers of the operating system. When these are full, TCP stops the station's network connection, and the readings
+            pile up in the memory of the station.</p>
+        <p>The collector loses nothing and needs no more memory for that. But all other stations on this event loop wait, too.</p>
+    </chapter>
+    <chapter title="A slow listener of an offloaded phase" id="slow-listener-of-an-offloaded-phase">
+        <p>The event loop goes on reading and puts each decoded packet into the queue of its connection. If more than 8,192
+            packets of one connection are not finished, the connection closes with
+            <a href="diagnostic-codes.topic" anchor="ac4013"><code>AC4013</code></a>.</p>
+        <p>The number is fixed. It counts the packets of one connection, so a station that sends too much does not end the connection of
+            another one. The packet that is over the limit is lost.</p>
+        <p>If you see <code>AC4013</code> with honest stations, the listener is too slow for the rate that you allow. Make its work faster,
+            for example by storing several readings at once, or let the station wait for answers.</p>
+    </chapter>
+    <chapter title="Limit what is on the way" id="limit-what-is-on-the-way">
+        <p>The packets of the example are in <a href="station-example.topic">the station example</a>. The imports are in
+            <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+        <p>The collector answers each reading with <code>ReadingStored</code>. The station uses these answers to pace itself: it has at most
+            16 readings without an answer, and the next call of <code>report</code> waits:</p>
+        <code-block lang="java" src="regions/when-packets-arrive-too-fast-paced.java" collapsible="true" collapsed-title="PacedReporter.java" default-state="expanded"/>
+        <p>The slowest part sets the pace, and no queue holds more than 16 readings of this station. If no place becomes free for five seconds,
+            the station gives up and closes. An answer that does not match the oldest reading closes the connection, too.</p>
+        <p>Call <code>stored</code> in <code>onReadingStored</code>, and <code>report</code> from a thread of your application. In a listener,
+            <code>report</code> would wait for an answer that only its own thread can read.</p>
+        <p>The collector cannot rely on every station to keep to this. One that does not wait meets the limit of the queue if the phase is
+            offloaded.</p>
+    </chapter>
+    <chapter title="Keep what has no answer" id="keep-what-has-no-answer">
+        <p>A call of <code>report</code> that returns does not mean that the reading is stored. Only the answer says so. After the
+            connection has closed, <code>send</code> discards what it gets, and <code>report</code> notices that only when all 16 places are
+            taken. Keep each reading until its answer arrives, and
+            <a href="reconnect-after-a-lost-connection.topic" anchor="send-again">send the others again</a> after a lost connection.</p>
+    </chapter>
+    <chapter title="A peer that reads slowly" id="a-peer-that-reads-slowly">
+        <p>The other direction has the same problem. Packets for a station on a bad line
+            wait in the memory of the collector until the network takes them. A <code>Connection</code> has no method that tells you how many there are.</p>
+        <p>With <code>Connex.server</code>, let the station confirm what it receives, and send the next part only after that. This matters most
+            for packets that the station did not ask for.</p>
+        <p>If you open the port with <a href="use-your-own-netty-bootstrap.topic">a Netty bootstrap of your own</a>, Netty tells
+            you. By default, Netty's object for the connection, the channel, stops being writable when more than 64 KiB wait in it. Under 32 KiB,
+            it becomes writable again. This handler closes a connection that stays behind for too long:</p>
+        <code-block lang="java" src="regions/when-packets-arrive-too-fast-guard.java"/>
+        <p>Add one for each connection after the installation of Connex, in <code>initChannel</code>:</p>
+        <code-block lang="java" src="regions/when-packets-arrive-too-fast-install.java"/>
+        <p>Choose a <code>limitMillis</code> that your slowest honest peer needs to catch up, such as 30,000. Do not make it longer than
+            that.</p>
+        <p>Do not use <code>isWritable()</code> to decide when to stop sending many packets. On another thread, <code>send</code> only queues
+            work, so the answer comes too late. In a listener, your sending holds up all other connections. Send a fixed number of packets, then
+            wait for a confirmation.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="wait-for-an-answer.topic"/>
+            <a href="send-to-many-connections.topic"/>
+            <a href="send-data-larger-than-a-frame.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="limits-and-defaults.topic"/>
+        </category>
+    </seealso>
+</topic>

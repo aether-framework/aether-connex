@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="install" title="Add Connex to a project">
+    <link-summary id="summary">Maven and Gradle blocks for Aether Connex, the module for each purpose, and the logging library that shows why a connection closed.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Add <code>%core%</code> to your application and <code>%testkit%</code> to its tests. You need Java %java% or later. The
+        library is on Maven Central:</p>
+    <include from="lib.topic" element-id="add-dependencies"/>
+    <p>To check the build, compile the project with <code>mvn compile</code> or <code>gradle build</code>. If the version or a
+        name is wrong, the build stops and names the artifact that it cannot find. Netty and the API of the library come with
+        <code>%core%</code>, so you need no entry for them.</p>
+    <chapter title="See why a connection closed" id="logging">
+        <p>The library writes the reason for a refused packet to the log, through SLF4J. It brings no logging library of
+            its own. If your application has none yet, such as Logback, add a small one:</p>
+        <include from="lib.topic" element-id="add-log-provider"/>
+        <p>Without a logging library, the error output starts with this line:</p>
+        <code-block lang="plain text">SLF4J(W): No SLF4J providers were found.</code-block>
+        <p>Your program works all the same, but you can miss why a connection closed. With a logging library, the first
+            server or client also prints the result of a few checks at startup.
+            <a href="log-refusals-and-blocked-threads.topic">Log refusals and blocked threads</a> explains the loggers.</p>
+    </chapter>
+    <chapter title="Add a module for a purpose" id="more-modules">
+        <p>Everything in the tutorial works with the two modules from the start and the annotation processor. Add another
+            one when you need it, without a version. The entry <code>%bom%</code> in your build sets the versions of all
+            modules:</p>
+        <table>
+            <tr><td>You want to</td><td>Add</td></tr>
+            <tr><td>Let the compiler write the code that reads a packet</td><td><code>%apt%</code></td></tr>
+            <tr><td>Encrypt a connection</td><td><code>%crypto%</code></td></tr>
+            <tr><td>Compress packets</td><td><code>%compression%</code></td></tr>
+            <tr><td>Use the network interface of Linux or macOS directly (epoll, io_uring, kqueue)</td><td><code>%transport%</code></td></tr>
+            <tr><td>Accept packets of an older version</td><td><code>%migration%</code></td></tr>
+            <tr><td>Do the same with Aether Datafixers</td><td><code>%migration-datafixers%</code></td></tr>
+        </table>
+        <p>The annotation processor is not an ordinary dependency. It belongs on the
+            <a href="set-up-the-annotation-processor.topic">processor path of the compiler</a>.</p>
+    </chapter>
+    <chapter title="Run your tests" id="run-your-tests">
+        <p>The testkit brings the API of JUnit, but no engine that runs the tests. Maven finds the engine by itself. For
+            Gradle, add it:</p>
+        <include from="lib.topic" element-id="add-test-engine"/>
+        <p>If your build already runs JUnit tests, keep what you have.</p>
+    </chapter>
+    <seealso>
+        <category ref="next">
+            <a href="exchange-your-first-packet.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="modules-and-versions.topic"/>
+        </category>
+    </seealso>
+</topic>

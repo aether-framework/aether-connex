@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="connect-a-client" title="Connect a client">
+    <link-summary id="summary">Connect to a server, log in with a time limit, and close, and see what happens if nobody listens or nobody answers.</link-summary>
+    <web-summary rel="summary"/>
+    <p><code>Connex.client</code> connects and returns a <code>Connection</code>. The call waits until the connection is open or has failed. This weather
+        station (client) logs in at a collector (server), sends one reading, and waits for the answer:</p>
+    <code-block lang="java" src="regions/connect-a-client-report.java"/>
+    <p>The method returns the collector's answer. That is the check that it worked: the reading has arrived and is
+        stored. The listener <code>Station</code> completes the two futures from the packets that come in:</p>
+    <code-block lang="java" src="regions/station-station.java" collapsible="true" collapsed-title="The listener Station"/>
+    <p>The packets and <code>StationProtocol</code> come from <a href="station-example.topic">the station example</a>. Use your own protocol table in their place. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <chapter title="What the client needs from you" id="what-it-needs">
+        <p>Use the same <a href="build-the-protocol-table.topic">protocol table</a> and the same maximum frame length as the server. An open connection does not prove that the other end speaks
+            your protocol, because nothing is exchanged until one of the ends sends. The first answer proves it.</p>
+        <p>Every wait has a limit of its own. A collector that accepts the connection and never answers ends in a
+            <code>TimeoutException</code> after five seconds. If it closes the connection, for example because the token is wrong,
+            <code>onClose</code> ends the wait at once.</p>
+        <p>The <code>finally</code> block matters as much. Each client has a thread of its own, and an open client keeps your
+            program alive. Closing it ends the thread. A client that keeps running closes its connection when the program
+            stops, and not after each reading.</p>
+    </chapter>
+    <chapter title="When connecting fails" id="when-connecting-fails">
+        <p>All network failures are an <code>IOException</code>, so catch that type. The exact class can differ between operating systems and
+            transports.</p>
+        <table>
+            <tr><td>Situation</td><td>What you get</td></tr>
+            <tr><td>Nobody listens on the port</td><td>At once, <code>Connection refused</code></td></tr>
+            <tr><td>The name is unknown</td><td><code>UnknownHostException</code> with the name</td></tr>
+            <tr><td>The machine does not answer</td><td>After 30 seconds, a time-out</td></tr>
+        </table>
+        <p>The 30 seconds are the default of Netty, and <code>Connex.client</code> has no parameter to change them. If that is
+            too long, connect with <a href="use-your-own-netty-bootstrap.topic">your own bootstrap</a>.</p>
+        <p>There is no second attempt either. For a client that runs for days, add
+            <a href="reconnect-after-a-lost-connection.topic">a loop that connects again</a>.</p>
+    </chapter>
+    <chapter title="Where to call it" id="where-to-call-it">
+        <p>Call <code>Connex.client</code> from a thread that can wait. Do not call it in a listener. The thread that runs the
+            listener can also serve other connections, and all of them stop while it waits.</p>
+        <p>A program with hundreds of clients has hundreds of threads. With your own bootstrap, they share a few.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="connect-a-client-with-tls.topic"/>
+            <a href="wait-for-an-answer.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/Connex.html">Connex</a>
+        </category>
+    </seealso>
+</topic>

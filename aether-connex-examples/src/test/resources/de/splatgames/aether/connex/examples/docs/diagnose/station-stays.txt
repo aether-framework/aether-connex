@@ -1,0 +1,2 @@
+station: closed in phase login
+collector: closed in phase reporting

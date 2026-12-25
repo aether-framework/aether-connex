@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="protocol" title="Define a protocol">
+    <link-summary id="summary">Find the page for your next step: order the messages, turn them into bytes, or let the annotation processor write the codecs.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Define a protocol</title>
+        <description>Decide which message is allowed when, what it looks like as bytes, and which code you write yourself.</description>
+        <spotlight>
+            <a href="split-a-protocol-into-phases.topic" type="start"
+               summary="From a list of messages to phases.">Split a protocol into phases</a>
+            <a href="phases-and-directions.topic" type="learn"
+               summary="Why each packet has its place.">Phases and directions</a>
+        </spotlight>
+        <primary>
+            <title>Which message is allowed when?</title>
+            <a href="build-the-protocol-table.topic" summary="Register packets and read all mistakes at once."/>
+            <a href="move-to-the-next-phase.topic" summary="Both ends change at the same packet."/>
+            <a href="let-only-known-peers-in.topic" summary="A login with a time limit."/>
+            <a href="packets-that-do-not-belong.topic" summary="Closed, dropped, or counted."/>
+        </primary>
+        <secondary>
+            <title>How does it become bytes?</title>
+            <a href="what-goes-over-the-wire.topic" summary="One packet, byte by byte."/>
+            <a href="write-a-packet-and-its-codec.topic" summary="One record, written and read."/>
+            <a href="choose-an-encoding-for-numbers.topic" summary="A temperature, a time, a counter."/>
+            <a href="send-text-bytes-and-enums.topic" summary="A name, a photo, a status."/>
+            <a href="send-lists-maps-and-optional-values.topic" summary="Collections with a limit."/>
+            <a href="send-nested-and-alternative-values.topic" summary="A record inside a record, or one of several."/>
+            <a href="choose-limits.topic" summary="Numbers for frames, text, and lists."/>
+            <a href="send-data-larger-than-a-frame.topic" summary="Send a photo in parts."/>
+        </secondary>
+        <misc>
+            <links narrow="true">
+                <group>
+                    <title>Generated code</title>
+                    <a href="choose-how-to-declare-packets.topic" summary="By hand, annotated, or a schema file."/>
+                    <a href="generate-a-codec-from-a-record.topic" summary="Annotate a record."/>
+                    <a href="write-a-schema-file.topic" summary="Describe packets outside Java, with a build step."/>
+                    <a href="protocol-definition-problems.topic" summary="The build or the table fails."/>
+                </group>
+            </links>
+        </misc>
+    </section-starting-page>
+</topic>

@@ -1,0 +1,23 @@
+public final class ReadingCodec {
+
+    private ReadingCodec() {
+    }
+
+    public static PhaseId phase() {
+        return PhaseId.of("reporting");
+    }
+
+    public static PacketDirection direction() {
+        return PacketDirection.TO_ACCEPTOR;
+    }
+
+    public static Codec<com.example.station.Reading> codec() {
+        return Codec.decoding(com.example.station.Reading.class, ReadingCodec::decode);
+    }
+
+    private static com.example.station.Reading decode(final PacketBuffer $buffer) {
+        final int number = $buffer.readVarInt();
+        final int tenthsOfDegree = $buffer.readVarIntZigZag();
+        return new com.example.station.Reading(number, tenthsOfDegree);
+    }
+}

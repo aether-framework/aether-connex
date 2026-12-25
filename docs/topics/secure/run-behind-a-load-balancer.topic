@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="run-behind-a-load-balancer" title="Run behind a load balancer or in a container">
+    <link-summary id="summary">What changes for a server behind a load balancer or in a container: the address of the client, TLS, health checks, idle time, and the end.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Use a load balancer that passes TCP through unchanged. Every connection then comes from the address of the balancer. These settings decide whether a weather station, the client, gets through to the collector, your server:</p>
+    <table>
+        <tr><td>Setting</td><td>What to choose</td></tr>
+        <tr><td>Mode</td><td>TCP, also called layer 4, because HTTP cannot carry your protocol</td></tr>
+        <tr><td><code>PROXY</code> protocol</td><td>off, unless your server reads it</td></tr>
+        <tr><td>TLS</td><td>passed through to the server</td></tr>
+        <tr><td>Health check</td><td>open a TCP connection</td></tr>
+        <tr><td>Idle time</td><td>longer than the pause between two packets</td></tr>
+    </table>
+    <chapter title="Get the address of the station" id="get-the-address-of-the-station">
+        <p><code>remoteAddress()</code> returns the address of the balancer. A limit per address then counts all stations as one, so set it on the balancer, or the <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">doorkeeper</a> refuses the 21st station. To recognize a station, use the name from its login.</p>
+        <p>If you need the real address, the balancer can send it in front of the first packet with the <code>PROXY</code> protocol. Set the balancer to version 1, the text form. It is one line:</p>
+        <code-block lang="plain text">PROXY TCP4 192.0.2.7 192.0.2.1 50000 4100</code-block>
+        <p>Connex does not know this line. It takes the letter P for a frame of 80 bytes and waits for them, or closes the connection with <code>AC4010</code>. So a Netty handler has to read the line before TLS and the protocol start:</p>
+        <code-block lang="java" src="regions/load-balancer-proxy-line.java" collapsible="true" collapsed-title="ProxyLine.java"/>
+        <p>It closes a connection that starts with anything else, also with the binary version 2. In the <code>ChannelInitializer</code> of <a href="encrypt-a-server-with-tls.topic">your server with TLS</a>, it takes the place of the two calls that start TLS and install the protocol. They move into a method that runs when the line has arrived. The field <code>door</code> is the <code>Doorkeeper</code>, in place of <code>listeners</code>:</p>
+        <code-block lang="java" src="regions/load-balancer-install.java"/>
+        <p>Without TLS, leave out the first call. Add your handler for failures there too, behind <code>install</code>, because <code>install</code> puts its handlers at the end of the <tooltip term="pipeline">pipeline</tooltip>.</p>
+        <p>The attribute <code>STATION_ADDRESS</code> holds the real address, and <code>ConnectionLimits</code> counts by it. <code>remoteAddress()</code> still returns the balancer.</p>
+        <p>A connection that never sends the line has no protocol and no listener yet. So <code>ProxyLine</code> calls this method, which belongs into the class <code>Doorkeeper</code>:</p>
+        <code-block lang="java" src="regions/load-balancer-watch.java"/>
+        <p>The time for the login starts again when the line is there. A peer that uses up both stays for twice that time at most. Before the line, <code>ConnectionLimits</code> does not count it, so set a total on the balancer, too.</p>
+        <warning><p>Anybody can write such a line. Let only the balancer reach this port, or a stranger chooses the address that you see.</p></warning>
+    </chapter>
+    <chapter title="Keep TLS up to the server" id="keep-tls-up-to-the-server">
+        <p>If the balancer ends TLS and sends plain bytes to the server, phases that you marked as encrypted refuse the connection with <code>AC3004</code>. Let the balancer pass the encrypted bytes through, and keep the certificate on the server. The other way is a balancer that encrypts again towards the server.</p>
+        <p>Do not mark the phases as unencrypted to silence the refusal. The check would then be gone for connections that reach the server directly, too.</p>
+    </chapter>
+    <chapter title="Health checks and idle time" id="health-checks-and-idle-time">
+        <p>A health check that connects and leaves is harmless, but it proves only that the port is open. If it ends with a reset instead of a normal close, the log gets a <code>Connection reset</code> for each one. You can filter those by the address of the balancer. To know that readings arrive, let a small client log in from time to time.</p>
+        <p>Balancers cut connections that are silent for some minutes, and not always with a sign to both ends. Connex sends nothing by itself. Exchange a small packet at shorter intervals than the idle time, as in <a href="detect-a-silent-peer.topic">Detect a silent peer</a>. Stations also need <a href="reconnect-after-a-lost-connection.topic">a way to connect again</a>.</p>
+        <p>A connection stays on its server for its whole life. After you add a second server, only new connections go there.</p>
+    </chapter>
+    <chapter title="In a container" id="in-a-container">
+        <p>Three things differ from a program on your own machine. Listen on all addresses with <code>new InetSocketAddress(4100)</code>, because <code>localhost</code> inside the container is not reachable from outside. Give the container more memory than the Java heap and Netty's buffers together, because threads and classes need memory, too.</p>
+        <p>The third is the end. The container sends a signal to its first process, so that process must be Java and not a shell:</p>
+        <code-block lang="plain text">ENTRYPOINT ["java", "-Xmx512m",
+    "-XX:MaxDirectMemorySize=256m", "-jar", "/app/collector.jar"]</code-block>
+        <p>Your shutdown hook then has time to say goodbye to the stations. <a href="start-and-stop-a-server.topic">Start and stop a server</a> has the code. The container must allow more time than the hook needs. Otherwise it is killed, and the last packets are lost.</p>
+    </chapter>
+    <chapter title="Check the way through" id="check-the-way-through">
+        <p>Let a station log in through the balancer and send one reading. Then wait longer than the idle time and send another. If the first arrives and the second does not, the balancer has cut the connection. If not even the login gets an answer, look for the <code>PROXY</code> setting first.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="use-a-native-transport.topic"/>
+        </category>
+    </seealso>
+</topic>

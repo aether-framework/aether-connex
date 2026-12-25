@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="packets-that-do-not-belong" title="What happens to a packet that does not belong">
+    <link-summary id="summary">A packet that the current phase does not register never reaches a listener, and each phase decides what happens to the connection.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A <tooltip term="packet">packet</tooltip> that the current <tooltip term="phase">phase</tooltip> does not register never
+        reaches a listener. By default, the connection closes. This is how a collector (server) treats the packets of a weather station (client) during and after its login:</p>
+    <table>
+        <tr><td>Packet from the station</td><td>In <code>login</code></td><td>In <code>reporting</code></td></tr>
+        <tr><td><code>Login</code>, id 0</td><td>reaches the listener</td><td>closes the connection</td></tr>
+        <tr><td><code>Reading</code>, id 1</td><td>closes the connection</td><td>reaches the listener</td></tr>
+        <tr><td>unknown, id 9</td><td>closes the connection</td><td>closes the connection</td></tr>
+    </table>
+    <p>The table that you registered decides this, so no listener has to ask "is this station logged in?". A stranger who
+        sends a reading first does not get as far as your code.</p>
+    <chapter title="What the collector looks at" id="what-is-checked">
+        <p>The collector reads the <tooltip term="packet id">packet id</tooltip> and looks it up for the current phase and the direction
+            of the packet. If the table has no entry, the check ends there. The content is not decoded, because no
+            codec is known for it.</p>
+        <p>An id that exists in another phase is treated like an id that does not exist at all. Each direction has its own
+            ids. In <code>login</code>, id 0 from the station is always read as <code>Login</code>, although the collector's answer also has id 0.</p>
+        <p>The station checks the packets of the collector in the same way, and the policy of the phase applies to both ends.</p>
+    </chapter>
+    <chapter title="Three outcomes for one reading" id="three-answers">
+        <p>A phase has a policy for such packets: close the connection, drop the packet, or drop it and call you. Suppose a
+            station that is not built with your table sends one <code>Reading</code> during <code>login</code> and its <code>Login</code> right after it:</p>
+        <table>
+            <tr><td>Policy</td><td>Reading</td><td>Login after it</td></tr>
+            <tr><td><code>close()</code>, the default</td><td>lost, <code>AC4010</code></td>
+                <td>lost, the connection is closed</td></tr>
+            <tr><td><code>drop()</code></td><td>lost</td><td>accepted</td></tr>
+            <tr><td><code>custom(callback)</code></td><td>lost, the callback runs</td><td>accepted</td></tr>
+        </table>
+        <p>No policy delivers the reading. The station gets no message about it either: with <code>close()</code> it sees a closed
+            connection, and with the other two it sees nothing.</p>
+        <p>With <code>close()</code>, the text of <code>AC4010</code> names the packet id. The phase and the direction follow in
+            parentheses:</p>
+        <code-block lang="plain text">Packet id 1 is registered in neither this phase nor this direction,
+and this phase closes on a packet it does not expect.</code-block>
+    </chapter>
+    <chapter title="The right policy for a phase" id="choose-a-policy">
+        <p>Keep <code>close()</code> unless you know an honest peer that sends such packets. A peer that is out of step stays out of step, and before the login it can be a stranger.</p>
+        <p>Choose <code>drop()</code> where a lost packet does no harm. For example, newer stations also send a wind report that this
+            collector does not know. The price is silence: a wrong id in your own code looks the same. A peer can
+            also send such packets without end and stay connected.</p>
+        <p>The policy is an attribute of the phase and is set where you declare it. In this line, <code>policy</code> is one of the three
+            values:</p>
+        <code-block lang="java" src="regions/packets-that-do-not-belong-policy.java"/>
+    </chapter>
+    <chapter title="Count what was refused" id="count-what-was-refused">
+        <p>A callback learns the phase, the direction, and the packet id, but not the content. It decides nothing. The connection stays open unless the callback throws, and the packet is lost as with <code>drop()</code>. That is enough to count:</p>
+        <code-block lang="java" src="regions/packets-that-do-not-belong-count.java"/>
+        <p>Pass it as <code>UnexpectedPacketPolicy.custom(earlyPackets)</code>. After the early reading of the example,
+            <code>report()</code> returns:</p>
+        <code-block lang="plain text" src="samples/phases/early-packets.txt"/>
+        <p><code>TO_ACCEPTOR</code> means that the packet was on its way to the end that accepted the connection, here the collector.</p>
+        <p>The callback runs on the <a href="which-thread-runs-your-code.topic">event loop</a> of the connection, so it must not
+            block. Connections that share the protocol call it from several threads, which is why the example uses a
+            <code>LongAdder</code>.</p>
+    </chapter>
+    <chapter title="Packets that no policy covers" id="other-refusals">
+        <p>The policy applies only to a packet that is out of place. A packet that is registered but broken closes the connection
+            under every policy, for example a <code>Login</code> with one byte too many (<code>AC4011</code>).</p>
+        <p>Your own end checks what you send, too. A packet that has no place in the current phase does not leave your program, and the
+            peer's policy never sees it. <a href="send-packets.topic">Send packets</a> says how you learn about it.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="find-out-why-a-packet-did-not-arrive.topic"/>
+            <a href="test-that-a-packet-is-refused.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="phases-and-directions.topic"/>
+        </category>
+    </seealso>
+</topic>

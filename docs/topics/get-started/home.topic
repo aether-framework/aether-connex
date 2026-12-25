@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="home" title="Aether Connex">
+    <link-summary id="summary">Aether Connex is a protocol framework for Java on Netty: each packet belongs to one phase, and a packet out of place never reaches your code.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Every packet has its place.</title>
+        <description>A library for Java %java% and later: two programs talk over TCP in your own protocol, and a packet out of place never reaches your code.</description>
+        <spotlight>
+            <a href="exchange-your-first-packet.topic" type="start"
+               summary="Run one class in which a server and a client exchange two packets.">Exchange your first packet</a>
+            <a href="what-connex-does.topic" type="learn"
+               summary="Follow one login from its bytes to your code.">What Connex does</a>
+        </spotlight>
+        <primary>
+            <title>Build your protocol</title>
+            <a href="install.topic"
+               summary="Copy the Maven or Gradle block and pick modules.">Add Connex to a project</a>
+            <a href="when-to-use-connex.topic"
+               summary="See which programs it fits and what it leaves out.">When to use Connex</a>
+            <a href="tutorial-connect-a-station.topic"
+               summary="Build a weather station and its collector in five parts.">Tutorial</a>
+            <a href="protocol.topic"
+               summary="Decide what is said when, and what it looks like in bytes.">Define a protocol</a>
+            <a href="connections.topic"
+               summary="Open a port, connect, send, wait, close, and reconnect.">Run servers and clients</a>
+            <a href="secure.topic"
+               summary="Encrypt, face strangers, and support older clients.">Secure and change a protocol</a>
+            <a href="test.topic"
+               summary="Test both ends without a network, and find out why a packet is missing.">Test and diagnose</a>
+            <a href="reference.topic"
+               summary="Look up a code, a limit, an annotation, or a byte.">Reference</a>
+            <a href="choose-your-path.topic"
+               summary="Get a short reading list for your situation.">Choose your path</a>
+        </primary>
+    </section-starting-page>
+</topic>

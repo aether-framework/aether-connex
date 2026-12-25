@@ -1,0 +1,43 @@
+name: documentation
+
+# The checks of the documentation that need neither Maven nor the site builder: the scripts test
+# themselves, and every page is held against the style rules, the page inventory and the compiled
+# samples it shows. The samples themselves are compiled and run by build.yml like any other test.
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check documentation pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Test the documentation scripts
+        run: |
+          python3 build-config/docsite/check-pages.py --self-test
+          python3 build-config/docsite/extract-snippets.py --self-test
+          python3 build-config/docsite/gen-tree.py --self-test
+          python3 build-config/docsite/gen-glossary.py --self-test
+          python3 build-config/docsite/gen-codes.py --self-test
+          python3 build-config/docsite/gen-packages.py --self-test
+          python3 build-config/docsite/build-site.py --self-test
+          node build-config/docsite/search-test.js
+
+      - name: Check pages, inventory and samples
+        run: python3 build-config/docsite/check-pages.py --complete

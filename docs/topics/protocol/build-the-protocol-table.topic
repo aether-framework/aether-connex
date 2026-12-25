@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="build-the-protocol-table" title="Build the protocol table">
+    <link-summary id="summary">Register phases, transitions, and packets in one table, see what is checked when you build it, and read all mistakes at once.</link-summary>
+    <web-summary rel="summary"/>
+    <p>List phases, transitions, and packets in a <code>PacketRegistry</code> and call <code>build()</code>. The result is one
+        <code>Protocol</code> for both ends. This is the table of a weather station (client) that logs in at a collector (server) and then sends readings:</p>
+    <code-block lang="java" src="regions/station-protocol.java"/>
+    <p>The method stands in a class <code>StationProtocol</code>. <code>LOGIN</code> and <code>REPORTING</code> are constants there, for example
+        <code>PhaseId.of("login")</code>. <a href="station-example.topic">The station example</a> has this class and all packets.
+        The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <chapter title="What each line says" id="what-each-line-says">
+        <p>Declare the phases first, because the later lines refer to them. The table needs four kinds of lines:</p>
+        <table>
+            <tr><td>Method</td><td>Says</td></tr>
+            <tr><td><code>declarePhase</code></td><td>This phase exists.</td></tr>
+            <tr><td><code>declareInitialPhase</code></td><td>Every connection starts here.</td></tr>
+            <tr><td><code>declareTransition</code></td><td>A connection can go from the first phase to the second, but not back.</td></tr>
+            <tr><td><code>register</code></td><td>This packet has this id, in one phase and one <tooltip term="direction">direction</tooltip>.</td></tr>
+        </table>
+        <p>A <code>register</code> line ends with three things: the class of the packet, the <tooltip term="listener">listener</tooltip> that receives it, and the
+            <tooltip term="codec">codec</tooltip>. The compiler refuses a listener or a codec that does not fit the packet.</p>
+        <p><code>TO_ACCEPTOR</code> is for packets to the end that accepted the connection, here the collector. <code>TO_INITIATOR</code> is for packets to
+            the end that opened it, here the station. So <code>LoginListener</code> is a listener of the collector, and
+            <code>LoginAnswerListener</code> one of the station.</p>
+    </chapter>
+    <chapter title="Choose the ids" id="choose-the-ids">
+        <p>Number the packets of each phase and direction from 0, without large gaps. Memory is reserved up to the highest id of
+            each phase and direction, even if only a few are used. Ids up to 127 take one byte in every packet.</p>
+        <p>The highest id you can use is 2,097,150. The next one, 2,097,151, is reserved for the library, and larger ones do not fit into
+            three bytes. After a release, an id keeps its packet: an old peer reads the number, not the name of your class.</p>
+    </chapter>
+    <chapter title="Set what applies to a whole phase" id="phase-attributes">
+        <p>A phase has three attributes. The defaults suit a phase with quick listeners and no encryption:</p>
+        <table>
+            <tr><td>Attribute</td><td>Default</td><td>Change it when</td></tr>
+            <tr><td><code>withPolicy</code></td><td><code>close()</code></td><td>unexpected packets are harmless</td></tr>
+            <tr><td><code>withSecurityLevel</code></td><td><code>PLAINTEXT</code></td><td>the phase must not run without TLS</td></tr>
+            <tr><td><code>withDispatchMode</code></td><td><code>EVENT_LOOP</code></td><td>a listener has to wait, for example for a database</td></tr>
+        </table>
+        <p>Pass the changed attributes as the second argument of <code>declarePhase</code>. This phase runs its listeners on separate
+            threads:</p>
+        <code-block lang="java" src="regions/build-the-protocol-table-offload.java"/>
+        <p>The attributes do not travel. They apply to the end that uses the table, so give the method a parameter if the ends differ. Offload a
+            phase only at the end whose listener waits.</p>
+        <p>A listener that runs in an offloaded phase calls <code>requestPhase</code> instead of <code>enterPhase</code>. It moves before it answers, so the answer
+            must be registered in the new phase, too. <a href="run-slow-work-off-the-event-loop.topic">Run slow work off the event loop</a> shows both ends.</p>
+        <p>The other security level, <code>ENCRYPTED</code>, does not switch encryption on. The connection then refuses to enter the phase
+            without it, see <a href="how-encryption-fits-in.topic">how encryption fits in</a>.</p>
+    </chapter>
+    <chapter title="Read all mistakes at once" id="read-all-mistakes">
+        <p><code>build()</code> checks the whole table before any connection exists. This table has three mistakes:</p>
+        <code-block lang="java" src="regions/build-the-protocol-table-mistakes.java"/>
+        <p>You get one <code>ProtocolDefinitionException</code> that reports all three. Each problem has a
+            <tooltip term="diagnostic code">diagnostic code</tooltip> and a description:</p>
+        <code-block lang="plain text" src="samples/phases/table-mistakes.txt"/>
+        <p>The message of the exception also names the line in your code and a way to fix each problem. The first one is a matter of order:
+            <code>reporting</code> is declared, but only after the transition that needs it.</p>
+        <p>Two things cannot be checked here: whether <code>write</code> and the codec agree, and whether the peer has the same table.
+            <a href="protocol-definition-problems.topic">Protocol and code generation problems</a> explains the frequent ones.</p>
+    </chapter>
+    <chapter title="Build it once, and in a test" id="build-it-once">
+        <p>Call <code>create()</code> once when the program starts, and pass the result to <code>Connex.server</code> or <code>Connex.client</code>. A
+            <code>Protocol</code> never changes, so all connections and threads can share it. Build it in a test as well, so that a
+            mistake fails your build and not the start of the server:</p>
+        <code-block lang="java" src="regions/build-the-protocol-table-test.java"/>
+        <p>To see the finished table, <a href="print-a-protocol-and-a-connection.topic">print it with <code>describe()</code></a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="write-a-packet-and-its-codec.topic"/>
+            <a href="move-to-the-next-phase.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="phases-and-directions.topic"/>
+            <a href="packets-that-do-not-belong.topic"/>
+        </category>
+    </seealso>
+</topic>

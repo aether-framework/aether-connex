@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="test-a-conversation-without-a-socket" title="Test a conversation without a socket">
+    <link-summary id="summary">Run client and server of your protocol in one JUnit test and one thread, with your real listeners, and assert what each end received.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Extend <a href="%api%/de/splatgames/aether/connex/testkit/EmbeddedProtocolTest.html"><code>EmbeddedProtocolTest</code></a>. It connects both ends of your protocol
+        in one thread, without a port. Here, a weather station (client) logs in at a collector (server) and sends
+        one reading:</p>
+    <code-block lang="java" src="regions/test-a-conversation-without-a-socket-test.java"/>
+    <p>The packets, the listeners <code>Collector</code> and <code>Station</code>, and the table <code>StationProtocol</code> are
+        ordinary application code from <a href="station-example.topic">the station example</a>. The collector takes a check for the
+        login and a place to store readings. The station completes <code>ready</code> when it is logged in.</p>
+    <code-block lang="java" src="regions/test-a-conversation-without-a-socket-imports.java" collapsible="true"
+                collapsed-title="Imports of the test"/>
+    <chapter title="Add the testkit" id="add-the-testkit">
+        <p>Add <code>%testkit%</code> in test scope:</p>
+        <include from="lib.topic" element-id="add-dependencies"/>
+        <p>The testkit brings the API of JUnit Jupiter. Gradle also needs
+            <a href="install.topic" anchor="run-your-tests">an engine that runs the tests</a>.</p>
+    </chapter>
+    <chapter title="Connect the two ends" id="connect-the-two-ends">
+        <p>Call <code>connect</code> once in each test method. It takes the protocol, two listener factories, and the maximum frame
+            length. The first factory belongs to the acceptor, the end that accepts the connection, here the collector. The second one
+            belongs to the initiator, the end that opens it.</p>
+        <p>These are the same factories that you give to <code>Connex.server</code> and <code>Connex.client</code>. After the
+            call, <code>acceptorSide()</code> and <code>initiatorSide()</code> return the two connections, and either of them can
+            send.</p>
+        <p>You do not close anything. The base class closes both ends after each test, also after a test that failed.</p>
+    </chapter>
+    <chapter title="Collect in the listener, assert in the test" id="collect-and-assert">
+        <p>A listener in a test writes down what it receives, here in a list and a future. The assertions stand in the test method.
+            An assertion inside a listener is an exception of that listener, so it closes the connection instead of stopping the
+            test at that line.</p>
+        <p>Use a collection that is safe for several threads, such as <code>CopyOnWriteArrayList</code>, and wait with
+            <code>awaitUntil</code> for everything that the other end does. Then the same test can also run
+            <a href="test-over-a-real-connection.topic">over a real connection</a>.</p>
+    </chapter>
+    <chapter title="Wait before you assert" id="wait-before-you-assert">
+        <p><code>awaitUntil</code> takes the condition that must be true before the test goes on. In this base class it looks once and
+            fails at once if the condition is false. When <code>send</code> returns in the test method, the peer's listener has
+            already run. Over a real connection the same call waits, so write it in both cases.</p>
+        <p>Wait until the station is ready before you send the reading. The station can only send a <code>Reading</code> after it has
+            <a href="move-to-the-next-phase.topic">moved to the phase <code>reporting</code></a>, and it moves when the answer
+            arrives.</p>
+        <p>The collector moves after it has sent the answer. The station can be ready before that, so the test waits for both ends.</p>
+    </chapter>
+    <chapter title="Test an offloaded phase elsewhere" id="offloaded-phase">
+        <p>The listener of an <a href="run-slow-work-off-the-event-loop.topic">offloaded phase</a> runs on another thread. Test such a
+            phase with <code>LocalProtocolTest</code>, where <code>awaitUntil</code> waits for the other thread.</p>
+    </chapter>
+    <chapter title="Check that the test can fail" id="check-that-the-test-can-fail">
+        <p>In the line that sends the <code>Login</code>, change the token from <code>secret</code> to <code>guessed</code> and run the
+            test. It must fail at
+            <code>awaitUntil(this.ready::isDone)</code>, because the collector closes the connection and never answers. Change it
+            back, and the test passes.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="test-that-a-packet-is-refused.topic"/>
+            <a href="test-a-codec-with-generated-values.topic"/>
+        </category>
+    </seealso>
+</topic>

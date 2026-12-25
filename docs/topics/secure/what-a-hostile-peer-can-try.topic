@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="what-a-hostile-peer-can-try" title="What a hostile peer can try">
+    <link-summary id="summary">Which attacks on a connection Connex refuses by itself, which ones only your limits and listeners can stop, and what to set for each of them.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Connex refuses bytes that are malformed, too long, or out of <tooltip term="phase">phase</tooltip>. It does not limit time, connections, or the number of correct packets, and it does not judge what a value means. Those parts are yours:</p>
+    <table>
+        <tr><td>What the peer does</td><td>What Connex does</td><td>What you do</td></tr>
+        <tr><td>announces a huge frame or text</td><td>refuses it before it reserves memory for it</td><td>choose small maxima</td></tr>
+        <tr><td>announces a huge list</td><td>refuses it in its own and in generated <tooltip term="codec">codecs</tooltip></td><td>check the count in codecs you write by hand</td></tr>
+        <tr><td>sends a packet before the login</td><td>never delivers it, and closes by default</td><td>register only the login in the first phase</td></tr>
+        <tr><td>sends broken numbers, texts, or bytes too many</td><td>closes the connection</td><td>nothing</td></tr>
+        <tr><td>nests a value in itself without end</td><td>stops at 64 levels in its own codecs</td><td>limit your own recursion</td></tr>
+        <tr><td>connects and stays silent</td><td>waits</td><td>set a time limit</td></tr>
+        <tr><td>opens thousands of connections</td><td>accepts them</td><td>limit them, in total and per address</td></tr>
+        <tr><td>sends correct packets without pause</td><td>delivers them</td><td>count them, and close</td></tr>
+        <tr><td>guesses names and tokens</td><td>delivers each login</td><td>use long random tokens, and limit the logins per name and address</td></tr>
+        <tr><td>listens on the network or changes bytes</td><td>nothing without TLS</td><td>encrypt all phases</td></tr>
+        <tr><td>sends a small frame that unpacks to a huge packet</td><td>refuses it if it exceeds your maximum</td><td>set that maximum close to your largest packet</td></tr>
+    </table>
+    <chapter title="Before your code runs" id="before-your-code-runs">
+        <p>A stranger decides every byte that arrives, including the lengths. So each read whose size the peer controls takes a maximum. Suppose a peer announces a station name of two million bytes, and your codec allows 64. The announcement alone closes the connection with <code>AC2003</code>.</p>
+        <p>That protects you only if the maximum is small. If you allow two million bytes for a name because the number looked safe, a stranger can use all of it on every connection. <a href="choose-limits.topic">Choose limits for your data</a> helps to find the numbers.</p>
+    </chapter>
+    <chapter title="Before the login" id="before-the-login">
+        <p>The phase is the second barrier. In <code>login</code>, the collector, which is the server, knows one packet from a weather station, its client. Everything else is unknown at that moment, and its content is not even decoded. No <tooltip term="listener">listener</tooltip> needs a check that somebody could forget.</p>
+        <p>A refusal closes only the connection it happened on. The peer gets no reason, and your log gets a diagnostic code. A phase can also ignore such a packet: <a href="packets-that-do-not-belong.topic">What happens to a packet that does not belong</a> compares the policies.</p>
+    </chapter>
+    <chapter title="Time and number" id="time-and-number">
+        <p>A peer that does nothing breaks no rule. It costs a socket and some memory, and it stays until you close it. The same is true for a peer that sends one byte per minute. Connex has no time limits, so your server needs one for the login and another for silence afterwards.</p>
+        <p>Neither does it count connections. The code for the login time and the number of connections is in <a href="put-a-server-on-the-internet.topic" anchor="limit-connections-and-time">Put a server on the internet</a>.</p>
+        <p>One slow listener is enough to stop a server. Connections share a few threads, and a listener that waits for a database holds up all others on its thread. So <a href="run-slow-work-off-the-event-loop.topic">move slow work away from the event loop</a>.</p>
+    </chapter>
+    <chapter title="Correct packets with bad intent" id="correct-packets-with-bad-intent">
+        <p>A packet that reaches your listener has the right form and arrived in the right phase. That says nothing about its values. After the login, the peer is known, but it can still be wrong, broken, or stolen.</p>
+        <p>A station of the example reports once a minute, but a stolen token can send thousands of readings in that time. This class allows 60 per minute:</p>
+        <code-block lang="java" src="regions/hostile-peer-reading-rate.java"/>
+        <p>The listener of the collector asks <code>allows</code> first. Here <code>rate</code> is a field, so each connection has its own. The packets stand in <a href="station-example.topic">the station example</a>:</p>
+        <code-block lang="java" src="regions/hostile-peer-limited-listener.java"/>
+        <p>The first 60 readings are stored, and number 61 closes the connection. A station can connect again, so for a hard limit count per station name and not per connection.</p>
+        <p>Choose the number for the worst honest case. A station that was offline for two hours sends 120 readings at once, and with this limit it is disconnected after 60 of them.</p>
+        <p>Three more checks belong in listeners. Take the name of the station from the login and not from a later packet. Pass texts to a database only as parameters, and remove line breaks before they go into a log. Expect that a packet arrives twice, because a station that got no answer sends it again.</p>
+    </chapter>
+    <chapter title="What encryption adds" id="what-encryption-adds">
+        <p>Without TLS, everybody on the way can read the token of a station and use it. They can also change readings unnoticed. Mark every phase as encrypted, and Connex refuses to enter it on a connection that has no TLS handler. <a href="how-encryption-fits-in.topic">How encryption fits into a connection</a> explains the check.</p>
+        <p>Connex writes no cryptography of its own. The handshake and the encryption are Netty's and the JDK's work, and who is trusted is your configuration. That is why updates of Netty and the JDK belong to the protection of your server.</p>
+        <p>Encryption does not make a peer honest. A stranger can open an encrypted connection too, so all other limits stay necessary.</p>
+    </chapter>
+    <chapter title="Report a weakness" id="report-a-weakness">
+        <p>If you find a way around one of these protections, do not open a public issue. Write to <code>security@splatgames.de</code> or use the private security advisories of the project on GitHub. A frame as bytes that shows the effect is the best report.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="read-untrusted-data-in-a-codec.topic"/>
+            <a href="let-only-known-peers-in.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="limits-and-defaults.topic"/>
+        </category>
+    </seealso>
+</topic>

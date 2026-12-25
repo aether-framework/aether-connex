@@ -1,0 +1,4 @@
+packet         100 bytes, each 61
+frame content  64 28 b5 2f fd 20 64 45 00 00 10 61 61 01 00 3f 01 2c
+packet         01 01 f9 01
+frame content  00 01 01 f9 01

@@ -3,10 +3,10 @@
 Thank you for being here. This page is the short version: what you need installed, the one command
 that has to stay green, and the handful of rules the build enforces rather than trusting to review.
 
-Everything longer lives on the documentation site:
-[Repository layout](https://software.splatgames.de/docs/aether-connex/latest/repository-layout.html),
-[Building and testing](https://software.splatgames.de/docs/aether-connex/latest/building-and-testing.html),
-and the [JavaDoc policy](https://software.splatgames.de/docs/aether-connex/latest/javadoc-policy.html).
+More detail stands in this repository: the [modules](README.md#-modules) and
+[what each gate catches](README.md#-building-from-source) in the README, the
+[release runbook](.github/RELEASING.md), and for a page of the documentation site
+[how to write one](build-config/docsite/README.md) and [its style rules](build-config/docsite/STYLE.md).
 
 ---
 
@@ -173,7 +173,7 @@ never held against a change.
 
 ## 📢 Need help?
 
-- The [documentation site](https://software.splatgames.de/docs/aether-connex/) — the getting-started
+- The [documentation site](https://docs.splatgames.de/user/aether/connex) — the getting-started
   path, the concepts, and every `AC####` code the framework can report.
 - [Open a question issue](https://github.com/aether-framework/aether-connex/issues/new/choose).
 - Security problems go to `security@splatgames.de`, never to a public issue. See

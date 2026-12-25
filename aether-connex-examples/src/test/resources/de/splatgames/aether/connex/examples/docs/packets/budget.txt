@@ -1,0 +1,2 @@
+AC2009 A list of at most 300 elements over a codec that yields at most 300 can yield 90000 elements out of one packet, and the ceiling is 65536.
+Fix: Lower the maximum of one of the parts until the total is at most 65536, or carry the bulk as a byte array, which is one element whatever its length and bounds itself in bytes.

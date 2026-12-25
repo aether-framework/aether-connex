@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="tutorial-send-readings" title="Send a list of readings">
+    <link-summary id="summary">Tutorial, part 3: send several temperatures in one packet, let the annotation processor write the reading code, and exceed the limit once.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A station that was offline has several readings to deliver. You add a packet that carries a whole list of them. An
+        annotation processor writes the code that reads it.</p>
+    <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
+        <code-block lang="plain text" src="samples/tutorial/part3/collector-output.txt"/>
+        <code-block lang="plain text" src="samples/tutorial/part3/station-output.txt"/>
+    </compare>
+    <p>Readings 1 to 4 travel in one packet, and reading 5 is a packet of its own, as before.</p>
+    <chapter title="Switch on the annotation processor" id="switch-on-the-processor">
+        <p>The processor runs inside the Java compiler and turns annotations into a class. Add it to your build:</p>
+        <include from="lib.topic" element-id="add-processor"/>
+        <p>Your application does not need the processor at run time, so it is not an ordinary dependency. Build the
+            project once. If the build file is wrong, it fails here and not later.</p>
+    </chapter>
+    <chapter title="Describe the list with annotations" id="describe-the-list">
+        <p>The new packet has the number of its first reading and the temperatures. The second temperature belongs to the
+            next number, and so on. Create <path>Report.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-3-report.java"/>
+        <p><code>@PacketType</code> names the phase and the direction of the packet. The other two annotations say how one
+            value is read. <code>VAR_INT</code> and <code>VAR_INT_ZIG_ZAG</code> are the two forms of numbers from part 1.
+            <code>maxElements</code> is the limit of the list: the receiver accepts 100 temperatures and no more.</p>
+        <p>There is no <code>CODEC</code> in this record. The processor writes a class <code>ReportCodec</code> when you
+            compile, and you never edit it.</p>
+        <p>Only the reading half is generated. In <code>write</code>, keep the order of the record, and write the size of a list
+            before its values. The compiler does not notice a mistake there, but the test in part 4 does.</p>
+    </chapter>
+    <chapter title="Receive the report" id="receive-the-report">
+        <p>The report arrives in the same phase as a reading, so it gets a method in the same listener. Replace the content of
+            <path>ReadingListener.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-3-reading-listener.java"/>
+        <p>From here on, <code>Collector</code> does not compile, because it has no <code>onReport</code>. That is
+            useful: nobody can add a packet and forget to handle it. Replace the content of
+            <path>Collector.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-3-collector.java"/>
+        <p><code>onReport</code> stores the temperatures one by one and answers each, as if they had come alone. The store
+            stays as it is.</p>
+    </chapter>
+    <chapter title="Register the report" id="register-the-report">
+        <p>The new packet needs a number that is free in <code>reporting</code>, here 2. Replace the content of
+            <path>StationProtocol.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-3-station-protocol.java"/>
+        <p>The last call of <code>register</code> is new. It takes the phase, the direction, and the codec from the
+            generated class. Your IDE can mark <code>ReportCodec</code> as unknown until you build the project once.</p>
+        <p>A full report also has to fit into one frame. A temperature takes at most three bytes, so 100 of them take far
+            less than the 1024 bytes in <code>MAX_FRAME_LENGTH</code>.</p>
+    </chapter>
+    <chapter title="Send what the station has kept" id="send-the-kept-readings">
+        <p>The station holds four old temperatures in a list. Replace the content of <path>StationClient.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-3-station-client.java"/>
+        <p><code>sendKept</code> cuts the list into reports of at most 100 temperatures. For four, that is one report. A
+            station that was offline for a week sends several.</p>
+        <p>The station waits only for the answer to the last reading. That is enough, because packets of one connection
+            arrive in the order in which they were sent, and so do the answers.</p>
+        <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The collector prints five readings,
+            and the station reports that all five are stored.</p>
+    </chapter>
+    <chapter title="Send one temperature too many" id="send-one-too-many">
+        <p>See what the limit does. In <code>run</code>, replace the call <code>sendKept(collector);</code> with this line,
+            and import <code>java.util.Collections</code>:</p>
+        <code-block lang="java" src="regions/tutorial-3-too-many.java"/>
+        <p>Run the station again. The collector prints no reading at all, not even the first 100. The station prints:</p>
+        <code-block lang="plain text">Logged in, one reading every 60 seconds.
+Closed by the collector.</code-block>
+        <p>The collector read the size of the list, found 101, and closed the connection before it read a single
+            temperature. Its log names the code <a href="diagnostic-codes.topic" anchor="ac2007">AC2007</a>.</p>
+        <p>The station's own <code>write</code> did not object. The limit of a list is checked by the end that receives,
+            because that end has to protect itself. Only the maximum frame length is checked at both ends.</p>
+        <p>The sender must know the limit and split its data, as <code>sendKept</code> does. Undo the change.</p>
+    </chapter>
+    <seealso>
+        <category ref="next">
+            <a href="tutorial-test-the-conversation.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="generate-a-codec-from-a-record.topic"/>
+            <a href="set-up-the-annotation-processor.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="choose-how-to-declare-packets.topic"/>
+            <a href="choose-limits.topic"/>
+        </category>
+    </seealso>
+</topic>

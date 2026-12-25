@@ -1,0 +1,1 @@
+AC2011 The peer declared a frame of 903 bytes, and this connection accepts 512 at most.

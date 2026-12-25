@@ -1,0 +1,2 @@
+Listening on port 4100
+Stored Reading[number=1, tenthsOfDegree=-125]

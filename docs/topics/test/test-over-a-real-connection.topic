@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="test-over-a-real-connection" title="Test over a real connection">
+    <link-summary id="summary">Run the same protocol test in memory with real threads and over a TCP socket, cut frames into pieces, and test a server with two clients.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Extend <code>SocketProtocolTest</code> instead of <code>EmbeddedProtocolTest</code>, and the same test runs over TCP. To run it on
+        several base classes, write it as a <code>default</code> method of an interface. Here, a weather station (client) logs in at a
+        collector (server) and sends a reading:</p>
+    <code-block lang="java" src="regions/test-over-a-real-connection-conversation.java"/>
+    <p>The base classes of the testkit implement the four abstract methods. <code>acceptorSide()</code> is the connection of the
+        collector, <code>initiatorSide()</code> that of the station. The packets and listeners come from
+        <a href="station-example.topic">the station example</a>.</p>
+    <chapter title="Run it over a socket and in memory" id="run-it-over-a-socket-and-in-memory">
+        <p><a href="%api%/de/splatgames/aether/connex/testkit/SocketProtocolTest.html"><code>SocketProtocolTest</code></a> opens a TCP connection on the loopback address. The
+            system chooses a free port, so parallel builds do not collide:</p>
+        <code-block lang="java" src="regions/test-over-a-real-connection-socket.java"/>
+        <p><a href="%api%/de/splatgames/aether/connex/testkit/LocalProtocolTest.html"><code>LocalProtocolTest</code></a> uses a connection in memory. The two ends run on event
+            loops of Netty, as they do in production. Extend it for everything that depends on threads or on frames in pieces:</p>
+        <code-block lang="java" src="regions/test-over-a-real-connection-local.java"/>
+        <p>With <code>EmbeddedProtocolTest</code> as a third base class, the same method also runs in the test thread.
+            Keep most tests there, and give the socket one or two conversations.</p>
+    </chapter>
+    <chapter title="Wait without sleep" id="wait-without-sleep">
+        <p>With real threads, <code>send</code> can return before the packet has arrived. Put <code>awaitUntil</code> between a
+            <code>send</code> and everything that depends on it. It returns when the condition becomes true, so a passing test loses no time.</p>
+        <p>The phase of the peer also changes later: <code>acceptorSide().phase()</code> can still be <code>login</code> when the
+            station is ready. That is why the conversation waits for it before it sends the reading.</p>
+        <p>If the peer stays silent, <code>awaitUntil</code> fails after 10 seconds. Override <code>awaitBoundSeconds()</code> for another
+            limit, as in the socket test. Call <code>awaitUntil</code> only in the test method. In a listener on the
+            event loop it throws an <code>IllegalStateException</code>, and in an offloaded one it blocks the packets behind it.</p>
+    </chapter>
+    <chapter title="Cut the frames into pieces" id="cut-the-frames-into-pieces">
+        <p>A network can deliver a frame in any number of pieces. In memory you choose them. Call
+            <code>fragmentEveryWriteInto</code> before <code>connect</code>, here for one byte at a time:</p>
+        <code-block lang="java" src="regions/test-over-a-real-connection-pieces.java"/>
+        <p>The second method proves that the cut took place. The station sent two frames, and the collector received more than two pieces. A frame reaches your codec only when it is complete. The packets are the same as before, however the network cuts them.</p>
+    </chapter>
+    <chapter title="Connect two clients to one server" id="connect-two-clients">
+        <p>A tier holds exactly one connection. For a second station, start the collector with <code>Connex.server</code> on port 0 and
+            connect with <code>Connex.client</code>:</p>
+        <code-block lang="java" src="regions/test-over-a-real-connection-two-stations.java" collapsible="true"
+                    collapsed-title="A test with two stations"/>
+        <p>Both stations are logged in before the first one sends, so a collector that can serve only one at a time fails this test.
+            Every wait has a time limit: <code>poll</code> and <code>get</code> give up after five seconds. The server closes at the end
+            of <code>try</code>, and the stations close after the test, also if it failed.</p>
+    </chapter>
+    <chapter title="Check that it ran" id="check-that-it-ran">
+        <p>Look at the test report. The method <code>aReadingIsStoredAfterTheLogin</code> must appear once for each class. Maven finds test
+            classes by their names, so let each name end in <code>Test</code>.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="which-thread-runs-your-code.topic"/>
+        </category>
+    </seealso>
+</topic>

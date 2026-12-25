@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="how-encryption-fits-in" title="How encryption fits into a connection">
+    <link-summary id="summary">With TLS a connection is encrypted from its first byte, and a phase can refuse to work on a connection that has no encryption.</link-summary>
+    <web-summary rel="summary"/>
+    <p>With TLS, a connection is encrypted from its first byte, before the first <tooltip term="packet">packet</tooltip>. Connex decides
+        when that begins, and Netty does the encryption.</p>
+    <p>When a weather station logs in at a collector, somebody between them can do this:</p>
+    <table>
+        <tr><td>Somebody on the way</td><td>Without TLS</td><td>With TLS</td></tr>
+        <tr><td>reads the token and the readings</td><td>yes</td><td>no</td></tr>
+        <tr><td>changes a reading</td><td>yes, unnoticed</td><td>no, the connection ends</td></tr>
+        <tr><td>answers in place of the collector</td><td>yes</td><td>no, the station checks the certificate</td></tr>
+        <tr><td>sees both addresses, and when how many bytes are sent</td><td>yes</td><td>yes</td></tr>
+    </table>
+    <chapter title="Where the encryption sits" id="where-the-encryption-sits">
+        <p>TLS works on bytes and knows nothing about packets. A reading that you send is written as bytes, Connex puts the length
+            in front, and the TLS handler encrypts the result. At the other end, the TLS handler comes first, and
+            Connex sees only decrypted bytes.</p>
+        <p>Packets, codecs, and listeners therefore stay as they are, and so do all limits. What changes is how
+            each end opens its connections: <code>Connex.server</code> and <code>Connex.client</code> cannot use TLS, so
+            <a href="how-encryption-fits-in.topic" anchor="what-you-have-to-write">each end needs a Netty bootstrap</a>. A client without TLS gets no answer from a server with TLS, only a
+            closed connection.</p>
+        <p>A TLS connection begins with a handshake, in which the ends agree on keys. You can send right after connecting: the packets
+            stay in memory until the handshake is finished. If it fails, the connection closes and those packets are lost.</p>
+    </chapter>
+    <chapter title="A phase requires encryption but does not start it" id="security-level">
+        <p>Each <tooltip term="phase">phase</tooltip> has a security level. The default is <code>PLAINTEXT</code>, which means "encryption is not
+            required". Set <code>ENCRYPTED</code> for every phase of a protocol that uses TLS. Here, <code>level</code> is a parameter,
+            so that a test without TLS can pass <code>PLAINTEXT</code>:</p>
+        <code-block lang="java" src="regions/how-encryption-fits-in-phases.java"/>
+        <p>The level is a check and not a switch. It encrypts nothing, but it finds the mistake of an end that has no encryption:</p>
+        <table>
+            <tr><td>Level of the phase</td><td>Connection without TLS</td><td>Connection with TLS</td></tr>
+            <tr><td><code>PLAINTEXT</code></td><td>works, readable by everybody on the way</td><td>works, encrypted</td></tr>
+            <tr><td><code>ENCRYPTED</code></td><td>refused with <a href="diagnostic-codes.topic" anchor="ac3004"><code>AC3004</code></a></td><td>works, encrypted</td></tr>
+        </table>
+        <p>The first row is the dangerous one. Suppose you forget TLS in one of three programs. With <code>PLAINTEXT</code> everything works, and
+            the tokens travel in the clear. With <code>ENCRYPTED</code> the first connection fails, before it has sent anything.</p>
+        <p>A protocol cannot lower the level on the way. If <code>login</code> requires encryption and <code>reporting</code> does not, a
+            transition between them is refused with <code>AC1018</code> when you build the protocol. Connex takes the
+            encryption of a connection as permanent, so the lower level can only be a mistake.</p>
+    </chapter>
+    <chapter title="Why it begins with the first byte" id="why-from-the-first-byte">
+        <p>Some older protocols start in the clear and switch to TLS after a few packets. Somebody on the way can read and change everything before the switch. For example, they can claim that the
+            other end has no TLS at all.</p>
+        <p>With TLS from the first byte there is no such part. That is why the class <code>TlsCryptoStage</code> starts
+            only there and has no option for later. If a protocol requires a late start, you can
+            <a href="start-tls-after-a-first-packet.topic">write a stage of your own</a>. Both ends can then check that nobody changed
+            the clear part.</p>
+    </chapter>
+    <chapter title="Who has proved what" id="who-has-proved-what">
+        <p>After the handshake, the station knows that it talks to the collector. The certificate carries the name that the station
+            connected to, and it is signed by an authority that the station trusts. The collector knows nothing about the station yet.
+            It learns that from a <a href="let-only-known-peers-in.topic">login packet</a> or from a certificate of the client.</p>
+        <p>TLS also says nothing about good intentions. A stranger can open an encrypted connection and send broken packets through
+            it. Your limits and phases <a href="what-a-hostile-peer-can-try.topic">stop such a peer</a>, with TLS as without.</p>
+    </chapter>
+    <chapter title="What you have to write" id="what-you-have-to-write">
+        <p>The methods <code>Connex.server</code> and <code>Connex.client</code> have no parameter for TLS. An encrypted connection needs a Netty
+            bootstrap of your own, about 100 lines for each end. The pages for the server and the client show them complete. Three things come
+            together there:</p>
+        <table>
+            <tr><td>Part</td><td>Server</td><td>Client</td></tr>
+            <tr><td>what it brings</td><td>a private key and its certificates</td><td>the authorities that it trusts</td></tr>
+            <tr><td>the stage, one for all connections</td><td><code>forAcceptor</code></td><td><code>forInitiator</code></td></tr>
+            <tr><td>when TLS takes over</td><td>when a connection is accepted</td><td>when it is connected</td></tr>
+        </table>
+        <p>The two factories belong to <code>TlsCryptoStage</code>. A stage tells Connex where encryption
+            begins. This one begins with the first byte and accepts only TLS 1.3.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="encrypt-a-server-with-tls.topic"/>
+            <a href="connect-a-client-with-tls.topic"/>
+            <a href="create-certificates-for-tests.topic"/>
+        </category>
+    </seealso>
+</topic>

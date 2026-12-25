@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="choose-an-encoding-for-numbers" title="Choose an encoding for numbers">
+    <link-summary id="summary">See how many bytes fixed, VarInt, and zigzag numbers take, which values each one refuses, and how to send negative and unsigned numbers.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Use a VarInt for numbers that count up from zero, and zigzag for numbers that can be negative. A time in milliseconds needs a
+        <code>long</code>. A fixed width fits values that use their whole range.</p>
+    <table>
+        <tr><td>You send</td><td>Java type</td><td>Write and read with</td></tr>
+        <tr><td>a counter, an id, a length up to 2,097,151</td><td><code>int</code></td><td><code>writeVarInt</code>, <code>readVarInt</code></td></tr>
+        <tr><td>a temperature in tenths, a difference</td><td><code>int</code></td><td><code>writeVarIntZigZag</code>, <code>readVarIntZigZag</code></td></tr>
+        <tr><td>a time in milliseconds, a large counter</td><td><code>long</code></td><td><code>writeVarLong</code>, <code>readVarLong</code></td></tr>
+        <tr><td>a hash, a random serial number</td><td><code>int</code>, <code>long</code></td><td><code>writeInt</code>, <code>writeLong</code> and their reads</td></tr>
+        <tr><td>a measured value with a fraction</td><td><code>float</code>, <code>double</code></td><td><code>writeFloat</code>, <code>writeDouble</code> and their reads</td></tr>
+    </table>
+    <p>The choice decides the size, and also which values can be sent at all. A VarInt holds no negative number and ends at 2,097,151,
+        although an <code>int</code> goes a thousand times further.</p>
+    <chapter title="VarInt: small numbers in few bytes" id="varint">
+        <p>A VarInt stores seven bits of the number in each byte, the lowest first. The eighth bit says whether another byte
+            follows. Numbers up to 127 need one byte, and up to 16,383 two.</p>
+        <p>An <code>int</code> takes these bytes in each encoding. Each pair of characters is one byte in hexadecimal. The column names are the
+            constants of <code>@Wire</code>, and the methods are called the same, such as <code>writeVarInt</code>:</p>
+        <code-block lang="plain text" src="samples/packets/numbers.txt"/>
+        <p>Connex stops after three bytes. That is enough for lengths, ids, and most counters. If a counter can pass two million, use a <code>long</code> with <code>writeVarLong</code>. It goes up to ten bytes and
+            covers the full range.</p>
+        <p>Each number has one valid spelling, the shortest. A peer that sends the number 1 in two bytes instead of one loses its
+            connection with <code>AC2001</code>, and a fourth byte leads to <code>AC2000</code>.</p>
+    </chapter>
+    <chapter title="Zigzag: numbers around zero" id="zigzag">
+        <p>A temperature of -12.5 degrees is sent as -125 tenths, with <code>writeVarIntZigZag</code> and
+            <code>readVarIntZigZag</code>. With <code>writeVarInt</code>, the sender gets an <code>IllegalArgumentException</code>:</p>
+        <code-block lang="plain text">A plain VarInt spans 0 to 2097151 because its reader refuses
+a fourth byte, but was -125. Use writeVarIntZigZag for a value
+that may be negative.</code-block>
+        <p>Zigzag counts 0, -1, 1, -2, 2 and so on, and sends the position in that row. Small negative numbers stay
+            small. The price is one bit: the largest number is 1,048,575 and the smallest is -1,048,576.</p>
+        <p>Both ends must agree. If the station writes zigzag and the collector reads a plain VarInt, -125 arrives as
+            249. Both are valid numbers, so nothing closes the connection.</p>
+    </chapter>
+    <chapter title="A point in time" id="point-in-time">
+        <p>Send a time as milliseconds since 1970 in a VarLong. That takes six bytes for a time in this century:</p>
+        <code-block lang="java" src="regions/choose-an-encoding-for-numbers-time.java"/>
+        <p>An <code>Instant</code> can hold more than milliseconds. The constructor cuts the rest off, so the packet is equal on both ends. A time
+            before 1970 is negative and takes ten bytes.</p>
+    </chapter>
+    <chapter title="Fixed width: numbers that use every bit" id="fixed-width">
+        <p>A serial number, a hash, or a color is spread over the whole range. A variable length saves nothing
+            there and can cost more. This is how many bytes a <code>long</code> takes:</p>
+        <code-block lang="plain text" src="samples/packets/long-numbers.txt"/>
+        <p>The fourth line is a time in milliseconds. The second line shows the trap: -1 as a plain
+            VarLong is accepted, but takes ten bytes. For a <code>long</code> that can be negative, use zigzag or eight fixed bytes.</p>
+        <p>With a fixed width, every value of the Java type can be sent, and the size of the packet never changes. This is also the right
+            choice for an <code>int</code> whose range you do not know.</p>
+    </chapter>
+    <chapter title="All of them in one packet" id="in-one-packet">
+        <p>The status of a station has one field of each kind. The comments say why the encoding fits:</p>
+        <code-block lang="java" src="regions/choose-an-encoding-for-numbers-packet.java"/>
+        <p>The signal strength shows how to send a number from 0 to 255. A Java <code>byte</code> ends at 127, so the cast turns 200 into
+            -56. The byte on the wire is the same, and <code>&amp; 0xFF</code> brings 200 back.</p>
+        <p>The same works for larger unsigned numbers. Write 32 bits with <code>writeInt((int) value)</code> and read them with
+            <code>Integer.toUnsignedLong(in.readInt())</code>.</p>
+    </chapter>
+    <chapter title="Fractions" id="fractions">
+        <p><code>writeFloat</code> and <code>writeDouble</code> take four and eight bytes and keep the value bit by bit. If you
+            know the precision, a whole number is often shorter. For example, -125 tenths of a degree take two bytes as zigzag, and -12.5 takes four as a <code>float</code>.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="buffer-reads-and-writes.topic"/>
+            <a href="annotations.topic"/>
+        </category>
+    </seealso>
+</topic>

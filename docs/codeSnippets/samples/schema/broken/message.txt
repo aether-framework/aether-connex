@@ -1,0 +1,3 @@
+src/main/connex/station.connex:6:17: AC5016
+  "VAR_INTT" names no wire encoding this framework has.
+  Fix: Write the name of a Wire.Encoding constant, such as VAR_INT, INT or ENUM_ORDINAL.

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 296 296" role="img" aria-label="Aether Connex">
+  <defs>
+    <linearGradient id="cbD" x1="0.2" y1="0.2" x2="0.8" y2="0.8"><stop offset="0" stop-color="#c35422"/><stop offset="1" stop-color="#b04207"/></linearGradient>
+    <linearGradient id="cbL" x1="0.2" y1="0.2" x2="0.8" y2="0.8"><stop offset="0" stop-color="#ff9f49"/><stop offset="1" stop-color="#f08d34"/></linearGradient>
+    <linearGradient id="cbF" x1="0.2" y1="0.2" x2="0.8" y2="0.8"><stop offset="0" stop-color="#ffca86"/><stop offset="1" stop-color="#f5b875"/></linearGradient>
+    <linearGradient id="cbK" x1="0.2" y1="0.2" x2="0.8" y2="0.8"><stop offset="0" stop-color="#752f18"/><stop offset="1" stop-color="#641f07"/></linearGradient>
+    <clipPath id="cbc1"><path d="M126 38A18 18 0 0 1 144 20L254 20A22 22 0 0 1 276 42L276 254A22 22 0 0 1 254 276L144 276A18 18 0 0 1 126 258L126 217A12 12 0 0 1 129.5 208.5L184.3 153.7A8 8 0 0 0 184.3 142.3L129.5 87.5A12 12 0 0 1 126 79Z"/></clipPath>
+  </defs>
+  <!-- The phase with its opening. -->
+  <path d="M126 38A18 18 0 0 1 144 20L254 20A22 22 0 0 1 276 42L276 254A22 22 0 0 1 254 276L144 276A18 18 0 0 1 126 258L126 217A12 12 0 0 1 129.5 208.5L184.3 153.7A8 8 0 0 0 184.3 142.3L129.5 87.5A12 12 0 0 1 126 79Z" fill="url(#cbD)"/>
+  <!-- The packet that fits. -->
+  <path d="M101.9 64.1A20 20 0 0 1 130.1 64.1L199.9 133.9A20 20 0 0 1 199.9 162.1L130.1 231.9A20 20 0 0 1 101.9 231.9L32.1 162.1A20 20 0 0 1 32.1 133.9Z" fill="url(#cbL)"/>
+  <path d="M32.1 162.1A20 20 0 0 1 32.1 133.9L67 99L116 148L67 197Z" fill="url(#cbF)"/>
+  <path d="M101.9 64.1A20 20 0 0 1 130.1 64.1L199.9 133.9A20 20 0 0 1 199.9 162.1L130.1 231.9A20 20 0 0 1 101.9 231.9L32.1 162.1A20 20 0 0 1 32.1 133.9Z" fill="url(#cbK)" clip-path="url(#cbc1)"/>
+</svg>

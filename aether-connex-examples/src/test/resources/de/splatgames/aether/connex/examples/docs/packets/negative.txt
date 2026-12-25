@@ -1,0 +1,1 @@
+A plain VarInt spans 0 to 2097151 because its reader refuses a fourth byte, but was -125. Use writeVarIntZigZag for a value that may be negative.

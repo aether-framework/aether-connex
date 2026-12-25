@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="measure-a-server" title="Measure a server">
+    <link-summary id="summary">Count open connections, packets, and refused packets of a server with a few counters, or record refusals with the JDK Flight Recorder.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Connex has no metrics of its own. Count connections in the listener factory, packets in the listener, and refusals in a
+        Netty handler. Hand the numbers to your metrics library.</p>
+    <code-block lang="java" src="regions/measure-counters.java"/>
+    <p>Every <a href="which-thread-runs-your-code.topic">event loop</a> writes to them at the same time. That is why they are
+        <code>LongAdder</code> objects and the map is a <code>ConcurrentHashMap</code>. The imports are in
+        <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <chapter title="Count connections and packets" id="count-connections-and-packets">
+        <p>The factory runs once for each phase of a connection. Count only in the phase that starts every connection, here
+            <code>login</code>, or one connection counts twice:</p>
+        <code-block lang="java" src="regions/measure-factory.java"/>
+        <p><code>connected</code> also registers an <code>onClose</code>. It runs once for each connection, however the connection ends, so
+            <code>open()</code> goes back to zero. <code>Collector</code> is the listener of
+            <a href="station-example.topic">the station example</a>. It hands every reading that arrives to the method in its last argument.</p>
+        <p>An open connection is not a logged-in one. If you want both numbers, count again in <code>onLogin</code>.</p>
+    </chapter>
+    <chapter title="Count refusals by code" id="count-refusals-by-code">
+        <p>A refused packet never reaches a listener. The refusal passes through the Netty pipeline as an exception with a
+            <tooltip term="diagnostic code">diagnostic code</tooltip>, and a handler can count it there:</p>
+        <code-block lang="java" src="regions/measure-refusals.java"/>
+        <p>The handler passes the exception on, so it still reaches the log. <code>MeasuredCollector</code> is the class that holds the
+            factory and the handler of these samples. Add it behind the handlers of Connex, in the initializer of
+            <a href="use-your-own-netty-bootstrap.topic">your own bootstrap</a>:</p>
+        <code-block lang="java" src="regions/measure-initializer.java"/>
+        <p>The codes are a fixed set, so a stranger cannot make the map grow. Do not use the address of the peer as a key, because then they
+            can.</p>
+        <p>With <code>Connex.server</code>, a <a href="packets-that-do-not-belong.topic" anchor="count-what-was-refused">policy that
+            counts</a> is the way without a bootstrap. It sees only packets that do not belong to the phase.</p>
+    </chapter>
+    <chapter title="Read the numbers" id="read-the-numbers">
+        <p>A single refusal on a public port means little. Watch how the numbers change:</p>
+        <table>
+            <tr><td>Number</td><td>What a change means</td></tr>
+            <tr><td><code>AC4010</code> rises after a release</td>
+                <td>The two ends have different protocols, or one no longer changes its phase.</td></tr>
+            <tr><td><code>AC2011</code> or <code>AC2003</code> rises</td>
+                <td>Honest peers send more than your limits allow, or somebody tests them.</td></tr>
+            <tr><td><code>AC4013</code> appears</td><td>The listener of an offloaded phase is too slow, or a peer sends more than it should.</td></tr>
+            <tr><td>open connections only rise</td><td>Peers go away without a close.</td></tr>
+        </table>
+        <p><a href="runtime-problems-and-fixes.topic">Refused packets and log messages</a> has the correction for each code.</p>
+        <p>For the last row, Connex has no time limit of its own.
+            <a href="detect-a-silent-peer.topic">Close connections that stay silent</a>.</p>
+    </chapter>
+    <chapter title="Record refusals without a change of the code" id="record-refusals">
+        <p>The JDK Flight Recorder knows two events of Connex. <code>PhaseChanged</code> is part of every recording.
+            <code>PacketRejected</code> must be switched on, here for a collector (server) that starts with <path>collector.jar</path>:</p>
+        <code-block lang="shell">java -XX:StartFlightRecording:filename=collector.jfr,\
++de.splatgames.aether.connex.PacketRejected#enabled=true \
+-jar collector.jar</code-block>
+        <p>After the program has ended, print the events:</p>
+        <code-block lang="shell">jfr print --events 'de.splatgames.aether.connex.*' collector.jfr</code-block>
+        <p>Each event has the phase, the direction, the packet id, and an identifier of its connection. The
+            same identifier stands in <code>PhaseChanged</code>, so you can see which phase the connection had entered before.</p>
+        <p><code>PacketRejected</code> covers packets that do not belong to the phase, under every policy. Frames that are too long and broken
+            packets are not in it. At most 100 of them are recorded per second, so count refusals with the handler and not here.</p>
+    </chapter>
+    <chapter title="Check the counters" id="check-the-counters">
+        <p>Send two readings from one station (client), then connect with a web browser and close the station. <code>opened</code> is
+            then at least 2, <code>open()</code> is 0, <code>readings</code> is 2, and <code>refused</code> has an entry.</p>
+    </chapter>
+</topic>

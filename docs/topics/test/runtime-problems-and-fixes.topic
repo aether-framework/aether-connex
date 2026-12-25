@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="runtime-problems-and-fixes" title="Refused packets and log messages">
+    <link-summary id="summary">Look up AC4010, AC2011, AC2003, and other messages of a running connection: what caused them, how to tell the causes apart, and what to change.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Search for the message or the code from your log. Only the end that refused something writes the reason, so look at the logs of
+        both programs.</p>
+    <chapter title="No message at either end" id="no-message">
+        <p>If the connection closed, start with
+            <a href="connection-problems.topic" anchor="closes-without-a-reason">a connection that closes for no visible reason</a>. If it
+            stayed open, <a href="find-out-why-a-packet-did-not-arrive.topic" anchor="the-connection-stayed-open">find out where the packet
+            is</a>.</p>
+        <p>The first of the two pages also has the messages of a program that cannot connect at all.</p>
+    </chapter>
+    <chapter title="AC4010 Packet id 1 is registered in neither this phase nor this direction" id="ac4010">
+        <p>A packet arrived that the current <tooltip term="phase">phase</tooltip> does not know, and the connection closed. The
+            parentheses at the end of the message name the phase, the <tooltip term="direction">direction</tooltip>, and the
+            <tooltip term="packet id">packet id</tooltip>. Look for this id in the <code>register</code> calls of your protocol, or
+            <a href="print-a-protocol-and-a-connection.topic">print the protocol</a>. Compare the direction too, because each phase and
+            direction has its own ids.</p>
+        <p>The place where you find the id separates the causes:</p>
+        <table>
+            <tr><td>The packet id</td><td>Cause</td><td>Correction</td></tr>
+            <tr><td>belongs to the next phase</td><td>This end has not moved, or the peer moved too early.</td>
+                <td>Call <code>enterPhase</code> at both ends, at the same packet.</td></tr>
+            <tr><td>belongs to the next phase, but only in some runs</td><td>This end has offloaded the old phase.</td>
+                <td>Keep it on the event loop if this end waits there for an answer.</td></tr>
+            <tr><td>belongs to the phase before</td><td>The peer has not moved.</td>
+                <td>Call <code>enterPhase</code> in the peer's listener.</td></tr>
+            <tr><td>is not in your protocol</td><td>The peer has another version of the protocol.</td>
+                <td>Compare the printed protocols of both programs.</td></tr>
+            <tr><td>is 69 or 3, in the first phase</td><td>A web browser (69) or a TLS client (3) has connected.</td>
+                <td>Check the port and whether both ends use TLS.</td></tr>
+        </table>
+        <p>The page about <a href="move-to-the-next-phase.topic">moving to the next phase</a> shows the order of
+            <code>send</code> and <code>enterPhase</code> at both ends. A server moves only after it has accepted the login. If the message comes only sometimes, one
+            end probably moves on another thread, or the peer sent something before its answer. The entry for <code>AC4012</code> has the right order.</p>
+        <p>On a public port, single messages of this kind come from strangers, and there is nothing to correct.</p>
+    </chapter>
+    <chapter title="registers no id for ... so this connection has nothing to send it as" id="registers-no-id">
+        <p>Your own end refused to send a packet, and nothing reached the peer. The message names the phase, the packet class, and the direction in
+            which this end sends.</p>
+        <list>
+            <li><p>If the phase is the old one, this end has not called <code>enterPhase</code>. The peer has probably moved already.</p></li>
+            <li><p>If the phase is right, compare the direction with the registration. <code>TO_ACCEPTOR</code> is for packets
+                to the server, and <code>TO_INITIATOR</code> for packets to the client.</p></li>
+            <li><p>If both are right, the packet is missing in <code>register</code>.</p></li>
+        </list>
+        <p>In a listener, <code>send</code> throws this exception. From another thread, <code>send</code> returns normally, the
+            connection closes, and only the log has the message.</p>
+    </chapter>
+    <chapter title="AC2011 The peer declared a frame of 102 bytes, and this connection accepts 64 at most" id="ac2011">
+        <p>The maximum frame length of the receiver is smaller than the packet. Compare the third argument of <code>Connex.server</code> and
+            <code>Connex.client</code>, or of <code>ConnexChannel.forProtocol</code>. Both ends need the same value.</p>
+        <p>If the values are equal, the peer is probably not your program, and its first bytes were read as a length. A declared length of
+            71 usually means a web browser, because that is the letter <code>G</code>. Then the limit has done its work.</p>
+        <p>If your largest packet does not fit, <a href="choose-limits.topic">calculate a new limit</a> from it. Do not go beyond that, because
+            every peer can then send as much. If no limit is large enough,
+            <a href="send-data-larger-than-a-frame.topic">send the data in parts</a>.</p>
+    </chapter>
+    <chapter title="A frame carries at most 64 bytes on this connection" id="frame-carries-at-most">
+        <p>This is the same limit at the sender. The packet did not leave your program. The size in the message includes the packet id,
+            which takes one to three bytes.</p>
+        <p>Send less in one packet, or raise the maximum frame length at both ends, but only to the size of your largest packet. A stranger can
+            then send that much too.</p>
+    </chapter>
+    <chapter title="AC2003 The peer declared a string of 70 bytes, and this read accepts 64 at most" id="ac2003">
+        <p>A text or byte array is longer than the maximum in the codec of the receiver. The maximum counts bytes, and a letter such as
+            <code>ü</code> takes two. So 40 letters can be 80 bytes.
+            <code>AC2007</code> is the same mistake for a list or a map, and there the maximum counts elements.</p>
+        <p>The sender does not check this, because <code>writeString</code> has no maximum. Check the length where the packet is
+            created, for example in the constructor of the record. If you need longer values, raise the maximum in the
+            codec and deploy the receiver first. Raise it only to the longest value that you need, because every peer can then send that much.</p>
+        <p>If the length in the message is far from anything you send, the fields do not match. Continue with
+            the entry for <code>AC2004</code>.</p>
+    </chapter>
+    <chapter title="AC2004 or AC4011: too few bytes, or bytes left unread" id="ac2004-ac4011">
+        <p><code>write</code> and the codec of a packet do not match. With <code>AC2004</code> the codec reads more than was
+            written, and with <code>AC4011</code> it reads less.</p>
+        <list>
+            <li><p>Put <code>write</code> and the codec side by side. They need the same fields, in the same order, with the
+                same kind of number.</p></li>
+            <li><p>If they match, the two programs have different versions of the packet. A new field makes an old receiver
+                fail with <code>AC4011</code>.</p></li>
+            <li><p>If the versions are equal, compare the phases. An id can mean another packet in each phase, so an end that has
+                not moved reads the bytes with the wrong codec.</p></li>
+        </list>
+        <p><code>AC2010</code>, <code>AC2005</code>, and <code>AC2006</code> often have the same cause: the codec reads a boolean, a text, or
+            an enum where another field stands. For a change that old programs must survive, see
+            <a href="change-a-protocol-safely.topic">what you can change in a protocol</a>.</p>
+    </chapter>
+    <chapter title="The packet arrives, but its values are wrong" id="values-are-wrong">
+        <p>Two fields of the same type are swapped in <code>write</code> or in the codec. No code reports this, because the bytes are valid.
+            It happens with generated codecs too: the codec comes from the record, but you write <code>write</code> yourself.</p>
+        <p>Correct the order, and add a <a href="test-a-codec-with-generated-values.topic">test that writes and reads
+            generated values</a>. It finds the mistake at once.</p>
+    </chapter>
+    <chapter title="An exceptionCaught() event was fired, and it reached at the tail of the pipeline" id="exception-caught">
+        <p>Netty writes this sentence before an exception that nobody handled. Your pipeline is not wrong. Read the first line of the
+            exception after it: that is the cause, and the connection is usually closed.</p>
+        <p>If your listener threw it, <a href="handle-errors-in-listeners.topic">catch the failure there</a>. For
+            <code>registers no id for</code> and <code>A frame carries at most</code>, see the entries for these messages.
+            <code>Connection reset</code> means that the peer or the network ended the connection.</p>
+    </chapter>
+    <chapter title="AC4012: a listener ... asked this connection to enter another phase" id="ac4012">
+        <p>This end declares the phase as <code>ORDERED_OFFLOAD</code>, so its listener runs on a separate thread. If the listener has no slow work, build
+            the table of this end with <code>EVENT_LOOP</code> and keep <code>enterPhase</code>. This is right for a client that waits for the
+            answer to its login. If the listener has to wait, call <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+        <p>The move then happens a moment later. So call <code>requestPhase</code> first and send your answer after it, as a packet of the
+            new phase. Register it in both phases with the same id. The peer calls <code>enterPhase</code> when it arrives, and sends nothing before.</p>
+        <p>The connection is still open and in the old phase, so the next packet of the peer often ends in <code>AC4010</code>. Each
+            end chooses the setting for its own table, so <a href="run-slow-work-off-the-event-loop.topic">offload only the end with the slow work</a>.</p>
+    </chapter>
+    <chapter title="AC4013: the packets of a phase are not handled fast enough" id="ac4013">
+        <p>The peer sent packets of an offloaded phase faster than your listener handled them, and the connection closed.
+            If this happens to honest peers, let the peer wait for an answer before it sends the next part. The page about
+            <a href="when-packets-arrive-too-fast.topic">packets that arrive too fast</a> has an example.</p>
+        <p>If it happens suddenly, look at what the listener waits for. A slow database appears here first.
+            If the peer is a stranger, nothing is wrong: the limit has done its work.</p>
+    </chapter>
+    <chapter title="the listener supplied for that phase ... does not implement it" id="listener-does-not-implement">
+        <p>The factory returned a listener that lacks an interface of this phase. On a server, the log begins with
+            <code>Failed to initialize a channel</code>, and each new connection closes at once. On a client,
+            <code>Connex.client</code> throws the exception.</p>
+        <p>Look at the direction in the message. A client needs the listeners for <code>TO_INITIATOR</code>, and a server those for
+            <code>TO_ACCEPTOR</code>. A factory that returns <code>null</code> for a phase fails in the same way: every declared
+            phase needs a listener, even if nothing arrives in it.</p>
+    </chapter>
+    <chapter title="This connection has nothing to send through until the install ... has returned" id="send-too-early">
+        <p>A listener called <code>send</code> in its constructor, or the factory did. The connection is not ready then. A client sends its first
+            packet after <code>Connex.client</code> has returned. A server answers the first packet of the client.</p>
+    </chapter>
+    <chapter title="The event loop is blocked: many connections are slow, and the log is empty" id="many-connections-are-slow">
+        <p>A listener waits on an event loop, and all connections of this loop wait with it. The log can
+            <a href="log-refusals-and-blocked-threads.topic" anchor="find-the-listener-that-blocks">name the line of your code
+            that blocks</a>.</p>
+        <p>To check it at once, run <code>jstack</code> with the process id. Look for your own code in a thread whose name contains
+            <code>EventLoop</code>. Keep slow work away
+            from this thread.</p>
+    </chapter>
+    <chapter title="Another code" id="another-code">
+        <p>All codes with their messages are in the <a href="diagnostic-codes.topic">list of diagnostic codes</a>. Codes from
+            <code>AC1000</code> to <code>AC1020</code>, from <code>AC5000</code> to <code>AC5026</code>, and <code>AC2009</code> and
+            <code>AC2013</code> come from <a href="protocol-definition-problems.topic">the definition of your protocol</a>.</p>
+        <p><code>AC3000</code> to <code>AC3006</code> belong to <a href="encryption-problems.topic">encryption and compression</a>.
+            <code>AC6000</code> comes from the migration of a packet.</p>
+    </chapter>
+</topic>

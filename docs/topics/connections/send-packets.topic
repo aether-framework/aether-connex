@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="send-packets" title="Send packets">
+    <link-summary id="summary">What it means when send returns, in which order packets leave, and how you learn that a packet could not be sent.</link-summary>
+    <web-summary rel="summary"/>
+    <p><code>connection.send(packet)</code> hands the packet over and returns at once, on any thread. It does not say whether the packet left or
+        arrived.</p>
+    <p>What happens to a packet that cannot be sent depends on the thread that calls <code>send</code>:</p>
+    <table>
+        <tr><td>Situation</td><td>Call in a listener</td><td>Call from another thread</td></tr>
+        <tr><td>The packet has no place in the current <tooltip term="phase">phase</tooltip></td><td><code>IllegalArgumentException</code></td>
+            <td>The connection closes</td></tr>
+        <tr><td>The packet is longer than the maximum frame length</td><td><code>IllegalArgumentException</code></td>
+            <td>The connection closes</td></tr>
+        <tr><td>The connection is closed</td><td>The packet is discarded</td><td>The packet is discarded</td></tr>
+    </table>
+    <chapter title="Why the thread makes a difference" id="why-the-thread">
+        <p>One thread writes all packets of a connection. It is the <a href="which-thread-runs-your-code.topic">event loop</a>, and it also runs your listeners. If a listener calls <code>send</code>, the
+            packet is written during the call, and a mistake comes back as an exception.</p>
+        <p>If <code>main</code> or a timer calls <code>send</code>, the packet waits in line for that thread. The call has returned
+            by the time the mistake is found. There is no caller left who could catch an exception, so the
+            connection reports the mistake to the log and closes.</p>
+        <p>A listener of an <a href="run-slow-work-off-the-event-loop.topic">offloaded phase</a> runs on another thread, so
+            the last column applies to it.</p>
+    </chapter>
+    <chapter title="A packet sent too early" id="too-early">
+        <p>Suppose a weather station (client) receives the answer to its login and sends a reading to the collector (server) before it has entered
+            <code>reporting</code>. The reading has no place in <code>login</code>.</p>
+        <p>This listener makes the mistake on purpose, to show what happens. In your own code, call <code>enterPhase</code> first and leave out the
+            <code>catch</code>:</p>
+        <code-block lang="java" src="regions/send-packets-from-a-listener.java"/>
+        <p>The first reading never leaves the station. The connection stays open, and the collector stores the second
+            one:</p>
+        <code-block lang="plain text" src="samples/connections/send-from-a-listener.txt"/>
+        <p>An exception that you do not catch in a listener closes the connection. The packets come from
+            <a href="station-example.topic">the station example</a>.</p>
+        <p>Had <code>main</code> sent the first reading, the same text would be in the log, and the connection would be closed. So wait
+            until the login is complete before another thread sends. <a href="connect-a-client.topic">Connect a client</a> does
+            that with a future.</p>
+        <p>These checks are made by your own end. Whether the peer accepts the packet is
+            <a href="packets-that-do-not-belong.topic">a decision of the peer</a>, and <code>send</code> does not report it.</p>
+    </chapter>
+    <chapter title="In which order packets leave" id="order">
+        <p>Packets leave in the order in which the calls of <code>send</code> returned, also between threads. You need no
+            lock around <code>send</code>.</p>
+        <p>If two threads call at the same moment, either packet can be first. Packets are never mixed: each one arrives whole. If two
+            packets must follow each other directly, send them from the same thread and let no other thread send in
+            between.</p>
+        <p>A change of the phase is part of the same order. A packet sent before <code>enterPhase</code> belongs to the old phase, and
+            one sent after it belongs to the new one.</p>
+    </chapter>
+    <chapter title="Sent is not received" id="sent-is-not-received">
+        <p>After <code>send</code> has returned, the packet can still get lost. The peer can crash, the network can fail, or the peer can refuse it.
+            <code>send</code> returns no future, and there is no message for a packet that was discarded.</p>
+        <p>If the loss matters, let the peer confirm the packet with one of its own, and
+            <a href="wait-for-an-answer.topic">wait for this answer with a time limit</a>. A confirmation also tells you that the peer keeps up.
+            If you send faster than it reads, <a href="when-packets-arrive-too-fast.topic">pace yourself by its
+            answers</a>.</p>
+        <p>Checking first whether the connection is open does not help, because it can close between the check and the call. That is why a
+            packet sent after the end is discarded without an exception. To react to the end,
+            <a href="close-and-notice-a-close.topic">register an <code>onClose</code></a>.</p>
+    </chapter>
+    <chapter title="Packets are encoded later" id="encoded-later">
+        <p>From another thread, <code>write</code> of your packet runs after <code>send</code> has returned. A packet that holds a list you change
+            afterwards can go out with the change, or fail in the middle of it. Use records whose parts never change, and copy a
+            list with <code>List.copyOf</code> in the constructor.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="send-to-many-connections.topic"/>
+            <a href="find-out-why-a-packet-did-not-arrive.topic"/>
+        </category>
+        <category ref="api">
+            <a href="%api%/de/splatgames/aether/connex/api/connection/Connection.html">Connection</a>
+        </category>
+    </seealso>
+</topic>

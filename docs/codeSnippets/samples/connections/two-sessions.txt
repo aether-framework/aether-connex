@@ -1,0 +1,2 @@
+north-pier: reading 1, 1 so far
+south-pier: reading 1, 1 so far
