@@ -84,7 +84,8 @@ class OwnCryptoStageTest {
         assertThat(admits(company, "Weather")).isFalse();
         assertThat(admits(company, "south-pier")).isFalse();
         assertThat(admits(company, "North-Pier")).isFalse();
-        final Path comma = TestCertificates.signedFor("CN=\"north, \\\"old\\\" pier\"", "comma.p12");
+        // \\22 is a quotation mark. Written as one, it does not reach a program on Windows.
+        final Path comma = TestCertificates.signedFor("CN=north\\, \\22old\\22 pier", "comma.p12");
         assertThat(admits(comma, "north, \"old\" pier")).isTrue();
         assertThat(admits(comma, "north")).isFalse();
         final Path two = TestCertificates.signedFor("CN=north-pier, CN=south-pier", "two-names.p12");
