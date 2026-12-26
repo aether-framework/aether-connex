@@ -576,24 +576,36 @@ class CumulationCheckTest {
         final EmbeddedChannel channel = framing();
         final java.util.concurrent.atomic.AtomicBoolean reentered =
                 new java.util.concurrent.atomic.AtomicBoolean();
+        final ByteBuf refusedRead = Unpooled.wrappedBuffer(bytes(channel, 1, 9));
+        final ByteBuf outerRead = Unpooled.wrappedBuffer(bytes(channel, 2, 1, 2));
         channel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
             @Override
             public void channelRead(final ChannelHandlerContext ctx, final Object message) {
-                if (reentered.compareAndSet(false, true)) {
-                    ctx.pipeline().fireChannelRead(Unpooled.wrappedBuffer(bytes(channel, 1, 9)));
+                try {
+                    if (reentered.compareAndSet(false, true)) {
+                        ctx.pipeline().fireChannelRead(refusedRead);
+                    }
+                } finally {
+                    io.netty.util.ReferenceCountUtil.release(message);
                 }
-                io.netty.util.ReferenceCountUtil.release(message);
             }
         });
 
-        assertThatThrownBy(() -> channel.writeInbound(Unpooled.wrappedBuffer(bytes(channel, 2, 1, 2))))
+        assertThatThrownBy(() -> channel.writeInbound(outerRead))
                 .as("a read arriving while the framing layer is still delivering the one before it "
                         + "would leave the outer call parsing a buffer the inner one released; the "
                         + "window cannot be closed from here, because the field that would have to be "
                         + "cleared is package-private to Netty, so it is refused where it can be seen")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("must not decode and forward inbound data synchronously");
+        assertThat(refusedRead.refCnt())
+                .as("the refused read was handed to the framing layer, which owns it from then on and "
+                        + "releases it before refusing it, or nothing ever would")
+                .isZero();
         channel.finishAndReleaseAll();
+        assertThat(outerRead.refCnt())
+                .as("the read the framing layer was still delivering is released as usual")
+                .isZero();
     }
 
     @Test

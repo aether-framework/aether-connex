@@ -8,11 +8,16 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## Unreleased
+## [0.1.1] - Unreleased
 
 ### Added
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+
+### Fixed
+
+- The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
+  released (#31).
 
 ## [0.1.0] - 2026-12-18
 

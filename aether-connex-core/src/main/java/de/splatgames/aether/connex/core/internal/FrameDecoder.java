@@ -7,6 +7,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.ByteToMessageDecoder;
+import io.netty.util.ReferenceCountUtil;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -240,7 +241,8 @@ public final class FrameDecoder extends ByteToMessageDecoder {
      * delivered as a packet.
      *
      * <p>This is the calling application's mistake and carries no code, the same way a call made
-     * from the wrong thread does.
+     * from the wrong thread does. The refused message is released before the exception is thrown:
+     * it was handed to this decoder, so nothing upstream releases it once this call has failed.
      *
      * @param ctx     this decoder's context
      * @param message the inbound message
@@ -250,6 +252,9 @@ public final class FrameDecoder extends ByteToMessageDecoder {
     public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message)
             throws Exception {
         if (this.delivering) {
+            // The message is this decoder's from the moment it was handed over, so refusing it
+            // without releasing it would leave a buffer that nobody else will ever release.
+            ReferenceCountUtil.release(message);
             throw new IllegalStateException(
                     "A handler ahead of the framing layer decoded what it was handed and forwarded "
                             + "it synchronously out of the same read, which re-entered the framing "
