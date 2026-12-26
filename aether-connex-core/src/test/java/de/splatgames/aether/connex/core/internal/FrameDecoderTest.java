@@ -421,9 +421,10 @@ class FrameDecoderTest {
     }
 
     @Test
-    void aConnectionHoldsAtMostTwiceTheFrameLimitAndHoldsItUntilTheStreamIsEmpty() {
+    void aConnectionHoldsAtMostTwiceTheFrameLimitWhileAFrameArrivesAndOneWaitingByteKeepsNoMore() {
         final CountingAllocator allocator = new CountingAllocator();
-        final EmbeddedChannel channel = channelWith(MAX_FRAME_LENGTH);
+        final FrameDecoder decoder = new FrameDecoder(MAX_FRAME_LENGTH);
+        final EmbeddedChannel channel = new EmbeddedChannel(decoder);
         channel.config().setAllocator(allocator);
         // A frame that fills the limit, and the first byte of a frame the peer never finishes.
         final ByteArrayOutputStream written = new ByteArrayOutputStream();
@@ -441,11 +442,13 @@ class FrameDecoderTest {
                 .isGreaterThan(MAX_FRAME_LENGTH)
                 .isLessThanOrEqualTo(2 * MAX_FRAME_LENGTH);
         assertThat(allocator.largest().refCnt())
-                .as("one unfinished byte keeps it, and the peer need never send another")
-                .isPositive();
+                .as("one unfinished byte does not keep it: the byte waits in a buffer of its own size")
+                .isZero();
+        assertThat(decoder.cumulatedBytes()).isOne();
+        assertThat(decoder.cumulationCapacity()).isLessThanOrEqualTo(2 + FrameDecoder.SPARE_CAPACITY);
 
         channel.finishAndReleaseAll();
-        assertThat(allocator.largest().refCnt()).as("closing the connection hands it back").isZero();
+        assertThat(decoder.cumulationCapacity()).as("closing the connection hands that one back too").isZero();
     }
 
     @Test

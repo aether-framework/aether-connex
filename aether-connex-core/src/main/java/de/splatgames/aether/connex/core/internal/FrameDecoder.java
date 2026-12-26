@@ -4,6 +4,7 @@ import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.ByteToMessageDecoder;
@@ -29,13 +30,15 @@ import java.util.List;
  * it has been read, before a byte of payload has been waited for and before anything has been
  * allocated to hold one.
  *
- * <p>The maximum bounds a frame, and a connection costs about twice it. Bytes that have arrived but do
- * not yet make a frame wait in the cumulation buffer {@link ByteToMessageDecoder} keeps, that buffer
- * grows by doubling, and a frame that fills the maximum therefore leaves one of roughly twice the
- * maximum behind it. It is handed back only once nothing readable is left in it, so a peer that
- * finishes a frame and then sends the first byte of the next one keeps it - and a peer that then says
- * nothing more keeps it for the life of the connection, idle. Budget two times the maximum for every
- * connection, not one.
+ * <p>The maximum bounds a frame, and a connection that waits for the rest of one costs about twice
+ * it. Bytes that have arrived but do not yet make a frame wait in the cumulation buffer
+ * {@link ByteToMessageDecoder} keeps, and that buffer grows by doubling while a frame arrives, to at
+ * most about twice the maximum. After every read, bytes left waiting in a buffer much larger than they
+ * need - the first bytes of a frame at the end of a large read, or one byte after a frame that filled
+ * the maximum - are moved into a buffer of about their own size and the large one is handed back, so a
+ * few waiting bytes keep a buffer of their own size, however large the read was that brought them. The
+ * exact bound after a read is twice the waiting bytes plus {@link #SPARE_CAPACITY}. Budget two times
+ * the maximum for every connection, not one.
  *
  * <p>{@link #LARGEST_FRAME_LENGTH} is the ceiling the wire format itself imposes, and it is the most a
  * caller may ask for. It is not a default: four million bytes per idle connection is a limit only in
@@ -153,6 +156,15 @@ public final class FrameDecoder extends ByteToMessageDecoder {
     public static final int LARGEST_FRAME_LENGTH = 2_097_151;
 
     /**
+     * How many bytes more than twice what waits in it the buffer of a half-arrived frame may have
+     * before the waiting bytes are moved into a buffer of their own size: {@code 64}.
+     *
+     * <p>Small, so that a few waiting bytes keep a buffer of about their own size, and not zero, so
+     * that bytes already in a small buffer are not copied for the sake of a few dozen bytes.
+     */
+    static final int SPARE_CAPACITY = 64;
+
+    /**
      * The largest payload this connection accepts, in bytes, checked against the declared length
      * before anything is held on the strength of it.
      */
@@ -186,6 +198,10 @@ public final class FrameDecoder extends ByteToMessageDecoder {
     // coalesced behind its own packet - the loop has already passed those frames on - and this is
     // what is left to see it by.
     private int framesInTheRead;
+
+    // Set while keepWaitingBytesInABufferOfTheirOwnSize hands Netty the empty read that makes the
+    // cumulator copy the waiting bytes rather than add to them.
+    private boolean compacting;
 
     /**
      * Creates a decoder that refuses any frame longer than the given maximum.
@@ -221,6 +237,7 @@ public final class FrameDecoder extends ByteToMessageDecoder {
                     + " is above every length a peer can spell.");
         }
         this.maxFrameLength = maxFrameLength;
+        setCumulator(this::cumulateOrCompact);
     }
 
     /**
@@ -269,9 +286,80 @@ public final class FrameDecoder extends ByteToMessageDecoder {
         this.framesInTheRead = 0;
         try {
             super.channelRead(ctx, message);
+            keepWaitingBytesInABufferOfTheirOwnSize(ctx);
         } finally {
             this.delivering = false;
         }
+    }
+
+    /**
+     * Moves the bytes still waiting after a read into a buffer of about their own size, when the
+     * buffer they wait in is much larger.
+     *
+     * <p>The buffer {@link ByteToMessageDecoder} cumulates into is whatever the last read needed: the
+     * read buffer itself when nothing was waiting, or a buffer grown to hold everything that arrived
+     * in one go. Netty releases it once nothing in it is readable and keeps it whole otherwise, so
+     * without this the first bytes of a frame that arrive at the end of a large read keep the whole
+     * large buffer for as long as the rest of that frame takes - forever, if it never comes.
+     *
+     * <p>The cumulation buffer is Netty's own field and cannot be replaced from a subclass, so the
+     * move is made through the one door Netty offers: one more call of its {@code channelRead}, with
+     * nothing in it, whose cumulator ({@link #cumulateOrCompact}) answers with a copy of the waiting
+     * bytes and releases the large buffer. That call decodes nothing, because the waiting bytes are
+     * not a frame - this method runs only after the read has decoded every frame it could.
+     *
+     * <p>The copy is made only when the buffer is more than {@link #SPARE_CAPACITY} bytes larger than
+     * twice what waits in it, so a frame that keeps growing towards its full length is not copied on
+     * every read: Netty grows a buffer by doubling, and a doubled buffer is never more than twice
+     * what it holds.
+     *
+     * @param ctx this decoder's context
+     * @throws Exception whatever {@link ByteToMessageDecoder#channelRead} throws
+     */
+    private void keepWaitingBytesInABufferOfTheirOwnSize(final @NotNull ChannelHandlerContext ctx)
+            throws Exception {
+        if (this.refused || ctx.isRemoved()) {
+            return;
+        }
+        final ByteBuf waiting = internalBuffer();
+        final int waitingBytes = waiting.readableBytes();
+        if (waitingBytes == 0 || waiting.capacity() - waitingBytes <= waitingBytes + SPARE_CAPACITY) {
+            return;
+        }
+        this.compacting = true;
+        try {
+            super.channelRead(ctx, Unpooled.EMPTY_BUFFER);
+        } finally {
+            this.compacting = false;
+        }
+    }
+
+    /**
+     * Adds a read to the bytes waiting, as {@link ByteToMessageDecoder#MERGE_CUMULATOR} does, or -
+     * when {@link #keepWaitingBytesInABufferOfTheirOwnSize} asks for it - copies the waiting bytes
+     * into a buffer of their own size and releases the one they were in.
+     *
+     * @param allocator  the channel's allocator
+     * @param cumulation the bytes waiting, released here once copied
+     * @param in         the read, the empty buffer when compacting
+     * @return the buffer the bytes now wait in
+     */
+    private @NotNull ByteBuf cumulateOrCompact(final @NotNull ByteBufAllocator allocator,
+                                               final @NotNull ByteBuf cumulation,
+                                               final @NotNull ByteBuf in) {
+        if (!this.compacting) {
+            return MERGE_CUMULATOR.cumulate(allocator, cumulation, in);
+        }
+        in.release();
+        final ByteBuf compact = allocator.buffer(cumulation.readableBytes());
+        try {
+            compact.writeBytes(cumulation, cumulation.readerIndex(), cumulation.readableBytes());
+        } catch (final Throwable failure) {
+            compact.release();
+            throw failure;
+        }
+        cumulation.release();
+        return compact;
     }
 
     /**
@@ -393,6 +481,20 @@ public final class FrameDecoder extends ByteToMessageDecoder {
      */
     int cumulatedBytes() {
         return actualReadableBytes();
+    }
+
+    /**
+     * Returns the capacity of the buffer the bytes counted by {@link #cumulatedBytes()} wait in, or
+     * zero when nothing waits and this decoder holds no buffer.
+     *
+     * <p>What a connection that has stopped sending keeps is this many bytes, and after every read it
+     * is at most twice {@link #cumulatedBytes()} plus {@link #SPARE_CAPACITY}. Package-private and
+     * called on the connection's own event loop, exactly as {@link #cumulatedBytes()} is.
+     *
+     * @return the capacity in bytes, never negative
+     */
+    int cumulationCapacity() {
+        return internalBuffer().capacity();
     }
 
     /**
