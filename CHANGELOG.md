@@ -82,7 +82,8 @@ is documented below with the migration path it needs.
 - A `ProtocolViolationException` that no handler of the application takes is written as one line at `INFO` by the logger
   `de.splatgames.aether.connex.core.internal.ViolationReporter`: the code, the address of the peer, the phase and the message, with the
   stack trace only at `DEBUG`. Before, it reached the tail of the pipeline, and Netty logged a warning that the last handler did not
-  handle an exception, followed by the whole stack trace. A handler behind the dispatcher still gets every failure (#12).
+  handle an exception, followed by the whole stack trace. At most 100 lines per second are written, like the other refusal lines.
+  A handler behind the dispatcher still gets every failure (#12).
 - The message of `AC4010` reads `is not registered in this phase and direction`, and the one of `AC4013` no longer says that none of the
   waiting packets has been handled (#15).
 
@@ -97,7 +98,7 @@ is documented below with the migration path it needs.
 - A connection that is protected by TLS from its first byte no longer hashes every packet for its whole life:
   `ConnexChannel.prologueDigest` returns an empty array for it, as for any connection without a plaintext part. The JavaDoc says that
   reading the digest closes the record (#25).
-- The README states the number of diagnostic codes, 74, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
+- The README states the number of diagnostic codes, 76, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
   JavaDoc of `AC1010` and `AC1011` names the highest id that can be registered, 2097150, and a table of 2097151 slots; the list of codes
   in the JavaDoc of `Diagnostics` names `AC1020` and `AC5023` to `AC5028`; the JavaDoc of `Packet` no longer says that the framing layer
   does not exist yet (#15).

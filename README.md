@@ -77,7 +77,7 @@ driving an allocation.
   OpenSSL path of Netty before 4.2.17 lost hostname verification for those.
 - **🧵 You never receive a `ChannelHandlerContext`.** Using one from the wrong thread is among the
   most common Netty mistakes, and the way to prevent it is to not hand it over.
-- **🩺 One catalog, one number.** 74 numbered `AC####` diagnostics, each declared once and read
+- **🩺 One catalog, one number.** 76 numbered `AC####` diagnostics, each declared once and read
   from one place, so *"why was my packet dropped"* is answerable from a token in a log line rather
   than by reading prose.
 - **✍️ Three ways to declare a packet, one rendering.** By hand, from annotations, or from a schema

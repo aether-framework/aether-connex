@@ -40,6 +40,7 @@ registered in this phase and direction, and this phase closes on a packet
 it does not expect. (phase login, TO_ACCEPTOR, packet id 1)</code-block>
         <p>With this logger at <code>DEBUG</code>, the line has the stack trace, too. At <code>WARN</code>, the line is not written. If a
             handler of your own comes after those of Connex, that handler gets the exception instead, and Connex writes nothing.</p>
+        <p>Connex writes at most 100 of these lines per second, like the other refusal lines, and drops the rest.</p>
         <p>The checks appear once per process, as the block <code>Aether Connex startup checks</code>. A line with <code>not passed:</code>
             names something to correct, such as a Netty version with a known vulnerability. The level is then <code>WARN</code>. The lines with
             <code>not checked here</code> are reminders and always appear.</p>

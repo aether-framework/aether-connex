@@ -10,6 +10,9 @@ import org.slf4j.LoggerFactory;
 
 import java.net.SocketAddress;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
@@ -33,9 +36,18 @@ import java.util.regex.Pattern;
  * {@code DEBUG}: it shows where in the framework the violation was found, which a developer of a
  * codec may want and an operator does not. Setting this one logger to {@code WARN} silences the line.
  *
+ * <h2>What bounds it</h2>
+ *
+ * <p>At most {@value #LINES_PER_SECOND} lines per second are written, like the other refusal lines
+ * ({@link RejectionReporter}). The budget is one fixed window for the whole JVM, refilled at the
+ * start of every second and shared by every connection; a line arriving once this second's budget
+ * is spent is dropped. The budget is separate from {@link RejectionReporter}'s, so neither kind of
+ * line uses up the other's.
+ *
  * <h2>Thread safety</h2>
  *
- * <p>Stateless. Called on the event loop of the connection the violation belongs to.
+ * <p>The one piece of state is the process-wide budget, updated lock-free from every connection's
+ * event loop. Called on the event loop of the connection the violation belongs to.
  *
  * {@snippet lang=java :
  * // In the dispatcher, for a violation no later handler will see:
@@ -60,6 +72,29 @@ public final class ViolationReporter {
      * one has it replaced with a space.
      */
     private static final Pattern LINE_BREAK = Pattern.compile("\\R");
+
+    /**
+     * How many lines the process-wide budget refills every second: the same number as
+     * {@link RejectionReporter#LINES_PER_SECOND}.
+     */
+    static final int LINES_PER_SECOND = RejectionReporter.LINES_PER_SECOND;
+
+    /**
+     * The width of the window the budget refills, against {@link #clock}.
+     */
+    private static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(1);
+
+    /**
+     * The clock the budget reads. Package-private so a test can step it by hand instead of waiting a
+     * real second; production code never assigns it.
+     */
+    static LongSupplier clock = System::nanoTime;
+
+    /**
+     * The process-wide window the budget spends from.
+     */
+    private static final AtomicReference<Window> PROCESS_WIDE_WINDOW =
+            new AtomicReference<>(new Window(clock.getAsLong(), 0));
 
     private ViolationReporter() {
     }
@@ -90,7 +125,7 @@ public final class ViolationReporter {
                               final @NotNull ProtocolViolationException violation) {
         Objects.requireNonNull(currentPhase, "currentPhase");
         Objects.requireNonNull(violation, "violation");
-        if (!isReporting()) {
+        if (!isReporting() || !acquireProcessWideBudget()) {
             return;
         }
         final String line = lineFor(remote, currentPhase, violation);
@@ -99,6 +134,47 @@ public final class ViolationReporter {
         } else {
             LOGGER.info(line);
         }
+    }
+
+    /**
+     * Spends one line of the process-wide budget, or answers that none is left this second.
+     *
+     * @return {@code true} if a line may be written, {@code false} if this second's
+     *         {@value #LINES_PER_SECOND} lines are already spent
+     */
+    static boolean acquireProcessWideBudget() {
+        final long now = clock.getAsLong();
+        while (true) {
+            final Window current = PROCESS_WIDE_WINDOW.get();
+            final Window window = now - current.startNanos() >= WINDOW_NANOS
+                    ? new Window(now, 0)
+                    : current;
+            if (window.used() >= LINES_PER_SECOND) {
+                PROCESS_WIDE_WINDOW.compareAndSet(current, window);
+                return false;
+            }
+            final Window next = new Window(window.startNanos(), window.used() + 1);
+            if (PROCESS_WIDE_WINDOW.compareAndSet(current, next)) {
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Clears the process-wide budget. Test-only, so that lines one test spent are not missing in
+     * the next one in the same fork.
+     */
+    static void resetProcessWideBudgetForTests() {
+        PROCESS_WIDE_WINDOW.set(new Window(clock.getAsLong(), 0));
+    }
+
+    /**
+     * One window of the budget: when it opened, and how many of its lines are spent.
+     *
+     * @param startNanos the {@link #clock} reading the window opened at
+     * @param used       how many lines of this window are spent
+     */
+    private record Window(long startNanos, int used) {
     }
 
     /**
