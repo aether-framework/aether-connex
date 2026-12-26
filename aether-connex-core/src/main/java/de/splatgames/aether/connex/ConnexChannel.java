@@ -533,9 +533,14 @@ public final class ConnexChannel {
     /**
      * Returns the digest of what a connection exchanged before encryption began.
      *
-     * <p>Empty on a connection that never handed over, and on one whose protocol declares no phase
-     * requiring encryption - the record on those is not recording at all, which is what keeps the
-     * cost off the connections that will never read one.
+     * <p>Empty on a connection whose protocol declares no phase requiring encryption, and on one
+     * that was already protected when the protocol was installed - TLS from the first byte, where
+     * nothing travelled in the clear. The record on those is not recording at all, which is what
+     * keeps the cost off the connections that will never read one.
+     *
+     * <p>Reading the digest closes the record, the same way the handover does: every frame after
+     * the first call is left out, and every later call answers the same bytes. Read it at the
+     * handover or after it; a call before the handover cuts the prologue short.
      *
      * <p>Bytes rather than anything of this framework's own, deliberately. What a binding does with
      * a prologue is a security claim, and the module that makes it is not this one: this class holds
@@ -804,8 +809,12 @@ public final class ConnexChannel {
             // declares a phase that requires encryption: hashing every frame of every connection
             // would be a cost paid by the great majority that never encrypt anything, and this is
             // the one thing core can ask that means "this connection might hand over" without
-            // naming aether-connex-crypto, which it may not.
+            // naming aether-connex-crypto, which it may not. Disabled as well on a channel that is
+            // protected before the framing layer exists - TLS from the first byte - because nothing
+            // it will ever exchange travels in the clear, and no handover would ever close a record
+            // started here: it would hash every packet for the connection's whole life.
             final PrologueRecord prologue = declaresAnEncryptedPhase(this.protocol)
+                    && !EncryptionGate.protectedBeforeInstall(pipeline)
                     ? PrologueRecord.recording()
                     : PrologueRecord.disabled();
             channel.attr(PROLOGUE).set(prologue);

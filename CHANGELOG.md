@@ -29,6 +29,9 @@ is documented below with the migration path it needs.
 - A violation that a codec raises without naming the packet, such as `AC2003` from `PacketBuffer` or `AC2007` from `CodecCombinators`,
   now carries the phase, the direction and the id of the packet in `context()` and in its message, with the same code and the original
   violation as the cause (#16).
+- A connection that is protected by TLS from its first byte no longer hashes every packet for its whole life:
+  `ConnexChannel.prologueDigest` returns an empty array for it, as for any connection without a plaintext part. The JavaDoc says that
+  reading the digest closes the record (#25).
 
 ## [0.1.0] - 2026-12-18
 
