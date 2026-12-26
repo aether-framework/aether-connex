@@ -21,7 +21,9 @@ import java.util.Set;
  *
  * <p>Whatever the cut, the decoder delivers the frames the same bytes give in one read, refuses with
  * one of its three terminal codes or not at all, and after every read keeps a buffer of at most twice
- * the bytes that wait plus {@link FrameDecoder#SPARE_CAPACITY}.
+ * the bytes that wait plus {@link FrameDecoder#SPARE_CAPACITY}. After every read the count of frames
+ * in the read is the number of frames that read delivered, or, for a read that delivered none, the
+ * count of the read before it, and the decoder no longer says it is delivering a read.
  *
  * <p>Without {@code JAZZER_FUZZ} this replays the committed inputs under
  * {@code src/test/resources/.../FrameDecoderFuzzTestInputs/<method>/}.
@@ -64,6 +66,7 @@ class FrameDecoderFuzzTest {
         final EmbeddedChannel channel = new EmbeddedChannel(decoder);
         final List<String> frames = new ArrayList<>();
         DiagnosticCode refusal = null;
+        int expectedCount = 0;
         try {
             int start = 0;
             int read = 0;
@@ -79,7 +82,19 @@ class FrameDecoderFuzzTest {
                     }
                     refusal = violation.code();
                 }
+                final int before = frames.size();
                 drainInto(channel, frames);
+                final int delivered = frames.size() - before;
+                if (delivered > 0) {
+                    expectedCount = delivered;
+                }
+                if (decoder.framesInTheRead() != expectedCount) {
+                    throw new AssertionError("a read delivered " + delivered + " frame(s) and the count says "
+                            + decoder.framesInTheRead() + ", expected " + expectedCount);
+                }
+                if (decoder.isDeliveringARead()) {
+                    throw new AssertionError("the decoder says it is delivering a read after the read ended");
+                }
                 final int waiting = decoder.cumulatedBytes();
                 if (decoder.cumulationCapacity() > 2 * waiting + FrameDecoder.SPARE_CAPACITY) {
                     throw new AssertionError(decoder.cumulationCapacity() + " bytes kept for " + waiting

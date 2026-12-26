@@ -1011,6 +1011,15 @@ public final class ConnexChannel {
      * this call's own handover installed, would let a connection that was handed over to TLS once
      * exempt the leftover bytes of an unrelated, later handover that protects nothing.
      *
+     * <p>A call made after the read that carried the switch packet has ended - through
+     * {@code channel.eventLoop().execute(...)}, which a listener of an offloaded phase has no
+     * alternative to - is refused as above, TLS handler or not, when that read produced more than
+     * one frame. The frames behind the switch packet have then already been passed on in the clear,
+     * and bytes waiting behind them, such as the first part of the peer's first TLS record, do not
+     * make that read any less of a coalesced one. A call made during that read is not: frames ahead
+     * of the switch packet in the same read are ordinary, and whatever came behind it is still
+     * waiting and judged as described above.
+     *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
      * {@link #install(Channel, ListenerFactory)}, where a connection encrypted from its first byte is
@@ -1032,7 +1041,9 @@ public final class ConnexChannel {
      * @throws de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException {@code AC3006}
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
-     *                               the channel, in which case those bytes have already been
+     *                               the channel, or if this call is made after the read that carried
+     *                               the switch packet and that read produced more than one frame, in
+     *                               which case those bytes have already been
      *                               discarded, the decoder refused, the violation fired into the
      *                               pipeline and the channel closed before this method throws it - no
      *                               packet made out of them is ever delivered
