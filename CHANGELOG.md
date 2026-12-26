@@ -20,6 +20,9 @@ is documented below with the migration path it needs.
   that are not strings, numbers or enum constants, such as records, were each compared with every earlier key of the same hash code,
   so a map of a few thousand such keys took seconds. These keys now go into a map that keeps the order of the sender and is built
   without comparing them; two keys are the same key when their codec writes the same bytes for them.
+- A few bytes of a frame that wait for the rest of it keep a buffer of their own size. Before, the first bytes of a frame at the end
+  of a large read kept the whole read buffer, up to 256 KiB with a frame limit of 1 KiB, for as long as the rest of the frame did not
+  come. The frame limit now bounds what such a connection keeps to about twice the limit.
 
 ## [0.1.0] - 2026-12-18
 
