@@ -47,9 +47,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * opened its connection, so it reads and writes the other way round. Both ends are handed the same
  * {@link Protocol} and use opposite halves of it, which is what that type is for.
  *
- * <p>The transport, which is Java's own non-blocking one, and the threads that run it. A server owns
- * one event loop group serving both the listening socket and every connection accepted on it; a
- * client owns one event loop thread, serving its one connection. {@link Server#close()} and
+ * <p>The transport, which is the best one {@link Transports#select()} finds on the class path and
+ * this machine can run - Java's own non-blocking one where nothing else is there, and epoll, kqueue
+ * or io_uring where {@code aether-connex-transport-platform} and its native library are - and the
+ * threads that run it. {@link Transports#describe()} says which one it is, and the system property
+ * {@value Transports#PIN_PROPERTY} pins one by name. A server owns one event loop group serving
+ * both the listening socket and every connection accepted on it; a client owns one event loop
+ * thread, serving its one connection. {@link Server#close()} and
  * {@link Connection#close()} are what give those threads back, and an application that opens
  * connections faster than it closes them is one that wanted its own bootstrap - see below.
  *
