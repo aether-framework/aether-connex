@@ -705,7 +705,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
                 return;
             }
-            final Packet<?> packet = codec.decode(buffer);
+            final Packet<?> packet = decodeNamingThePacket(codec, buffer, dispatchPhase, packetId);
             if (packet == null) {
                 throw new NullPointerException(
                         "The codec " + codec + " registered for packet id " + packetId
@@ -728,6 +728,56 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         } catch (final Throwable failure) {
             end(ctx, failure);
         }
+    }
+
+    /**
+     * Decodes one packet, and gives a violation the codec raised without naming the packet the
+     * phase, direction and id this dispatcher read it under.
+     *
+     * <p>A {@link PacketBuffer} cannot know which packet it is reading, so a bounded read that
+     * refuses a field raises a violation with no {@linkplain ProtocolViolationException#context()
+     * context}, and so does a combinator that refuses a value. This is the one place that knows all
+     * three, so the violation is raised again here with the same code and sentence, the context
+     * added and the original kept as the cause. A violation that already names a packet is passed on
+     * as it is: whoever raised it chose what it names.
+     *
+     * @param codec         the codec registered for the id
+     * @param buffer        the view of the frame, positioned after the id
+     * @param dispatchPhase the phase this frame's dispatch was resolved against
+     * @param packetId      the id the frame carried
+     * @return what the codec decoded, unchecked
+     * @throws ProtocolViolationException what the codec raised, with the packet named where it was
+     *                                    not
+     */
+    private @Nullable Packet<?> decodeNamingThePacket(final @NotNull Codec<? extends Packet<?>> codec,
+                                                      final @NotNull PacketBuffer buffer,
+                                                      final @NotNull PhaseId dispatchPhase,
+                                                      final int packetId) {
+        try {
+            return codec.decode(buffer);
+        } catch (final ProtocolViolationException violation) {
+            if (violation.context().isPresent()) {
+                throw violation;
+            }
+            throw new ProtocolViolationException(violation.code(), sentenceOf(violation),
+                    dispatchPhase, this.direction, packetId, violation);
+        }
+    }
+
+    /**
+     * Returns the sentence a violation without a context was raised with, without the code its
+     * message starts with.
+     *
+     * @param violation a violation whose context is empty
+     * @return the caller's own sentence, or the whole message if it does not start with the code
+     */
+    private static @NotNull String sentenceOf(final @NotNull ProtocolViolationException violation) {
+        final String message = Objects.requireNonNull(violation.getMessage(), "message");
+        final String prefix = violation.code() + " ";
+        if (message.startsWith(prefix) && message.length() > prefix.length()) {
+            return message.substring(prefix.length());
+        }
+        return message;
     }
 
     /**

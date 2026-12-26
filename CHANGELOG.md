@@ -19,6 +19,9 @@ is documented below with the migration path it needs.
 - A client of `Connex.client` whose protocol has an offloaded phase runs that phase on a pool of one thread, and closing it stops that
   thread without a quiet period. Before, the pool was sized at twice the processors, and the close started every other thread of it for
   about two seconds, which also kept the program from ending. The pool of `Connex.server` is stopped without a quiet period, too (#14).
+- A violation that a codec raises without naming the packet, such as `AC2003` from `PacketBuffer` or `AC2007` from `CodecCombinators`,
+  now carries the phase, the direction and the id of the packet in `context()` and in its message, with the same code and the original
+  violation as the cause (#16).
 
 ## [0.1.0] - 2026-12-18
 
