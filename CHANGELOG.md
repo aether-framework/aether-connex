@@ -35,6 +35,13 @@ is documented below with the migration path it needs.
   need at run time: Netty, SLF4J, zstd-jni and Aether Datafixers. *Migration:* a project that took the version of JUnit,
   AssertJ or one of the other tools from the BOM of Connex names it itself, for example by importing `junit-bom`.
 - SLF4J 2.0.20 (was 2.0.18).
+- A `ProtocolViolationException` that no handler of the application takes is written as one line at `INFO` by the logger
+  `de.splatgames.aether.connex.core.internal.ViolationReporter`: the code, the address of the peer, the phase and the message, with the
+  stack trace only at `DEBUG`. Before, it reached the tail of the pipeline, and Netty logged a warning that the last handler did not
+  handle an exception, followed by the whole stack trace. At most 100 lines per second are written, like the other refusal lines.
+  A handler behind the dispatcher still gets every failure (#12).
+- The message of `AC4010` reads `is not registered in this phase and direction`, and the one of `AC4013` no longer says that none of the
+  waiting packets has been handled (#15).
 
 ### Fixed
 
@@ -76,19 +83,6 @@ is documented below with the migration path it needs.
   last packets although they had arrived (#28).
 - The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
   released (#31).
-
-### Changed
-
-- A `ProtocolViolationException` that no handler of the application takes is written as one line at `INFO` by the logger
-  `de.splatgames.aether.connex.core.internal.ViolationReporter`: the code, the address of the peer, the phase and the message, with the
-  stack trace only at `DEBUG`. Before, it reached the tail of the pipeline, and Netty logged a warning that the last handler did not
-  handle an exception, followed by the whole stack trace. At most 100 lines per second are written, like the other refusal lines.
-  A handler behind the dispatcher still gets every failure (#12).
-- The message of `AC4010` reads `is not registered in this phase and direction`, and the one of `AC4013` no longer says that none of the
-  waiting packets has been handled (#15).
-
-### Fixed
-
 - A client of `Connex.client` whose protocol has an offloaded phase runs that phase on a pool of one thread, and closing it stops that
   thread without a quiet period. Before, the pool was sized at twice the processors, and the close started every other thread of it for
   about two seconds, which also kept the program from ending. The pool of `Connex.server` is stopped without a quiet period, too (#14).
@@ -102,9 +96,6 @@ is documented below with the migration path it needs.
   JavaDoc of `AC1010` and `AC1011` names the highest id that can be registered, 2097150, and a table of 2097151 slots; the list of codes
   in the JavaDoc of `Diagnostics` names `AC1020` and `AC5023` to `AC5028`; the JavaDoc of `Packet` no longer says that the framing layer
   does not exist yet (#15).
-
-### Fixed
-
 - Decoding a map with `CodecCombinators.map` takes time linear in its size, also when many keys have the same hash code. Before, keys
   that are not strings, numbers or enum constants, such as records, were each compared with every earlier key of the same hash code,
   so a map of a few thousand such keys took seconds. These keys now go into a map that keeps the order of the sender and is built
