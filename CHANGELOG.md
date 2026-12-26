@@ -14,6 +14,13 @@ is documented below with the migration path it needs.
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
 
+### Changed
+
+- A `ProtocolViolationException` that no handler of the application takes is written as one line at `INFO` by the logger
+  `de.splatgames.aether.connex.core.internal.ViolationReporter`: the code, the address of the peer, the phase and the message, with the
+  stack trace only at `DEBUG`. Before, it reached the tail of the pipeline, and Netty logged a warning that the last handler did not
+  handle an exception, followed by the whole stack trace. A handler behind the dispatcher still gets every failure (#12).
+
 ### Fixed
 
 - A client of `Connex.client` whose protocol has an offloaded phase runs that phase on a pool of one thread, and closing it stops that

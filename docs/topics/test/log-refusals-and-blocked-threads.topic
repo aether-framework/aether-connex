@@ -33,12 +33,20 @@
             <li><p>an exception that your listener or your listener factory threw</p></li>
             <li><p>the result of the checks at the first start</p></li>
         </list>
+        <p>A refused peer is one line of the logger <code>de.splatgames.aether.connex.core.internal.ViolationReporter</code>. It names the
+            code, the address of the peer, and the phase, followed by the reason:</p>
+        <code-block lang="plain text">AC4010 from /127.0.0.1:57200 in phase login: AC4010 Packet id 1 is not
+registered in this phase and direction, and this phase closes on a packet
+it does not expect. (phase login, TO_ACCEPTOR, packet id 1)</code-block>
+        <p>With this logger at <code>DEBUG</code>, the line has the stack trace, too. At <code>WARN</code>, the line is not written. If a
+            handler of your own comes after those of Connex, that handler gets the exception instead, and Connex writes nothing.</p>
         <p>The checks appear once per process, as the block <code>Aether Connex startup checks</code>. A line with <code>not passed:</code>
             names something to correct, such as a Netty version with a known vulnerability. The level is then <code>WARN</code>. The lines with
             <code>not checked here</code> are reminders and always appear.</p>
     </chapter>
     <chapter title="An exceptionCaught() event at the tail of the pipeline" id="tail-of-the-pipeline">
-        <p>Netty writes the exception of a listener, after a sentence that sounds like a mistake in your pipeline:</p>
+        <p>Netty writes the exception of a listener, after a sentence that sounds like a mistake in your pipeline. A refused packet is
+            not written this way, but as the <a href="log-refusals-and-blocked-threads.topic" anchor="what-you-see-by-default">one line of Connex</a>. A listener exception looks like this:</p>
         <code-block lang="plain text">An exceptionCaught() event was fired, and it reached at the tail of the
 pipeline. It usually means the last handler in the pipeline did not
 handle the exception.</code-block>

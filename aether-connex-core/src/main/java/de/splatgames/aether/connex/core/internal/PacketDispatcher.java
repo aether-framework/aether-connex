@@ -18,6 +18,7 @@ import de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.concurrent.EventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -160,6 +161,15 @@ import java.util.Objects;
  * Netty's own exception in neither family, and it is reported as itself for the same reason the
  * first six are: a connection whose packets cannot reach the thread that was to handle them is over,
  * and wrapping the refusal would only hide which pool refused it.
+ *
+ * <p>Where this dispatcher is the last handler of the pipeline, nothing behind it would take what it
+ * reports, and Netty's tail would log it as an exception nobody handled, with its stack trace. A
+ * {@link ProtocolViolationException} - this class's own or one a handler ahead of it raised - is
+ * therefore written as one line by {@link ViolationReporter} instead, naming its code, the remote
+ * address and the phase. A handler the application installed behind this one is handed every
+ * failure as before, and every failure that is not a violation still travels on to the tail. On an
+ * {@link EmbeddedChannel}, whose tail logs nothing and keeps the failure for a test to read, a
+ * violation travels on to the tail as well.
  *
  * <p>One failure does not end it. {@code AC4012} - the refusal a listener of an offloaded phase gets
  * when it asks its connection to change phase - is thrown at that listener, and if the listener does
@@ -1156,8 +1166,47 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             return;
         }
         ctx.channel().config().setAutoRead(false);
-        ctx.fireExceptionCaught(cause);
+        announce(ctx, cause);
         ctx.close();
+    }
+
+    /**
+     * Passes a failure on to the handlers behind this one, the way any failure travels a pipeline.
+     *
+     * <p>A {@link ProtocolViolationException}, raised here or by any handler ahead of this one, is
+     * reported here as one line by {@link ViolationReporter} instead when this dispatcher is the last
+     * handler of the pipeline: nothing behind it would take the violation, and Netty's tail of the
+     * pipeline would log it as an exception nobody handled, with its whole stack trace, which reads
+     * like a bug where a peer only sent something the protocol does not allow. A handler the
+     * application installed behind this one is handed every failure, a violation as well, and decides
+     * what to do with it. Every other failure is passed on as before.
+     *
+     * <p>An {@link EmbeddedChannel} is the exception: its tail logs nothing and keeps the failure for
+     * {@link EmbeddedChannel#checkException()}, which is how a test reads it, so a violation is passed
+     * on to it as before.
+     *
+     * @param ctx   the context of this dispatcher's own connection
+     * @param cause what went wrong
+     */
+    @Override
+    public void exceptionCaught(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+        announce(ctx, cause);
+    }
+
+    /**
+     * Passes a failure on to the next handler, or reports a violation as one line where no next
+     * handler of the application's own exists.
+     *
+     * @param ctx   the context of this dispatcher's own connection
+     * @param cause what went wrong
+     */
+    private void announce(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+        if (cause instanceof final ProtocolViolationException violation && ctx.pipeline().last() == this
+                && !(ctx.channel() instanceof EmbeddedChannel)) {
+            ViolationReporter.report(ctx.channel().remoteAddress(), this.phase, violation);
+            return;
+        }
+        ctx.fireExceptionCaught(cause);
     }
 
     /**
