@@ -82,14 +82,14 @@ class FailureTest {
         final String request = "GET / HTTP/1.1\r\nHost: collector.example\r\n"
                 + "User-Agent: curl/8.5.0\r\nAccept: */*\r\n\r\n";
         assertThat(refusalOf(request.getBytes(StandardCharsets.US_ASCII)))
-                .contains("Packet id 69 is registered in neither");
+                .contains("Packet id 69 is not registered in this phase and direction");
     }
 
     @Test
     void aTlsClientIsRefusedByItsFirstRecord() throws Exception {
         final byte[] record = new byte[517];
         System.arraycopy(new byte[] {22, 3, 1, 2, 0, 1, 0, 1, (byte) 252, 3, 3}, 0, record, 0, 11);
-        assertThat(refusalOf(record)).contains("Packet id 3 is registered in neither");
+        assertThat(refusalOf(record)).contains("Packet id 3 is not registered in this phase and direction");
     }
 
     @Test

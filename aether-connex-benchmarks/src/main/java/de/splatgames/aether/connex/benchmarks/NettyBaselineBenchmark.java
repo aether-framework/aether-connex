@@ -1137,8 +1137,8 @@ public class NettyBaselineBenchmark {
             try {
                 final int packetId = readVarInt(frame);
                 if (packetId != PACKET_ID) {
-                    throw new BareViolation("Packet id " + packetId + " is registered in neither this "
-                            + "phase nor this direction, and this phase closes on a packet it does "
+                    throw new BareViolation("Packet id " + packetId + " is not registered in this "
+                            + "phase and direction, and this phase closes on a packet it does "
                             + "not expect.");
                 }
                 final BareMeasurement packet = decode(frame);

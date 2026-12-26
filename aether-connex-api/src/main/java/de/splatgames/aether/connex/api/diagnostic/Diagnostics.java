@@ -18,7 +18,8 @@ package de.splatgames.aether.connex.api.diagnostic;
  * fourth carrier exists for the same reason and is named here rather than discovered: a mistake
  * caught while the packet is still being compiled has an element and not a stack frame, so it is
  * carried by a {@code javax.annotation.processing.Messager} diagnostic that {@code javac} attaches a
- * file and a line to, and {@code AC5000} through {@code AC5006} are what travels that way. A fifth
+ * file and a line to, and {@code AC5000} through {@code AC5006} and {@code AC5025} through
+ * {@code AC5028} are what travels that way. A fifth
  * carrier shares that band and is named here for the same reason: a schema file is text nothing
  * compiles, so a mistake in one has neither a stack frame nor an element but a line and a column of
  * its own, and it is carried by a problem in the value the schema parser in
@@ -64,7 +65,7 @@ package de.splatgames.aether.connex.api.diagnostic;
  * <p>A code belongs to the unit that reports it. Numbers are not reserved on a future unit's
  * behalf: a code spent before it is reported is a code spent on a guess about wording that has not
  * been written. The entries below are the ones raised today - {@code AC1000} through {@code AC1011}
- * and {@code AC1013} through {@code AC1019} by {@link de.splatgames.aether.connex.api.registry.PacketRegistry},
+ * and {@code AC1013} through {@code AC1020} by {@link de.splatgames.aether.connex.api.registry.PacketRegistry},
  * {@code AC1012} by the pipeline
  * slots in {@code aether-connex-core}, {@code AC2000} through
  * {@code AC2006} and {@code AC2010} by {@link de.splatgames.aether.connex.api.buffer.PacketBuffer},
@@ -80,8 +81,9 @@ package de.splatgames.aether.connex.api.diagnostic;
  * {@code AC4010} through {@code AC4011} and {@code AC4013} by the packet dispatcher and
  * {@code AC4012} by the connection a channel install hands out, all four in
  * {@code aether-connex-core},
- * {@code AC5000} through {@code AC5006} by the packet processor and {@code AC5007} through
- * {@code AC5022} by the schema parser, both in {@code aether-connex-apt}, and
+ * {@code AC5000} through {@code AC5006} and {@code AC5025} through {@code AC5028} by the packet processor
+ * and {@code AC5007} through {@code AC5024} by the schema parser, both in {@code aether-connex-apt},
+ * and
  * {@code AC6000} by the packet tree in {@code aether-connex-migration} - and they are the whole
  * of the {@code AC1000}, {@code AC2000}, {@code AC3000}, {@code AC4000}, {@code AC5000} and
  * {@code AC6000} bands that have been spent.
@@ -292,7 +294,9 @@ public final class Diagnostics {
      * {@link de.splatgames.aether.connex.api.buffer.PacketBuffer} refuses a fourth byte, and three
      * bytes span {@code 0} through {@code 2097151}. An id above that cannot be encoded at all, so
      * the packet it names could never be sent or recognized - which makes it wrong independently of
-     * anything the engine builds out of the definition.
+     * anything the engine builds out of the definition. The top of that span, {@code 2097151}, is
+     * kept by the framework for itself and refused as {@link #PACKET_ID_RESERVED}, so the highest id
+     * a packet can be registered under is {@code 2097150}.
      *
      * <p>It also bounds one row of the frozen table the engine indexes by id. That table gives a
      * phase and a direction a row as long as the highest id registered in it, so an id near
@@ -311,7 +315,7 @@ public final class Diagnostics {
      * rows. That is a developer's choice about how to number a protocol rather than a mistake, and
      * it is documented where the table is built rather than reported here.
      *
-     * <p>Give the packet an id between {@code 0} and {@code 2097151} within its phase and direction.
+     * <p>Give the packet an id between {@code 0} and {@code 2097150} within its phase and direction.
      */
     public static final DiagnosticCode PACKET_ID_TOO_LARGE = new DiagnosticCode(1010);
 
@@ -326,14 +330,14 @@ public final class Diagnostics {
      * - two reference arrays per row, so eight bytes per slot on a 64-bit JVM with compressed
      * references.
      *
-     * <p>The ceiling is {@code 2097152} slots for the whole table, which is exactly what one row at
-     * the top of {@link #PACKET_ID_TOO_LARGE}'s range reserves and exactly sixteen mebibytes of
-     * references. The number is that range spent once rather than a figure chosen for how it reads:
-     * a protocol may reserve as many slots as the wire format can address, and it may do so in one
-     * row or spread across a hundred, but not once per row. Sixteen registrations - eight phases,
-     * both directions, every id at the top of the legal range - were what turned that difference
-     * into a quarter of a gigabyte and an {@link OutOfMemoryError} while the table was being
-     * allocated.
+     * <p>The ceiling is {@code 2097151} slots for the whole table, which is exactly what one row at
+     * the highest id a packet can be registered under, {@code 2097150}, reserves, and just under
+     * sixteen mebibytes of references. The number is that range spent once rather than a figure
+     * chosen for how it reads: a protocol may reserve as many slots as the wire format can address,
+     * and it may do so in one row or spread across a hundred, but not once per row. Sixteen
+     * registrations - eight phases, both directions, every id at the top of the legal range - were
+     * what turned that difference into a quarter of a gigabyte and an {@link OutOfMemoryError} while
+     * the table was being allocated.
      *
      * <p>Reaching it takes a definition that is already extraordinary. A protocol numbering its
      * packets from zero spends one slot per packet, so the ceiling is two million packets; a

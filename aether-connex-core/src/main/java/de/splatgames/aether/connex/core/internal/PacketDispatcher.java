@@ -831,8 +831,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                     "This connection has handed "
                             + OrderedOffloadDispatcher.MAX_PENDING_PACKETS_PER_CONNECTION
                             + " packets of phase " + dispatchPhase.name()
-                            + " to the thread that handles them and none of them has been handled "
-                            + "yet, so packet id " + packetId + " is refused rather than queued "
+                            + " to the thread that handles them that are still waiting to be handled, "
+                            + "so packet id " + packetId + " is refused rather than queued "
                             + "behind them.",
                     dispatchPhase, this.direction, packetId);
         }
@@ -1025,8 +1025,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         switch (dispatchPolicy) {
             case UnexpectedPacketPolicy.Close ignored -> end(ctx, new ProtocolViolationException(
                     Diagnostics.PACKET_NOT_REGISTERED_IN_PHASE,
-                    "Packet id " + packetId + " is registered in neither this phase nor this "
-                            + "direction, and this phase closes on a packet it does not expect.",
+                    "Packet id " + packetId + " is not registered in this phase and direction, and "
+                            + "this phase closes on a packet it does not expect.",
                     dispatchPhase, this.direction, packetId));
             case UnexpectedPacketPolicy.Drop ignored -> {
                 // The whole frame is discarded by the caller's release. Nothing else is owed: the
