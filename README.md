@@ -77,7 +77,7 @@ driving an allocation.
   OpenSSL path of Netty before 4.2.17 lost hostname verification for those.
 - **🧵 You never receive a `ChannelHandlerContext`.** Using one from the wrong thread is among the
   most common Netty mistakes, and the way to prevent it is to not hand it over.
-- **🩺 One catalog, one number.** Numbered `AC####` diagnostics, each declared once and read
+- **🩺 One catalog, one number.** 76 numbered `AC####` diagnostics, each declared once and read
   from one place, so *"why was my packet dropped"* is answerable from a token in a log line rather
   than by reading prose.
 - **✍️ Three ways to declare a packet, one rendering.** By hand, from annotations, or from a schema
@@ -220,8 +220,10 @@ dependencies {
 ### The annotation processor
 
 Codecs from annotations need the processor on the **processor path** of the compiler, not among the
-dependencies. Name two artifacts there, because `aether-connex-apt` reads your packets with
-`aether-connex-api` and does not bring it along:
+dependencies. Since JDK 23, `javac` no longer runs a processor it only finds on the class path, so an
+`aether-connex-apt` dependency with the scope `provided` generates nothing on Java 25. Name two
+artifacts on the processor path, because `aether-connex-apt` 0.1.0 reads your packets with
+`aether-connex-api` and does not bring it along. From 0.1.1 on it does, and the second entry can go:
 
 ```xml
 <build>
@@ -298,6 +300,7 @@ moment its table is a different table. That is why a listener of an *offloaded* 
 that move where it stands — its packets are being handled off the event loop, and a table swapped
 under a queue of in-flight packets is a race. Such a listener asks for the change instead, with
 `Connection.requestPhase`, and the move happens on the connection's own loop in stream position.
+To answer its peer and move with nothing read in between, it calls `Connection.sendAndRequestPhase`.
 
 **Offloading is opt-in per phase.** Handlers run on the event loop and must not block; a phase that
 declares `ORDERED_OFFLOAD` gets its packets handled on another thread, in order, per connection.
@@ -323,9 +326,12 @@ The last two reach the same renderer. That is not a comparison anybody runs — 
 a second renderer to disagree with.
 
 **`write` stays yours in all three.** It writes the fields in the order in which the codec reads them, and
-nothing compares the two while your project compiles. A
-[test with generated values](https://docs.splatgames.de/user/aether/connex/test-a-codec-with-generated-values.html) finds two fields that changed
-places.
+nothing compares the two while your project compiles: an annotation processor sees the
+declarations of a class, not the bodies of its methods, so it cannot check `write`. Two fields swapped
+in `write` arrive with their values swapped and no message. A round-trip test finds that:
+`CodecProperties` in `aether-connex-testkit` writes generated values and reads them back, see
+[test with generated values](https://docs.splatgames.de/user/aether/connex/test-a-codec-with-generated-values.html).
+The registration in the `PacketRegistry` stays yours as well.
 
 ## 📦 Modules
 
@@ -370,6 +376,7 @@ written out here, because a snippet in a README is a snippet nobody compiles.
 | start TLS from the first byte | [Encrypt a server with TLS](https://docs.splatgames.de/user/aether/connex/encrypt-a-server-with-tls.html), [Connect a client with TLS](https://docs.splatgames.de/user/aether/connex/connect-a-client-with-tls.html) | `crypto`'s `TlsCryptoStage` |
 | start TLS partway through a connection | [Start TLS later or with client certificates](https://docs.splatgames.de/user/aether/connex/start-tls-after-a-first-packet.html) | `TlsCryptoStage` deliberately does not do this, and says why; you write a `CryptoStage` |
 | compress packets | [Compress packets](https://docs.splatgames.de/user/aether/connex/compress-packets.html) | `compression`'s `CompressionStage` |
+| see TLS and compression wired into a running connection | [Encrypt a server with TLS](https://docs.splatgames.de/user/aether/connex/encrypt-a-server-with-tls.html), [Compress packets](https://docs.splatgames.de/user/aether/connex/compress-packets.html) | Complete programs that the build runs, in the test sources of `aether-connex-examples`: [`docs/tls`](aether-connex-examples/src/test/java/de/splatgames/aether/connex/examples/docs/tls) (`SecureCollectorProgram`, `SecureStationProgram`, `TlsTest`) and [`docs/compression`](aether-connex-examples/src/test/java/de/splatgames/aether/connex/examples/docs/compression) (`CompressionTest`: compression over TLS) |
 | find out why a packet did not arrive | [Find out why a packet did not arrive](https://docs.splatgames.de/user/aether/connex/find-out-why-a-packet-did-not-arrive.html) | `ConnexChannel.describe(Connection)`: the phase, and what that phase declares |
 
 ## 🧪 Testing a Protocol

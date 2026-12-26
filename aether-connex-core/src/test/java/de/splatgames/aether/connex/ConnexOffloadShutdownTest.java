@@ -112,6 +112,54 @@ class ConnexOffloadShutdownTest {
     }
 
     @Test
+    void closingAClientStartsNoOffloadThreadBeyondTheOneItsConnectionUsed() throws Exception {
+        final Ear accepting = new Ear(true);
+        final Connex.Server server = Connex.server(offloadedProtocol(), ephemeral(), MAX_FRAME_LENGTH,
+                (phase, connection) -> accepting.answeringOn(connection));
+        final Ear initiating = new Ear(false);
+        final Connection client = Connex.client(offloadedProtocol(), server.localAddress(), MAX_FRAME_LENGTH,
+                (phase, connection) -> initiating);
+        try {
+            client.send(new Hello("ada"));
+            assertThat(initiating.heard.await(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .as("the answer has to have reached the client's listener before its pool has a thread")
+                    .isTrue();
+            final Thread handler = Objects.requireNonNull(initiating.handledOn());
+            final String poolPrefix = poolPrefixOf(handler.getName());
+
+            client.close();
+
+            // Every thread of the client's pool that is seen alive at any moment until the one that
+            // ran the listener has ended. A pool sized for more than one connection, stopped with a
+            // quiet period, starts all of its remaining threads for that period, and they are seen here.
+            final Set<String> seen = new HashSet<>();
+            final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEATH_BOUND_MILLIS);
+            do {
+                for (final Thread running : threadsNamedWith(poolPrefix)) {
+                    seen.add(running.getName());
+                }
+                handler.join(RECHECK_MILLIS);
+            } while (handler.isAlive() && System.nanoTime() < deadline);
+            for (final Thread running : threadsNamedWith(poolPrefix)) {
+                seen.add(running.getName());
+            }
+
+            assertThat(handler.isAlive())
+                    .as("the offload thread of the client ended after its connection was closed")
+                    .isFalse();
+            assertThat(seen)
+                    .as("a client has one connection, so its pool has one thread, and closing it starts no other")
+                    .containsExactly(handler.getName());
+            assertThat(threadsNamedWith(poolPrefix).stream().filter(Thread::isAlive).toList())
+                    .as("no thread of the client's pool is left once the one it used has ended")
+                    .isEmpty();
+        } finally {
+            client.close();
+            server.close();
+        }
+    }
+
+    @Test
     void aWholeFacadeLifecycleOverAnOffloadedPhaseLeavesNoNonDaemonThreadNothingCanStop() throws Exception {
         final Set<Thread> baseline = liveNonDaemonThreads();
 

@@ -39,9 +39,9 @@ import java.lang.annotation.Target;
  * {@link #maxElements()} above {@code 2097151} can ever be reached: a value past that ceiling is a
  * maximum the read can never fail to satisfy, which makes the mandatory annotation satisfied
  * unconditionally rather than checked. An annotation element carries no numeric range, so
- * {@code @Element.Texts(maxElements = Integer.MAX_VALUE, maxBytes = -1)} compiles here and both
- * numbers are refused nowhere at {@code 0.1.0}; once a processor exists, that is where a value
- * outside its reachable range is refused, not here.
+ * {@code @Element.Texts(maxElements = Integer.MAX_VALUE, maxBytes = -1)} compiles here. The
+ * annotation processor in {@code aether-connex-apt} refuses both numbers with {@code AC5002} at the
+ * field; a build without that processor on its processor path refuses them nowhere.
  *
  * <h2>What this family cannot express, and the level this row chose to stop at</h2>
  *
@@ -70,8 +70,9 @@ import java.lang.annotation.Target;
  * it compiles on a {@code List<List<String>>} field, where it bounds the outer count and each
  * innermost string and leaves the inner list's own count unstated - half a bound, reading as a
  * bound. Nor does anything here stop two annotations from this package landing on the same field,
- * each naming a read of its own. Every one of those is checked where the codec is generated, once
- * that exists, and none of them is checked here.
+ * each naming a read of its own. None of them is checked here; the annotation processor in
+ * {@code aether-connex-apt} checks all of them where it generates the codec, with {@code AC5003} for
+ * a repetition that does not match the field and {@code AC5001} for a second annotation.
  *
  * <p>What this surface does guarantee, and the whole of what it guarantees, is narrower and it is
  * the direction that carries the safety: <strong>every level of the shape an annotation here names

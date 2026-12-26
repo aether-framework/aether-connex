@@ -27,9 +27,11 @@
     <chapter title="Send a last packet" id="last-packet">
         <p>Packets that you sent before <code>close()</code> leave first:</p>
         <code-block lang="java" src="regions/close-and-notice-a-close-last-packet.java"/>
-        <p>The connection waits up to two seconds for them and then closes in any case. A packet sent after <code>close()</code> is
-            discarded without an exception. Leaving is not arriving: if the peer must have the packet, let it
-            <a href="wait-for-an-answer.topic">confirm it</a> before you close.</p>
+        <p>The connection waits up to two seconds for them and then closes in any case. This also holds for a packet that another thread sent right
+            before a listener closes. A packet sent after <code>close()</code> is discarded without an exception.</p>
+        <p>When the last packet has left, your end tells the peer that nothing more comes. It discards what the peer still sends until the peer
+            closes, for at most two more seconds. Closing at once could make the peer's system throw away packets that had already arrived. Leaving is
+            not arriving: if the peer must have the packet, let it <a href="wait-for-an-answer.topic">confirm it</a> before you close.</p>
         <p><code>close()</code> returns before the connection has ended. If your program exits next, wait for <code>onClose</code>
             first, with a time limit. <a href="start-and-stop-a-server.topic" anchor="stop">Stopping a server</a> works the same way.</p>
     </chapter>
@@ -45,6 +47,8 @@
             </tab>
         </tabs>
         <p>At the collector, <code>decided</code> allows one login for each connection.</p>
+        <p>In a phase on the event loop, no packet reaches your listener after <code>close()</code>. This also holds for packets that came
+            in the same read as the login you close on. It holds while the refusal is still on its way, too.</p>
         <p><code>Login</code> and the phases come from <a href="station-example.topic">the station example</a>. <code>LoginRefused</code> is
             <a href="write-a-packet-and-its-codec.topic">a packet</a> with one text of at most 200 bytes:</p>
         <code-block lang="java" src="regions/close-and-notice-a-close-refused-packet.java" collapsible="true" collapsed-title="The packet LoginRefused"/>

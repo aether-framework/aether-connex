@@ -15,10 +15,15 @@
     <description>Emits a readable codec's read half from an annotated packet. Registration stays the developer's line.</description>
 
     <dependencies>
+        <!--
+          An ordinary (compile) dependency, not provided: the processor loads the annotation types
+          of the API while it runs, and a build that puts this artifact under annotationProcessorPaths
+          resolves its compile dependencies onto the processor path and leaves provided ones out.
+          With provided, that build failed with NoClassDefFoundError for PacketType.
+        -->
         <dependency>
             <groupId>de.splatgames.aether.connex</groupId>
             <artifactId>aether-connex-api</artifactId>
-            <scope>provided</scope>
         </dependency>
     </dependencies>
 

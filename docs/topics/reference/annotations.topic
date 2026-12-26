@@ -77,6 +77,8 @@
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5006">AC5006</a></td><td>The phase name is empty, or has a space or an invisible character</td><td>Use the name of the declared phase</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5025">AC5025</a></td><td>The type of a component is private</td><td>Make it at least package-private</td></tr>
             <tr><td><a href="diagnostic-codes.topic" anchor="ac5026">AC5026</a></td><td><code>@ListenerAdapter</code> on something other than an interface</td><td>Put it on the interface</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5027">AC5027</a></td><td>The packet or the listener interface is private, or sits inside a private type</td><td>Make it at least package-private</td></tr>
+            <tr><td><a href="diagnostic-codes.topic" anchor="ac5028">AC5028</a></td><td>A method of a <code>@ListenerAdapter</code> interface returns a value</td><td>Make it <code>void</code> or give it a <code>default</code> body</td></tr>
         </table>
         <p>A phase that no protocol declares is found when the protocol is built.</p>
     </chapter>

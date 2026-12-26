@@ -48,6 +48,11 @@ While you work, run less:
 `-o` holds Maven offline; nothing in the reactor needs the network once your local repository has
 the build's plugins.
 
+To fuzz instead of replaying the committed inputs, select one `@FuzzTest` and add `-Pfuzz`, for example
+`mvn -B -o -Pfuzz -pl aether-connex-codec -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='BufferFuzzTest#everyBufferReadOfArbitraryBytesReturnsAValueOrRaisesADeclaredViolation' -Djazzer.max_duration=10m`;
+an input that finds something lands below `src/test/resources` and belongs in your commit, the working corpus in
+`.cifuzz-corpus/` does not.
+
 ---
 
 ## 📐 The rules the build enforces

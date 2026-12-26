@@ -7,6 +7,7 @@ import de.splatgames.aether.connex.api.diagnostic.DiagnosticCode;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
@@ -66,9 +67,12 @@ class BufferFuzzTest {
 
     private static final Codec<Number> TAGGED_NUMBER = taggedNumberCodec();
 
+    private static final Codec<Map<Spot, String>> SPOTS = spotsCodec();
+
     private static final List<Target> COMPOSED_DECODES = List.of(
             new Target("a record of a list, a map and an optional", ENVELOPE::decode),
-            new Target("a union tagged by an enum ordinal", TAGGED_NUMBER::decode));
+            new Target("a union tagged by an enum ordinal", TAGGED_NUMBER::decode),
+            new Target("a map keyed by a record of two numbers", SPOTS::decode));
 
     @FuzzTest
     void everyBufferReadOfArbitraryBytesReturnsAValueOrRaisesADeclaredViolation(final byte @NotNull [] data) {
@@ -123,6 +127,40 @@ class BufferFuzzTest {
                 .hasMessageContaining("returned null");
     }
 
+    /**
+     * A map whose keys are records rather than strings is told apart by the encodings of its keys, so
+     * what it decodes must write back as exactly the bytes it was read from: one key fewer, or two
+     * keys of one encoding, would show as a shorter or a different run of bytes.
+     *
+     * @param data the bytes to read
+     */
+    @FuzzTest(maxDuration = "30s")
+    void aMapKeyedByARecordWritesBackTheBytesItWasReadFrom(final byte @NotNull [] data) {
+        final ByteBuf bytes = Unpooled.wrappedBuffer(data);
+        final ByteBuf written = Unpooled.buffer();
+        try {
+            final Map<Spot, String> spots;
+            try {
+                spots = SPOTS.decode(PacketBuffer.wrapping(bytes));
+            } catch (final ProtocolViolationException violation) {
+                if (!DECODE_TIME_CODES.contains(violation.code())) {
+                    throw new AssertionError("a map keyed by a record raised " + violation.code()
+                            + ", which no decode of arbitrary bytes may produce, for " + hex(data), violation);
+                }
+                return;
+            }
+            SPOTS.encode(PacketBuffer.wrapping(written), spots);
+            final int read = data.length - bytes.readableBytes();
+            if (!Unpooled.wrappedBuffer(data, 0, read).equals(written)) {
+                throw new AssertionError("a map keyed by a record decoded from " + hex(data)
+                        + " wrote back " + hex(ByteBufUtil.getBytes(written)));
+            }
+        } finally {
+            written.release();
+            bytes.release();
+        }
+    }
+
     private static void driveEach(final @NotNull List<Target> targets, final byte @NotNull [] data) {
         for (final Target target : targets) {
             final ByteBuf bytes = Unpooled.wrappedBuffer(data);
@@ -163,6 +201,15 @@ class BufferFuzzTest {
     }
 
     @NotNull
+    private static Codec<Map<Spot, String>> spotsCodec() {
+        final Codec<Integer> number = CodecCombinators.declaring(Codecs.VAR_INT, 1);
+        return CodecCombinators.map(
+                CodecCombinators.record2(number, Spot::column, number, Spot::row, Spot::new),
+                CodecCombinators.declaring(Codecs.string(MAX_ATTRIBUTE_NAME_BYTES), 1),
+                MAX_MAP_ENTRIES);
+    }
+
+    @NotNull
     private static Codec<Number> taggedNumberCodec() {
         final Map<NumberKind, CodecCombinators.UnionCase<? extends Number>> cases = Map.of(
                 NumberKind.WHOLE,
@@ -180,6 +227,12 @@ class BufferFuzzTest {
     private record Envelope(@NotNull List<Integer> ids,
                             @NotNull Map<String, Integer> attributes,
                             @NotNull Optional<String> label) {
+    }
+
+    /**
+     * A key that is not {@link Comparable}, with the hash code a record of two numbers gets.
+     */
+    private record Spot(int column, int row) {
     }
 
     private enum Tag {

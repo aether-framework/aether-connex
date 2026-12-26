@@ -105,8 +105,9 @@ import org.jetbrains.annotations.NotNull;
  * name, so no single length-prefixed field can carry more than that prefix can name - that refusal
  * happens at the write. It bounds one field at a time, not the packet as a whole: nothing here stops
  * an implementation from calling {@code writeByteArray} a hundred times, each individually within
- * the per-field limit. The size of the whole frame is a limit the framing layer applies, and no unit
- * has built that layer yet.
+ * the per-field limit. The size of the whole frame is a limit the framing layer applies: each end
+ * is built with a largest frame length, the writing end refuses a packet whose frame would be longer,
+ * and the reading end refuses such a frame from its peer with {@code AC2011}.
  *
  * <h2>Why this is not sealed</h2>
  *

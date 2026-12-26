@@ -63,6 +63,12 @@ final class ProcessorHarness {
 
     static Compilation compile(final Path work, final String sourceDirectory, final Source... sources)
             throws IOException {
+        return compile(work, sourceDirectory, List.of(), sources);
+    }
+
+    static Compilation compile(final Path work, final String sourceDirectory,
+                               final List<String> extraOptions, final Source... sources)
+            throws IOException {
         final JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertThat(compiler)
                 .as("these checks need a JDK, because what is under test is what javac does once the "
@@ -81,10 +87,11 @@ final class ProcessorHarness {
 
         try (StandardJavaFileManager manager =
                      compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
-            final List<String> options = List.of(
+            final List<String> options = new ArrayList<>(List.of(
                     "-classpath", System.getProperty("java.class.path"),
                     "-s", generated.toString(),
-                    "-d", classes.toString());
+                    "-d", classes.toString()));
+            options.addAll(extraOptions);
             final JavaCompiler.CompilationTask task = compiler.getTask(
                     null, manager, diagnostics, options, null, manager.getJavaFileObjectsFromPaths(files));
             task.setProcessors(List.of(new PacketProcessor()));

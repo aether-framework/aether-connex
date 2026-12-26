@@ -37,8 +37,8 @@
             connection, and with the other two it sees nothing.</p>
         <p>With <code>close()</code>, the text of <code>AC4010</code> names the packet id. The phase and the direction follow in
             parentheses:</p>
-        <code-block lang="plain text">Packet id 1 is registered in neither this phase nor this direction,
-and this phase closes on a packet it does not expect.</code-block>
+        <code-block lang="plain text">Packet id 1 is not registered in this phase and direction, and this
+phase closes on a packet it does not expect.</code-block>
     </chapter>
     <chapter title="The right policy for a phase" id="choose-a-policy">
         <p>Keep <code>close()</code> unless you know an honest peer that sends such packets. A peer that is out of step stays out of step, and before the login it can be a stranger.</p>

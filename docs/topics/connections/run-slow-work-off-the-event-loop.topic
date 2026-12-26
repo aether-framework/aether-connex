@@ -50,7 +50,8 @@
         <p>In a listener of an offloaded phase, call <code>requestPhase</code>, not <code>enterPhase</code>. <code>enterPhase</code> throws a
             <code>PhaseBoundaryRefusedException</code> with <a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a>, and the
             connection stays in the old phase.</p>
-        <p>Move first, then answer. The event loop can read a packet between <code>requestPhase</code> and <code>send</code>. If the answer went first, the reading of a fast station could arrive in <code>login</code> and
+        <p>To answer and move in one step, call <code>sendAndRequestPhase</code>, as in
+            <a href="move-to-the-next-phase.topic" anchor="move-from-another-thread">Move from another thread</a>. With two calls, move first, then answer. The event loop can read a packet between <code>requestPhase</code> and <code>send</code>. If the answer went first, the reading of a fast station could arrive in <code>login</code> and
             <a href="packets-that-do-not-belong.topic">close the connection</a>.</p>
         <p>So the table registers <code>LoginAccepted</code> in <code>reporting</code>,
             and with the same id in <code>login</code>, because the station is still there when the answer arrives.</p>

@@ -29,19 +29,30 @@ import java.lang.annotation.Target;
  * <p>{@link de.splatgames.aether.connex.api.protocol.PhaseId} is none of those things - it is a
  * final class with a validating factory - so {@link #phase()} is the name rather than the identity,
  * and the identity is produced by
- * {@link de.splatgames.aether.connex.api.protocol.PhaseId#of(java.lang.String)} where the
- * registration is generated. That call is also where a name {@code PhaseId} refuses is refused: an
- * empty name, or one carrying whitespace, a control character, a format character or an unpaired
- * surrogate. No annotation element can refuse those at the declaration, which is a property of
- * {@code PhaseId} rather than a gap here.
+ * {@link de.splatgames.aether.connex.api.protocol.PhaseId#of(java.lang.String)} in the generated
+ * codec's {@code phase()}. The annotation processor in {@code aether-connex-apt} calls the same
+ * method while it compiles, so a name {@code PhaseId} refuses - an empty name, or one carrying
+ * whitespace, a control character, a format character or an unpaired surrogate - is refused with
+ * {@code AC5006} at the declaration. No annotation element can refuse those by itself, which is a
+ * property of {@code PhaseId} rather than a gap here.
  *
  * <h2>What this annotation does not name</h2>
  *
  * <p>A registration has six parts: a phase, a direction, an id, the packet type, the listener
  * interface and a codec. This annotation names the phase, the direction and - by sitting on it -
  * the packet type. The id, the listener and the codec are not here, and nothing in this package
- * assigns an id: whatever builds the registration from this declaration has to supply one by some
- * means outside this annotation's own element list, because no element here is a candidate for it.
+ * assigns an id.
+ *
+ * <h2>What is generated from it, and what stays handwritten</h2>
+ *
+ * <p>The annotation processor in {@code aether-connex-apt} writes one class beside the packet, named
+ * after it with {@code Codec} appended - {@code Outer_InnerCodec} for a packet nested in
+ * {@code Outer} - with a {@code phase()}, a {@code direction()} and a {@code codec()} that reads the
+ * fields its {@link Wire} and {@link Element} annotations describe. Two things stay handwritten: the
+ * packet's {@code write}, which nothing compares with the annotations, and the registration in the
+ * {@code PacketRegistry}, which names the id and the listener and calls those three methods. A packet
+ * the generated class cannot name - a record declared {@code private}, or nested in something
+ * private - is refused with {@code AC5027}.
  *
  * <h2>Retention</h2>
  *
@@ -50,7 +61,7 @@ import java.lang.annotation.Target;
  * looks it up reflectively at runtime. That keeps the statement in
  * {@code de.splatgames.aether.connex.api.packet}'s own documentation true - which phase and
  * direction a packet belongs to is settled where it is registered, and this annotation is read to
- * write that registration rather than consulted in place of it.
+ * generate the codec that registration uses rather than consulted in place of it.
  *
  * {@snippet lang=java :
  * import de.splatgames.aether.connex.api.packet.Packet;
@@ -72,6 +83,10 @@ import java.lang.annotation.Target;
  *         listener.onLoginRequest(this);
  *     }
  * }
+ *
+ * // The processor generates LoginRequestCodec; the registration stays your line:
+ * registry.register(LoginRequestCodec.phase(), LoginRequestCodec.direction(), 0x00,
+ *         LoginRequest.class, LoginListener.class, LoginRequestCodec.codec());
  * }
  *
  * @author Erik Pförtner

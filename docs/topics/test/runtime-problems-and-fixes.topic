@@ -14,7 +14,7 @@
             is</a>.</p>
         <p>The first of the two pages also has the messages of a program that cannot connect at all.</p>
     </chapter>
-    <chapter title="AC4010 Packet id 1 is registered in neither this phase nor this direction" id="ac4010">
+    <chapter title="AC4010 Packet id 1 is not registered in this phase and direction" id="ac4010">
         <p>A packet arrived that the current <tooltip term="phase">phase</tooltip> does not know, and the connection closed. The
             parentheses at the end of the message name the phase, the <tooltip term="direction">direction</tooltip>, and the
             <tooltip term="packet id">packet id</tooltip>. Look for this id in the <code>register</code> calls of your protocol, or
@@ -142,7 +142,7 @@
     </chapter>
     <chapter title="Another code" id="another-code">
         <p>All codes with their messages are in the <a href="diagnostic-codes.topic">list of diagnostic codes</a>. Codes from
-            <code>AC1000</code> to <code>AC1020</code>, from <code>AC5000</code> to <code>AC5026</code>, and <code>AC2009</code> and
+            <code>AC1000</code> to <code>AC1020</code>, from <code>AC5000</code> to <code>AC5028</code>, and <code>AC2009</code> and
             <code>AC2013</code> come from <a href="protocol-definition-problems.topic">the definition of your protocol</a>.</p>
         <p><code>AC3000</code> to <code>AC3006</code> belong to <a href="encryption-problems.topic">encryption and compression</a>.
             <code>AC6000</code> comes from the migration of a packet.</p>

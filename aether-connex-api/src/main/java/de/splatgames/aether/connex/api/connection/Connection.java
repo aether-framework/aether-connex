@@ -5,6 +5,7 @@ import de.splatgames.aether.connex.api.protocol.PhaseId;
 import org.jetbrains.annotations.NotNull;
 
 import java.net.SocketAddress;
+import java.util.Objects;
 
 /**
  * One live conversation with a peer, as the application sees it.
@@ -46,6 +47,16 @@ import java.net.SocketAddress;
  * That is what lets a packet belonging to the phase being left and the change that follows it stay
  * in that order on the wire however many threads were involved in asking for either.
  *
+ * <p>{@link #close()} is ordered by the same rule as well: a packet handed to {@code send} by
+ * another thread before a listener on the event loop closes the connection is written before the
+ * close, not discarded by it.
+ *
+ * <p>What this rule does not order is the peer's packets. A call made from outside the event loop
+ * is carried out when the loop gets to it, and the loop may read the peer's next packet between two
+ * such calls, even two calls made one right after the other by the same thread. A thread that has
+ * to send the last packet of a phase and move into the next one with nothing read in between uses
+ * {@link #sendAndRequestPhase(Packet, PhaseId)}, which makes both one step.
+ *
  * <p>This is an obligation every implementation of this interface carries, for both methods and not
  * only for {@code send}. A user writing a test double against this interface is bound by the same
  * sentence, and a double whose sends can overtake each other, or whose phase changes can overtake a
@@ -69,7 +80,11 @@ import java.net.SocketAddress;
  * implementation picks a bound of its own, documents what it picked, and closes the connection once
  * that bound elapses whether or not every packet handed to {@code send} actually left. Whether the
  * peer reads whatever did leave is not something any close can promise either way - the bytes have
- * left, and what happens to them afterwards belongs to the network.
+ * left, and what happens to them afterwards belongs to the network. What an implementation does
+ * promise is not to throw them away itself: the connection this framework ships shuts its output
+ * down once the last packet has left and reads and discards what the peer still sends until the peer
+ * closes or a second bound elapses, because closing a socket with unread bytes of the peer resets
+ * the connection, and a reset can make the peer's system drop packets that had already arrived.
  *
  * <p>{@code close} returns once the close has been requested rather than once it has completed. A
  * caller that has to know it has finished registers a listener; there is no second way to find out,
@@ -170,6 +185,12 @@ public interface Connection {
      * as a packet listener that throws already closes the connection elsewhere in this framework, so
      * it is reported rather than silently swallowed.
      *
+     * <p>The same holds for every other {@link RuntimeException} raised while the packet is
+     * written - by the packet's own {@code write}, for example a {@link NullPointerException} for a
+     * {@code null} component, or by its codec: on the event loop it comes back out of this call, and
+     * from any other thread it is reported through the connection and closes it. No packet that
+     * failed to be written is dropped while the connection carries on.
+     *
      * <p>A send on a connection that has already closed is discarded and does not throw, for the
      * reason this interface's "Closing" section gives, and that discard rule is checked first: it
      * wins over the paragraph above rather than racing it.
@@ -217,9 +238,12 @@ public interface Connection {
      * packet handed to {@code send} before this call is written in the phase being left and one
      * handed to it afterwards in the phase being entered. What such a call cannot have is a position
      * in the incoming stream - packets that arrive between the call and the loop running it are read
-     * against the phase that was still in force, whichever ones those turn out to be. A change that
-     * has to fall after a particular packet is asked for from the listener handling that packet, and
-     * from nowhere else.
+     * against the phase that was still in force, whichever ones those turn out to be. A
+     * {@code send} and this call made one after the other from such a thread are two separate steps
+     * of the loop, and the peer's answer to the packet can be read between them, in the phase being
+     * left; {@link #sendAndRequestPhase(Packet, PhaseId)} makes the two one step. A change that has
+     * to fall after a particular packet of the peer is asked for from the listener handling that
+     * packet, and from nowhere else.
      *
      * <p>Only a transition the protocol declared may be taken, and a transition is directional: that
      * a definition allows {@code login} to be followed by {@code play} says nothing about the
@@ -339,6 +363,13 @@ public interface Connection {
      * peer and lets the peer's next packet arrive after it, rather than moving under packets that
      * are already out.
      *
+     * <p>That answer and this call are two steps of the event loop when they are made from such a
+     * listener, or from any thread that is not the loop: the loop can write the answer, read the
+     * peer's next packet in the phase being left, and only then move - and a peer that waited for
+     * the answer, as it should, is then refused because its packet was read in the wrong phase.
+     * {@link #sendAndRequestPhase(Packet, PhaseId)} sends the answer and makes the move as one step,
+     * with nothing read in between, and is what such a conversation calls instead of the two.
+     *
      * <p>The default implementation is {@link #enterPhase(PhaseId)}, which is correct for every
      * implementation that never hands a packet to another thread: there is no thread for the
      * refusal to fire on, so the two methods are the same call. An implementation that does offload
@@ -350,6 +381,51 @@ public interface Connection {
      */
     default void requestPhase(final @NotNull PhaseId phase) {
         enterPhase(phase);
+    }
+
+    /**
+     * Sends the last packet of a phase and moves this connection into the next one, as one step.
+     *
+     * <p>The packet is encoded and written in the phase being left, the move is made right after it,
+     * and no packet of the peer is read in between. That is what a conversation needs whose peer
+     * waits for an answer and sends its next packet in the next phase: called separately from a
+     * thread that is not the connection's event loop, {@link #send(Packet)} and
+     * {@link #requestPhase(PhaseId)} are two steps of that loop, and the peer's next packet can be
+     * read between them, in the phase being left, which refuses it.
+     *
+     * {@snippet lang=java :
+     * // In a listener of a phase declared ORDERED_OFFLOAD, or on any thread of the application:
+     * connection.sendAndRequestPhase(new Welcome(), PhaseId.of("open"));
+     * }
+     *
+     * <p>Called from the connection's own event loop, this is {@code send(last)} followed by
+     * {@code requestPhase(next)}, and a refusal of either is thrown here as those two methods
+     * throw it; the move is not made if the packet could not be written. Called from any other
+     * thread, both are handed to the loop as one step, ordered against other calls as
+     * {@link #send(Packet)} is, and a refusal of either is reported through the connection and
+     * closes it. Like {@link #requestPhase(PhaseId)}, this may be called from a listener of a phase
+     * declared {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD}. Called
+     * on a connection that has already closed it is discarded and does not throw.
+     *
+     * <p>The default implementation calls {@code send(last)} and then {@code requestPhase(next)},
+     * which is correct for every implementation that carries out both on the calling thread. An
+     * implementation that hands them to another thread overrides this with one step.
+     *
+     * @param last the packet to write in the phase being left
+     * @param next the phase to move into once it has been written, which this connection's protocol
+     *             must declare as one that may follow the phase the connection is in
+     * @throws NullPointerException     if either argument is {@code null}
+     * @throws IllegalArgumentException if the packet is not registered for the phase being left or
+     *                                  the transition is not declared, when this call was made from
+     *                                  the connection's own event loop; from any other thread the
+     *                                  same mistake closes the connection instead of throwing here
+     * @since 0.1.1
+     */
+    default void sendAndRequestPhase(final @NotNull Packet<?> last, final @NotNull PhaseId next) {
+        Objects.requireNonNull(last, "last");
+        Objects.requireNonNull(next, "next");
+        send(last);
+        requestPhase(next);
     }
 
     /**
@@ -377,7 +453,8 @@ public interface Connection {
      * Closes this connection.
      *
      * <p>Idempotent, safe from any thread, and asynchronous: it returns once the close has been
-     * requested. Packets already handed to {@link #send(Packet)} are written first, and the
+     * requested. Packets already handed to {@link #send(Packet)} are written first, also those
+     * another thread handed over just before a listener on the event loop called this, and the
      * listeners registered with {@link #onClose(CloseListener)} run exactly once. The full sentence
      * is in this interface's "Closing" section.
      */

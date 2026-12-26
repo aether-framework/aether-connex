@@ -60,8 +60,10 @@
             <tr><td>Event loop threads of a server</td><td>twice the processors, the default of Netty</td></tr>
             <tr><td>Event loop threads of a client</td><td>1 for each connection</td></tr>
             <tr><td>Threads of a server for offloaded phases</td><td>twice the processors</td></tr>
+            <tr><td>Threads of a client for offloaded phases</td><td>1 for each connection</td></tr>
             <tr><td>Wait for the connection of a client</td><td>30 seconds, the default of Netty</td></tr>
             <tr><td>Wait of <code>close()</code> for packets already sent</td><td>up to 2 seconds</td></tr>
+            <tr><td>Wait of <code>close()</code> for the peer to close its side, after the last packet has left</td><td>up to 2 seconds</td></tr>
         </table>
         <p>Nothing else has a time limit. The library does not close a silent connection, does not limit the number of connections, and
             does not reconnect. <a href="detect-a-silent-peer.topic">Detect a silent peer</a> shows how a protocol does the first of these.</p>

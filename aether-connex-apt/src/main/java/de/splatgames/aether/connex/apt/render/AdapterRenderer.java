@@ -38,19 +38,49 @@ public final class AdapterRenderer {
     }
 
     /**
-     * Renders the adapter for one listener interface.
+     * Renders the adapter for one top-level listener interface.
+     *
+     * <p>The adapter is named {@code simpleName + }{@link #SUFFIX} and implements the interface by
+     * its simple name, which is right only for an interface that is not nested in another type.
+     * {@link #render(String, String, String, List)} names both explicitly and is what the processor
+     * uses.
      *
      * @param packageName the package the interface is in, or the empty string for the default one
      * @param simpleName  the interface's own simple name
-     * @param methods     the methods it declares itself, already rendered as signatures
+     * @param methods     the methods the adapter implements, already rendered as signatures
      * @return the source of the adapter class
      * @throws NullPointerException if any argument is {@code null}
      */
     public static @NotNull String render(final @NotNull String packageName,
                                          final @NotNull String simpleName,
                                          final @NotNull List<String> methods) {
+        return render(packageName, simpleName + SUFFIX, simpleName, methods);
+    }
+
+    /**
+     * Renders the adapter for one listener interface, nested or not.
+     *
+     * <p>The interface is named as a file in its package names it, because an interface
+     * nested in {@code Outer} is not in scope by its simple name in a file of its own. The adapter's
+     * own name is chosen by the caller, so codecs and adapters can share one way of flattening a
+     * nested name.
+     *
+     * @param packageName     the package the interface is in, or the empty string for the default one
+     * @param adapterName     the simple name of the adapter class to declare
+     * @param implementedName the interface as a file in its package names it: its simple name, or
+     *                        {@code Outer.Inner} for an interface nested in {@code Outer}
+     * @param methods         every method the adapter implements, already rendered as signatures
+     * @return the source of the adapter class
+     * @throws NullPointerException if any argument is {@code null}
+     * @since 0.1.1
+     */
+    public static @NotNull String render(final @NotNull String packageName,
+                                         final @NotNull String adapterName,
+                                         final @NotNull String implementedName,
+                                         final @NotNull List<String> methods) {
+        final String simpleName = implementedName.substring(implementedName.lastIndexOf('.') + 1);
         final StringBuilder out = new StringBuilder();
-        out.append("// Generated from ").append(simpleName).append(" by ")
+        out.append("// Generated from ").append(implementedName).append(" by ")
                 .append("de.splatgames.aether.connex.apt.PacketProcessor.").append(NEW_LINE)
                 .append("// Edit that interface and recompile; what is written here is replaced.")
                 .append(NEW_LINE).append(NEW_LINE);
@@ -62,7 +92,7 @@ public final class AdapterRenderer {
         // necessarily the person who asked for the adapter.
         out.append("/**").append(NEW_LINE)
                 .append(" * Implements ").append(simpleName).append(" with an empty body for every ")
-                .append("method it declares.").append(NEW_LINE)
+                .append("abstract method it declares or inherits.").append(NEW_LINE)
                 .append(" *").append(NEW_LINE)
                 .append(" * <p>A packet added to this phase later compiles against this class and does ")
                 .append("not compile").append(NEW_LINE)
@@ -71,8 +101,8 @@ public final class AdapterRenderer {
                 .append(" * written for, silently, because a listener that does nothing looks like one ")
                 .append("that decided to.").append(NEW_LINE)
                 .append(" */").append(NEW_LINE);
-        out.append("public class ").append(simpleName).append(SUFFIX)
-                .append(" implements ").append(simpleName).append(" {").append(NEW_LINE);
+        out.append("public class ").append(adapterName)
+                .append(" implements ").append(implementedName).append(" {").append(NEW_LINE);
         for (final String method : methods) {
             out.append(NEW_LINE)
                     .append("    @Override").append(NEW_LINE)

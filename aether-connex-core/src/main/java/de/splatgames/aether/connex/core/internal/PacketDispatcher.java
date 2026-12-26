@@ -18,6 +18,7 @@ import de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.concurrent.EventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -160,6 +161,15 @@ import java.util.Objects;
  * Netty's own exception in neither family, and it is reported as itself for the same reason the
  * first six are: a connection whose packets cannot reach the thread that was to handle them is over,
  * and wrapping the refusal would only hide which pool refused it.
+ *
+ * <p>Where this dispatcher is the last handler of the pipeline, nothing behind it would take what it
+ * reports, and Netty's tail would log it as an exception nobody handled, with its stack trace. A
+ * {@link ProtocolViolationException} - this class's own or one a handler ahead of it raised - is
+ * therefore written as one line by {@link ViolationReporter} instead, naming its code, the remote
+ * address and the phase. A handler the application installed behind this one is handed every
+ * failure as before, and every failure that is not a violation still travels on to the tail. On an
+ * {@link EmbeddedChannel}, whose tail logs nothing and keeps the failure for a test to read, a
+ * violation travels on to the tail as well.
  *
  * <p>One failure does not end it. {@code AC4012} - the refusal a listener of an offloaded phase gets
  * when it asks its connection to change phase - is thrown at that listener, and if the listener does
@@ -388,6 +398,17 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private boolean refused;
 
     /**
+     * Whether the connection has been closed by its own side, through
+     * {@link de.splatgames.aether.connex.api.connection.Connection#close()}.
+     *
+     * <p>Read and written on one event loop and never shared, so it is a plain field. Kept apart from
+     * {@link #refused} because nothing has gone wrong: the application decided to close, and from then
+     * on no frame is decoded and no packet reaches a listener, while the close itself may still be
+     * waiting for an answer to leave.
+     */
+    private boolean stopped;
+
+    /**
      * How many more unexpected packets this connection will write a log line about.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -603,6 +624,19 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Stops handing packets to listeners, because the connection is being closed by its own side.
+     *
+     * <p>Every frame that arrives from now on is released without being decoded, including the
+     * frames of the read that is being delivered when this is called - the read that carried the
+     * packet whose listener closed. Nothing is reported and nothing else changes: the phase stays
+     * what it was, and {@link #refused()} still answers whether something went wrong. Called on the
+     * connection's own event loop; a second call does nothing more.
+     */
+    public void stopDelivering() {
+        this.stopped = true;
+    }
+
+    /**
      * Moves this connection into another phase, resolving everything the per-packet path will read.
      *
      * <p>The index, the phase's declared attributes and the listener are all worked out here, which
@@ -657,7 +691,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             return;
         }
         try {
-            if (!this.refused) {
+            if (!this.refused && !this.stopped) {
                 dispatch(ctx, frame);
             }
         } finally {
@@ -705,7 +739,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
                 return;
             }
-            final Packet<?> packet = codec.decode(buffer);
+            final Packet<?> packet = decodeNamingThePacket(codec, buffer, dispatchPhase, packetId);
             if (packet == null) {
                 throw new NullPointerException(
                         "The codec " + codec + " registered for packet id " + packetId
@@ -728,6 +762,56 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         } catch (final Throwable failure) {
             end(ctx, failure);
         }
+    }
+
+    /**
+     * Decodes one packet, and gives a violation the codec raised without naming the packet the
+     * phase, direction and id this dispatcher read it under.
+     *
+     * <p>A {@link PacketBuffer} cannot know which packet it is reading, so a bounded read that
+     * refuses a field raises a violation with no {@linkplain ProtocolViolationException#context()
+     * context}, and so does a combinator that refuses a value. This is the one place that knows all
+     * three, so the violation is raised again here with the same code and sentence, the context
+     * added and the original kept as the cause. A violation that already names a packet is passed on
+     * as it is: whoever raised it chose what it names.
+     *
+     * @param codec         the codec registered for the id
+     * @param buffer        the view of the frame, positioned after the id
+     * @param dispatchPhase the phase this frame's dispatch was resolved against
+     * @param packetId      the id the frame carried
+     * @return what the codec decoded, unchecked
+     * @throws ProtocolViolationException what the codec raised, with the packet named where it was
+     *                                    not
+     */
+    private @Nullable Packet<?> decodeNamingThePacket(final @NotNull Codec<? extends Packet<?>> codec,
+                                                      final @NotNull PacketBuffer buffer,
+                                                      final @NotNull PhaseId dispatchPhase,
+                                                      final int packetId) {
+        try {
+            return codec.decode(buffer);
+        } catch (final ProtocolViolationException violation) {
+            if (violation.context().isPresent()) {
+                throw violation;
+            }
+            throw new ProtocolViolationException(violation.code(), sentenceOf(violation),
+                    dispatchPhase, this.direction, packetId, violation);
+        }
+    }
+
+    /**
+     * Returns the sentence a violation without a context was raised with, without the code its
+     * message starts with.
+     *
+     * @param violation a violation whose context is empty
+     * @return the caller's own sentence, or the whole message if it does not start with the code
+     */
+    private static @NotNull String sentenceOf(final @NotNull ProtocolViolationException violation) {
+        final String message = Objects.requireNonNull(violation.getMessage(), "message");
+        final String prefix = violation.code() + " ";
+        if (message.startsWith(prefix) && message.length() > prefix.length()) {
+            return message.substring(prefix.length());
+        }
+        return message;
     }
 
     /**
@@ -771,8 +855,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                     "This connection has handed "
                             + OrderedOffloadDispatcher.MAX_PENDING_PACKETS_PER_CONNECTION
                             + " packets of phase " + dispatchPhase.name()
-                            + " to the thread that handles them and none of them has been handled "
-                            + "yet, so packet id " + packetId + " is refused rather than queued "
+                            + " to the thread that handles them that are still waiting to be handled, "
+                            + "so packet id " + packetId + " is refused rather than queued "
                             + "behind them.",
                     dispatchPhase, this.direction, packetId);
         }
@@ -965,8 +1049,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         switch (dispatchPolicy) {
             case UnexpectedPacketPolicy.Close ignored -> end(ctx, new ProtocolViolationException(
                     Diagnostics.PACKET_NOT_REGISTERED_IN_PHASE,
-                    "Packet id " + packetId + " is registered in neither this phase nor this "
-                            + "direction, and this phase closes on a packet it does not expect.",
+                    "Packet id " + packetId + " is not registered in this phase and direction, and "
+                            + "this phase closes on a packet it does not expect.",
                     dispatchPhase, this.direction, packetId));
             case UnexpectedPacketPolicy.Drop ignored -> {
                 // The whole frame is discarded by the caller's release. Nothing else is owed: the
@@ -1106,8 +1190,47 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             return;
         }
         ctx.channel().config().setAutoRead(false);
-        ctx.fireExceptionCaught(cause);
+        announce(ctx, cause);
         ctx.close();
+    }
+
+    /**
+     * Passes a failure on to the handlers behind this one, the way any failure travels a pipeline.
+     *
+     * <p>A {@link ProtocolViolationException}, raised here or by any handler ahead of this one, is
+     * reported here as one line by {@link ViolationReporter} instead when this dispatcher is the last
+     * handler of the pipeline: nothing behind it would take the violation, and Netty's tail of the
+     * pipeline would log it as an exception nobody handled, with its whole stack trace, which reads
+     * like a bug where a peer only sent something the protocol does not allow. A handler the
+     * application installed behind this one is handed every failure, a violation as well, and decides
+     * what to do with it. Every other failure is passed on as before.
+     *
+     * <p>An {@link EmbeddedChannel} is the exception: its tail logs nothing and keeps the failure for
+     * {@link EmbeddedChannel#checkException()}, which is how a test reads it, so a violation is passed
+     * on to it as before.
+     *
+     * @param ctx   the context of this dispatcher's own connection
+     * @param cause what went wrong
+     */
+    @Override
+    public void exceptionCaught(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+        announce(ctx, cause);
+    }
+
+    /**
+     * Passes a failure on to the next handler, or reports a violation as one line where no next
+     * handler of the application's own exists.
+     *
+     * @param ctx   the context of this dispatcher's own connection
+     * @param cause what went wrong
+     */
+    private void announce(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+        if (cause instanceof final ProtocolViolationException violation && ctx.pipeline().last() == this
+                && !(ctx.channel() instanceof EmbeddedChannel)) {
+            ViolationReporter.report(ctx.channel().remoteAddress(), this.phase, violation);
+            return;
+        }
+        ctx.fireExceptionCaught(cause);
     }
 
     /**

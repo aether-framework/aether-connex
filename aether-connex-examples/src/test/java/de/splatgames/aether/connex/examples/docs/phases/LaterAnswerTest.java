@@ -70,6 +70,20 @@ class LaterAnswerTest {
     }
 
     @Test
+    void noStationIsRefusedWhenAThreadOfTheApplicationAnswersInOneStep() throws Exception {
+        try (ExecutorService operators = Executors.newFixedThreadPool(4)) {
+            assertThat(loginsWithoutAStoredReading(LaterAnswer.createForOneStep(false),
+                    connection -> operators.execute(() -> LaterAnswer.acceptInOneStep(connection)))).isZero();
+        }
+    }
+
+    @Test
+    void noStationIsRefusedWhenAnOffloadedListenerAnswersInOneStep() throws Exception {
+        assertThat(loginsWithoutAStoredReading(LaterAnswer.createForOneStep(true), LaterAnswer::acceptInOneStep))
+                .isZero();
+    }
+
+    @Test
     void theStationMovesInItsListenerAsUsual() throws Exception {
         final BlockingQueue<String> collector = new LinkedBlockingQueue<>();
         final BlockingQueue<Integer> stored = new LinkedBlockingQueue<>();

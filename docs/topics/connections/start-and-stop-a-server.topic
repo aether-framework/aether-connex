@@ -27,8 +27,8 @@
     </chapter>
     <chapter title="Stop without losing the last packets" id="stop">
         <p><code>close()</code> on the server stops accepting and closes every connection. Packets that you sent before still leave, for which each
-            connection has up to two seconds. The call itself does not wait for any of this. If the program ends right after
-            it, those packets are lost.</p>
+            connection has up to two seconds. Then it waits up to two more seconds for the peer to close its side.</p>
+        <p>The call itself does not wait for any of this. If the program ends right after it, those packets are lost.</p>
         <p>So wait until each connection has ended, with a limit. These methods complete the class <code>CollectorServer</code>:</p>
         <code-block lang="java" src="regions/start-and-stop-a-server-stop.java"/>
         <p>A connection can also arrive while the server stops. After <code>stopping</code> is set, <code>admit</code> takes no new one, so
