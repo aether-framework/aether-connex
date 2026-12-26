@@ -388,6 +388,17 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private boolean refused;
 
     /**
+     * Whether the connection has been closed by its own side, through
+     * {@link de.splatgames.aether.connex.api.connection.Connection#close()}.
+     *
+     * <p>Read and written on one event loop and never shared, so it is a plain field. Kept apart from
+     * {@link #refused} because nothing has gone wrong: the application decided to close, and from then
+     * on no frame is decoded and no packet reaches a listener, while the close itself may still be
+     * waiting for an answer to leave.
+     */
+    private boolean stopped;
+
+    /**
      * How many more unexpected packets this connection will write a log line about.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -603,6 +614,19 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Stops handing packets to listeners, because the connection is being closed by its own side.
+     *
+     * <p>Every frame that arrives from now on is released without being decoded, including the
+     * frames of the read that is being delivered when this is called - the read that carried the
+     * packet whose listener closed. Nothing is reported and nothing else changes: the phase stays
+     * what it was, and {@link #refused()} still answers whether something went wrong. Called on the
+     * connection's own event loop; a second call does nothing more.
+     */
+    public void stopDelivering() {
+        this.stopped = true;
+    }
+
+    /**
      * Moves this connection into another phase, resolving everything the per-packet path will read.
      *
      * <p>The index, the phase's declared attributes and the listener are all worked out here, which
@@ -657,7 +681,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             return;
         }
         try {
-            if (!this.refused) {
+            if (!this.refused && !this.stopped) {
                 dispatch(ctx, frame);
             }
         } finally {

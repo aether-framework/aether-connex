@@ -1923,6 +1923,12 @@ public final class ConnexChannel {
                 return;
             }
             this.closing = true;
+            // No packet reaches a listener once the application has closed, also not the ones the
+            // same read carried behind the packet whose listener closed.
+            final PhaseSwitch mechanism = this.phaseSwitch;
+            if (mechanism != null) {
+                mechanism.stopDelivering();
+            }
             final ChannelFuture pending = this.lastWrite;
             if (pending == null || pending.isDone()) {
                 this.channel.close();

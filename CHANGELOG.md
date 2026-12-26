@@ -23,6 +23,9 @@ is documented below with the migration path it needs.
 - A few bytes of a frame that wait for the rest of it keep a buffer of their own size. Before, the first bytes of a frame at the end
   of a large read kept the whole read buffer, up to 256 KiB with a frame limit of 1 KiB, for as long as the rest of the frame did not
   come. The frame limit now bounds what such a connection keeps to about twice the limit.
+- In a phase on the event loop, no packet reaches a listener after `Connection.close()`. Before, the packets that came in the same read
+  as the one whose listener closed were still decoded and handed to the listener, and so were packets read while the close waited for an
+  answer to leave.
 
 ## [0.1.0] - 2026-12-18
 
