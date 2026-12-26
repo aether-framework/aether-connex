@@ -111,6 +111,12 @@ is documented below with the migration path it needs.
   also when the first bytes of the peer's TLS record were still waiting behind them. Before, waiting bytes and a TLS handler in the
   handover slot skipped that check. A handover made during the read no longer counts frames that came ahead of the switch packet in
   the same read, so such a switch packet is not refused.
+- A phase with `DispatchMode.ORDERED_OFFLOAD` that is `PLAINTEXT` and has a declared transition into an `ENCRYPTED` phase stops
+  reading from the socket while one of its packets is with the listener, and reads again once the event loop has run what that listener
+  queued before it returned. A handover queued through `channel.eventLoop().execute(...)` has therefore run before anything the peer
+  sent after the switch packet is read, and those bytes go to the handler the handover installed. Before, they were read meanwhile and
+  handled as packets of the plaintext phase, and a ClientHello sent right after the switch packet was read as a frame of that phase.
+  A listener that does not switch lets the connection read on; one that throws ends it as before.
 
 ## [0.1.0] - 2026-12-18
 

@@ -104,6 +104,9 @@ import java.util.Objects;
  * switch packet - from a task on the event loop, as a listener of an offloaded phase must - is
  * refused first if that read produced more than one frame, TLS handler or not: those frames have
  * already been passed on in the clear, and bytes of a record waiting behind them do not change that.
+ * What the peer sends in later reads is not read before such a handover has run: an offloaded
+ * plaintext phase with a declared transition into an encrypted phase stops the connection from
+ * reading while its listener works, until the event loop has run what that listener queued.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already
