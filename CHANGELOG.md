@@ -13,9 +13,19 @@ is documented below with the migration path it needs.
 ### Added
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+- `Connection.sendAndRequestPhase(packet, phase)` sends the last packet of a phase and moves into the next one as one step of the event loop,
+  with no packet of the peer read in between. A listener of an offloaded phase or any other thread uses it to answer a peer that waits for the
+  answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
+  refused with `AC4010` (#30).
 
 ### Fixed
 
+- A packet whose `write` or codec throws anything other than `IllegalArgumentException`, sent from a thread other than the event loop, now closes
+  the connection and is reported through the pipeline. Before, the packet was lost, the connection stayed open, and Netty logged a warning that
+  named neither the packet nor the connection (#13).
+- A `send`, `enterPhase`, `requestPhase` or `close` made on the event loop no longer overtakes a `send`, phase change or close that another thread
+  made before it, as `Connection` documents. Before, a packet sent before a phase change could be encoded in the next phase and close the
+  connection, and a close in a listener could discard a packet another thread had sent just before (#27).
 - The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
   released (#31).
 

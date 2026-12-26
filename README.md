@@ -298,6 +298,7 @@ moment its table is a different table. That is why a listener of an *offloaded* 
 that move where it stands — its packets are being handled off the event loop, and a table swapped
 under a queue of in-flight packets is a race. Such a listener asks for the change instead, with
 `Connection.requestPhase`, and the move happens on the connection's own loop in stream position.
+To answer its peer and move with nothing read in between, it calls `Connection.sendAndRequestPhase`.
 
 **Offloading is opt-in per phase.** Handlers run on the event loop and must not block; a phase that
 declares `ORDERED_OFFLOAD` gets its packets handled on another thread, in order, per connection.

@@ -80,13 +80,17 @@ declared, and this one declares none from "reporting" to "login".</code-block>
         <p>After a connection has closed, a move does nothing.</p>
     </chapter>
     <chapter title="Move from another thread" id="move-from-another-thread">
-        <p>You can also change the phase from any other thread, for example after an operator has approved a station. Call
-            <code>requestPhase</code> first, and then send the answer as a packet of the new phase:</p>
+        <p>You can also change the phase from any other thread, for example after an operator has approved a station. Send the answer and move with
+            one call:</p>
+        <code-block lang="java" src="regions/move-to-the-next-phase-one-step.java"/>
+        <p>The event loop writes the answer in <code>login</code> and moves before it reads the next packet. So the answer needs a place in
+            <code>login</code> only, and a fast station's reading is read in <code>reporting</code>. This call exists since 0.1.1.</p>
+        <p>With two calls, <code>send</code> and <code>requestPhase</code>, the event loop carries them out as two separate tasks. The peer's next
+            packet can arrive between them. If the answer went first, a fast station could send its reading before the collector has moved. That
+            reading would still be read in <code>login</code> and close the connection with <code>AC4010</code>.</p>
+        <p>If you use two calls, call <code>requestPhase</code> first, and then send the answer as a packet of the new phase:</p>
         <code-block lang="java" src="regions/move-to-the-next-phase-later.java"/>
-        <p>Both calls return at once, and the event loop carries them out as two separate tasks. The peer's next packet can arrive between them. If the
-            answer went first, a fast station could send its reading before the collector has moved. That reading would still be read in
-            <code>login</code> and close the connection with <code>AC4010</code>.</p>
-        <p>So register the answer in the new phase. Keep it in the old phase, too, with the same id. The station is still there when the
+        <p>Then register the answer in the new phase. Keep it in the old phase, too, with the same id. The station is still there when the
             answer arrives:</p>
         <code-block lang="java" src="regions/move-to-the-next-phase-both-phases.java"/>
         <p>The station moves in <code>onLoginAccepted</code> with <code>enterPhase</code>, as before. Its <code>login</code> must stay on the event loop. Then the collector
