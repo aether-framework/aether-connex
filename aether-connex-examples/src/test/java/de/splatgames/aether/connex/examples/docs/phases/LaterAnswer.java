@@ -32,13 +32,36 @@ public final class LaterAnswer {
     }
     // @end
 
+    // @start region="move-to-the-next-phase-one-step"
+    /** Lets a station in, from any thread, in one step. */
+    public static void acceptInOneStep(Connection connection) {
+        connection.sendAndRequestPhase(new LoginAccepted(60), REPORTING);
+    }
+    // @end
+
     /**
      * Returns the table for a login that a thread of the application answers.
      *
      * @return the protocol
      */
     public static Protocol create() {
-        return withPackets(new PacketRegistry().declarePhase(LOGIN));
+        return withPackets(new PacketRegistry().declarePhase(LOGIN), true);
+    }
+
+    /**
+     * Returns the table for a login that is answered in one step, with the answer in {@code login} only.
+     *
+     * @param offloaded whether the listener of {@code login} can wait
+     * @return the protocol
+     */
+    public static Protocol createForOneStep(final boolean offloaded) {
+        final PacketRegistry registry = new PacketRegistry();
+        if (offloaded) {
+            registry.declarePhase(LOGIN, PhaseAttributes.defaults().withDispatchMode(DispatchMode.ORDERED_OFFLOAD));
+        } else {
+            registry.declarePhase(LOGIN);
+        }
+        return withPackets(registry, false);
     }
 
     /**
@@ -52,10 +75,10 @@ public final class LaterAnswer {
         registry.declarePhase(LOGIN, PhaseAttributes.defaults()
                 .withDispatchMode(DispatchMode.ORDERED_OFFLOAD));
         // @end
-        return withPackets(registry);
+        return withPackets(registry, true);
     }
 
-    private static Protocol withPackets(final PacketRegistry registry) {
+    private static Protocol withPackets(final PacketRegistry registry, final boolean answerInBothPhases) {
         registry.declarePhase(REPORTING)
                 .declareInitialPhase(LOGIN)
                 .declareTransition(LOGIN, REPORTING)
@@ -65,6 +88,10 @@ public final class LaterAnswer {
                         Reading.class, ReadingListener.class, Reading.CODEC)
                 .register(REPORTING, PacketDirection.TO_INITIATOR, 1,
                         ReadingStored.class, ReadingAnswerListener.class, ReadingStored.CODEC);
+        if (!answerInBothPhases) {
+            return registry.register(LOGIN, PacketDirection.TO_INITIATOR, 0,
+                    LoginAccepted.class, LoginAnswerListener.class, LoginAccepted.CODEC).build();
+        }
         // @start region="move-to-the-next-phase-both-phases"
         registry.register(LOGIN, PacketDirection.TO_INITIATOR, 0,
                         LoginAccepted.class, LoginAnswerListener.class,

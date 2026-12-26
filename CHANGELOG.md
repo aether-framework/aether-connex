@@ -20,6 +20,11 @@ is documented below with the migration path it needs.
 - Two codes of the annotation processor: `AC5027` for a packet record or a `@ListenerAdapter` interface that is private, or nested
   inside something private, so the class generated beside it cannot name it, and `AC5028` for a `@ListenerAdapter` interface with a
   method that returns a value. Both are reported at the declaration; before, `javac` failed inside the generated file (#19, #20).
+- `Connection.sendAndRequestPhase(packet, phase)` sends the last packet of a phase and moves into the next one as one step of the event loop,
+  with no packet of the peer read in between. A listener of an offloaded phase or any other thread uses it to answer a peer that waits for the
+  answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
+  refused with `AC4010` (#30).
+- `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
 
 ### Changed
 
@@ -60,6 +65,17 @@ is documented below with the migration path it needs.
   entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
 - The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
   test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
+- A packet whose `write` or codec throws anything other than `IllegalArgumentException`, sent from a thread other than the event loop, now closes
+  the connection and is reported through the pipeline. Before, the packet was lost, the connection stayed open, and Netty logged a warning that
+  named neither the packet nor the connection (#13).
+- A `send`, `enterPhase`, `requestPhase` or `close` made on the event loop no longer overtakes a `send`, phase change or close that another thread
+  made before it, as `Connection` documents. Before, a packet sent before a phase change could be encoded in the next phase and close the
+  connection, and a close in a listener could discard a packet another thread had sent just before (#27).
+- `Connection.close()` shuts down the output once the last packet has left, and discards what the peer still sends until it closes, for at most
+  two seconds. Before, the socket was closed with the peer's bytes unread, and the reset that followed could make the peer's system throw away the
+  last packets although they had arrived (#28).
+- The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
+  released (#31).
 
 ## [0.1.0] - 2026-12-18
 

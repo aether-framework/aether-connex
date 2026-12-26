@@ -530,9 +530,11 @@ class ConnexChannelConnectionDescriptionTest {
                 .as("a description is reached through ConnexChannel.describe(Connection) precisely "
                         + "so that the handle itself grows nothing beyond the moves a conversation "
                         + "makes; requestPhase is the eighth because a listener of an offloaded "
-                        + "phase has no other way to move its connection on")
+                        + "phase has no other way to move its connection on, and sendAndRequestPhase "
+                        + "the ninth because a thread off the event loop has no other way to answer "
+                        + "and move with nothing read in between")
                 .containsExactly("attributes", "close", "enterPhase", "onClose", "phase",
-                        "remoteAddress", "requestPhase", "send");
+                        "remoteAddress", "requestPhase", "send", "sendAndRequestPhase");
         assertThat(Arrays.stream(Connection.class.getMethods())
                 .flatMap(method -> Stream.concat(
                         Stream.of(method.getReturnType()),

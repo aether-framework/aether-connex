@@ -30,8 +30,14 @@ import de.splatgames.aether.connex.core.internal.ProtocolTables;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoop;
+import io.netty.channel.socket.ChannelInputShutdownEvent;
+import io.netty.channel.socket.DuplexChannel;
+import io.netty.handler.ssl.SslHandler;
+import io.netty.util.ReferenceCountUtil;
 import io.netty.util.AttributeKey;
 import io.netty.util.NettyRuntime;
 import io.netty.util.concurrent.EventExecutor;
@@ -42,10 +48,13 @@ import io.netty.util.concurrent.ScheduledFuture;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.net.SocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -898,11 +907,10 @@ public final class ConnexChannel {
      * handler reacting to it still finds the channel it names open; the channel is closed; and only
      * then is the violation thrown to the caller. Firing it into the pipeline as well as throwing it
      * matters because the caller of this method is not always the synchronous, present code a direct
-     * call suggests - this class's own {@code enterPhaseFromAnotherThread} and
-     * {@code sendFromAnotherThread} already show a call arriving through
-     * {@code channel.eventLoop().execute(...)}, and an exception thrown out of a {@link Runnable} an
-     * event loop executes this way is caught by the loop itself and only logged, reaching neither a
-     * caller nor the pipeline. Firing it into the pipeline means a
+     * call suggests - a handover deferred through {@code channel.eventLoop().execute(...)}, which a
+     * listener of an offloaded phase has no alternative to, arrives in a task, and an exception thrown
+     * out of a {@link Runnable} an event loop executes this way is caught by the loop itself and only
+     * logged, reaching neither a caller nor the pipeline. Firing it into the pipeline means a
      * {@link io.netty.channel.ChannelHandler#exceptionCaught} or a {@link Connection#onClose} still
      * sees it on that path, at the cost of a caller that is present and synchronous seeing it twice -
      * once through {@code exceptionCaught} and once thrown here - which this framework's own
@@ -1281,10 +1289,13 @@ public final class ConnexChannel {
      * The connection an install hands back: one channel, one encoder and the phase both are in.
      *
      * <p>Everything this class decides is decided on the channel's own event loop, which is what
-     * lets the encoder's plain fields stay plain. A call arriving from anywhere else is turned into
-     * a task on that loop, and the loop's own queue is what orders it against the calls made from
-     * inside it - the ordering {@link Connection} promises across threads is that queue and nothing
-     * this class added on top of it.
+     * lets the encoder's plain fields stay plain. A send, a phase change or a close arriving from
+     * anywhere else is put into this connection's own queue, {@link #handedOver}, before the call
+     * returns, and the loop is asked to work through that queue. A call made on the loop works
+     * through the same queue first and only then acts, so a call that returned on another thread
+     * before a call on the loop was made is carried out before it - the ordering {@link Connection}
+     * promises across threads is that queue. The loop's own task queue is not enough for it: a call
+     * on the loop acts at once and would overtake every task still waiting there.
      *
      * @author Erik Pförtner
      * @since 0.1.0
@@ -1303,6 +1314,19 @@ public final class ConnexChannel {
          * connection, its buffers and its event loop slot for longer than that.
          */
         private static final long WRITE_DRAIN_MILLIS = 2_000L;
+
+        /**
+         * How long {@link #close()} waits, once the last write has left and the output has been
+         * shut down, for the peer to close its side before closing anyway: two seconds.
+         *
+         * <p>Closing a socket that still has unread bytes of the peer makes the operating system
+         * answer with a reset, and a reset makes the peer's system throw away whatever it had
+         * received and not yet handed to the program - the last packets this end sent among them.
+         * So the output is shut down first, which tells the peer that nothing more is coming, and
+         * what the peer still sends is read and discarded until it closes. A peer that never closes
+         * cannot hold the connection open beyond this bound.
+         */
+        private static final long PEER_CLOSE_MILLIS = 2_000L;
 
         /**
          * The channel this connection speaks over, which the framework did not create.
@@ -1337,6 +1361,18 @@ public final class ConnexChannel {
          * The application's own state, one instance for the life of this connection.
          */
         private final ConnectionAttributes attributes = new ConnectionAttributes();
+
+        /**
+         * Every send, phase change and close a thread that is not the event loop handed over and the
+         * loop has not carried out yet, in the order those calls returned.
+         *
+         * <p>Added to from any thread, before the call that adds returns, and worked through on the
+         * event loop alone by {@link #carryOutWhatWasHandedOver()} - both from the task each such
+         * call schedules and at the start of every send, phase change and close made on the loop
+         * itself. That second place is what keeps a call on the loop from overtaking one that
+         * returned earlier on another thread.
+         */
+        private final Queue<Runnable> handedOver = new ConcurrentLinkedQueue<>();
 
         /**
          * The phase this connection is in, and the third copy of it.
@@ -1409,6 +1445,13 @@ public final class ConnexChannel {
          * Whether a close has been started, so that the second call does nothing. Event loop only.
          */
         private boolean closing;
+
+        /**
+         * Whether {@link #carryOutWhatWasHandedOver()} is announcing that something handed over
+         * failed, so that a handler told of it which calls back into this connection does not have
+         * the rest of the queue carried out before the close the failure leads to. Event loop only.
+         */
+        private boolean announcingAFailure;
 
         /**
          * The promise of the most recent write, which a close waits on because the writes before it
@@ -1540,10 +1583,12 @@ public final class ConnexChannel {
         /**
          * {@inheritDoc}
          *
-         * <p>On the connection's own event loop the packet is encoded and written in this call. From
-         * anywhere else the encode and the write are handed to that loop, which orders them against
-         * the sends made from inside it, and a packet this phase and direction registers nothing for,
-         * or one whose encoded payload is longer than one frame can carry, is reported through the
+         * <p>On the connection's own event loop the packet is encoded and written in this call,
+         * after everything other threads handed over before it. From anywhere else the encode and
+         * the write are put into this connection's queue and carried out by that loop in the order
+         * the calls returned, and any {@link RuntimeException} they raise - a packet this phase and
+         * direction registers nothing for, one whose encoded payload is longer than one frame can
+         * carry, or a failure in the packet's own {@code write} or its codec - is reported through the
          * pipeline and closes the connection there rather than being thrown at a caller that has
          * already returned.
          *
@@ -1560,34 +1605,101 @@ public final class ConnexChannel {
         @Override
         public void send(final @NotNull Packet<?> packet) {
             Objects.requireNonNull(packet, "packet");
-            final EventLoop loop = this.channel.eventLoop();
-            if (loop.inEventLoop()) {
+            if (this.channel.eventLoop().inEventLoop()) {
+                carryOutWhatWasHandedOver();
                 sendNow(packet);
                 return;
             }
+            handOver(() -> sendNow(packet));
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>On the connection's own event loop this is {@link #send(Packet)} followed by
+         * {@link #requestPhase(PhaseId)}, both in this call. From anywhere else the two are put into
+         * this connection's queue as one entry and carried out by the loop in one go, so no read of
+         * the peer's bytes can fall between them: a peer that waits for the packet before it sends
+         * its next one has that next one read in the phase being entered. A packet that cannot be
+         * written leaves the phase where it was; either failure is reported through the pipeline and
+         * closes the connection, as it does for the two calls on their own.
+         *
+         * @param last the packet to write in the phase being left
+         * @param next the phase to move into once it has been written
+         * @throws NullPointerException     if either argument is {@code null}
+         * @throws IllegalArgumentException if the packet is not registered for the phase being left,
+         *                                  or the transition is not declared, and this call was made
+         *                                  from the connection's own event loop
+         * @throws IllegalStateException    if the install that is handing out this connection has not
+         *                                  returned yet
+         */
+        @Override
+        public void sendAndRequestPhase(final @NotNull Packet<?> last, final @NotNull PhaseId next) {
+            Objects.requireNonNull(last, "last");
+            Objects.requireNonNull(next, "next");
+            if (this.channel.eventLoop().inEventLoop()) {
+                carryOutWhatWasHandedOver();
+                sendNow(last);
+                enterPhaseNow(next);
+                return;
+            }
+            handOver(() -> {
+                sendNow(last);
+                enterPhaseNow(next);
+            });
+        }
+
+        /**
+         * Puts something a thread that is not the event loop asked for into {@link #handedOver} and
+         * asks the loop to carry it out.
+         *
+         * <p>The entry is in the queue before this returns, which is what places it ahead of any call
+         * made on the loop afterwards. A loop that has been shut down will never carry it out, so
+         * the entry is taken back out and discarded, exactly as a call made after close is.
+         *
+         * @param action what to carry out on the loop
+         */
+        private void handOver(final @NotNull Runnable action) {
+            this.handedOver.add(action);
             try {
-                loop.execute(() -> sendFromAnotherThread(packet));
+                this.channel.eventLoop().execute(this::carryOutWhatWasHandedOver);
             } catch (final RejectedExecutionException loopIsGone) {
-                // The loop that would have written this has been shut down, so this connection is
-                // over and the send is discarded exactly as one made after close.
+                this.handedOver.remove(action);
             }
         }
 
         /**
-         * Writes a packet handed over from a thread that is not this connection's event loop.
+         * Carries out everything other threads handed over and the loop has not carried out yet, in
+         * the order it was handed over, on the event loop and from nowhere else.
          *
-         * <p>The caller has long since returned, so a mistake in what it asked for has nowhere to be
-         * thrown; {@link Connection#send(Packet)} answers that by closing the connection, and the
-         * failure is announced first so that it is reported rather than swallowed.
-         *
-         * @param packet the packet the other thread handed over
+         * <p>The callers have long since returned, so a mistake in what one of them asked for has
+         * nowhere to be thrown; {@link Connection#send(Packet)} and
+         * {@link Connection#enterPhase(PhaseId)} answer that by closing the connection, and the
+         * failure is announced first so that it is reported rather than swallowed. That holds for
+         * every {@link RuntimeException}, not only for the {@link IllegalArgumentException} this
+         * class raises itself: a packet whose own {@code write} throws is the same mistake made in a
+         * different place. Whatever was handed over after the failing entry is discarded by the close,
+         * as a call made after close is - also when a handler that is told of the failure calls
+         * {@link #close()} itself, which is why nothing is carried out while the failure is being
+         * announced.
          */
-        private void sendFromAnotherThread(final @NotNull Packet<?> packet) {
-            try {
-                sendNow(packet);
-            } catch (final IllegalArgumentException mistake) {
-                this.channel.pipeline().fireExceptionCaught(mistake);
-                close();
+        private void carryOutWhatWasHandedOver() {
+            if (this.announcingAFailure) {
+                return;
+            }
+            Runnable action;
+            while ((action = this.handedOver.poll()) != null) {
+                try {
+                    action.run();
+                } catch (final RuntimeException mistake) {
+                    this.announcingAFailure = true;
+                    try {
+                        this.channel.pipeline().fireExceptionCaught(mistake);
+                    } finally {
+                        this.announcingAFailure = false;
+                    }
+                    closeNow();
+                }
             }
         }
 
@@ -1601,7 +1713,7 @@ public final class ConnexChannel {
          * write runs inline, so the promise this method's own {@code writeAndFlush} returns is already
          * done, one way or the other, by the time this method reads it back: a failure is rethrown
          * here so it reaches {@link #send(Packet)}'s caller synchronously when the call was made on
-         * the event loop, and {@link #sendFromAnotherThread(Packet)}'s existing catch when it was not
+         * the event loop, and {@link #carryOutWhatWasHandedOver()}'s catch when it was not
          * - the same on-loop/off-loop split {@link Connection#send(Packet)} already documents for a
          * packet this phase does not register.
          *
@@ -1644,8 +1756,9 @@ public final class ConnexChannel {
          *
          * <p>On the connection's own event loop all three copies of the phase move in this call,
          * before it returns, which is what leaves the next frame of the same socket read to be
-         * decoded against the phase being entered. From anywhere else the change is handed to that
-         * loop, which orders it against the sends made from inside it, and a transition the protocol
+         * decoded against the phase being entered. From anywhere else the change is put into this
+         * connection's queue and carried out by that loop in the order the calls returned, and a
+         * transition the protocol
          * does not declare - or one into a phase requiring an encrypted channel while nothing is
          * protecting this one, which is {@code AC3004} - is reported through the pipeline and closes
          * the connection there rather than being thrown at a caller that has already returned.
@@ -1693,9 +1806,9 @@ public final class ConnexChannel {
          *
          * <p>Made on the loop if that is where the caller already is, so a listener of an inline
          * phase calling this gets exactly what {@link #enterPhase(PhaseId)} would give it, position
-         * in the stream included. From anywhere else the move is handed to the loop and takes effect
-         * when the loop reaches it, and a loop that has stopped discards it the way a send after
-         * close is discarded.
+         * in the stream included. From anywhere else the move is put into this connection's queue and
+         * takes effect when the loop reaches it, and a loop that has stopped discards it the way a
+         * send after close is discarded.
          *
          * @param newPhase the phase to move into
          * @throws NullPointerException     if the phase is {@code null}
@@ -1713,17 +1826,12 @@ public final class ConnexChannel {
         @Override
         public void requestPhase(final @NotNull PhaseId newPhase) {
             Objects.requireNonNull(newPhase, "newPhase");
-            final EventLoop loop = this.channel.eventLoop();
-            if (loop.inEventLoop()) {
+            if (this.channel.eventLoop().inEventLoop()) {
+                carryOutWhatWasHandedOver();
                 enterPhaseNow(newPhase);
                 return;
             }
-            try {
-                loop.execute(() -> enterPhaseFromAnotherThread(newPhase));
-            } catch (final RejectedExecutionException loopIsGone) {
-                // The loop that would have moved this connection has been shut down, so the
-                // connection is over and the change is discarded exactly as a send made after close.
-            }
+            handOver(() -> enterPhaseNow(newPhase));
         }
 
         /**
@@ -1813,26 +1921,6 @@ public final class ConnexChannel {
         }
 
         /**
-         * Moves this connection on from a thread that is not its event loop.
-         *
-         * <p>The caller has long since returned, so a transition its protocol does not declare - or
-         * one this connection's channel is not protected enough to take - has nowhere to be thrown;
-         * {@link Connection#enterPhase(PhaseId)} answers that by closing the connection, and the
-         * failure is announced first so that it is reported rather than swallowed - the same shape
-         * {@link #sendFromAnotherThread(Packet)} already has.
-         *
-         * @param newPhase the phase the other thread asked for
-         */
-        private void enterPhaseFromAnotherThread(final @NotNull PhaseId newPhase) {
-            try {
-                enterPhaseNow(newPhase);
-            } catch (final IllegalArgumentException mistake) {
-                this.channel.pipeline().fireExceptionCaught(mistake);
-                close();
-            }
-        }
-
-        /**
          * Moves all three copies of this connection's phase, on the event loop and from nowhere else.
          *
          * <p>A connection that is closing, detached or already closed is left where it is rather than
@@ -1890,22 +1978,32 @@ public final class ConnexChannel {
         /**
          * {@inheritDoc}
          *
-         * <p>The close is requested on the connection's own event loop, waits up to two seconds for
-         * the writes already handed to {@link #send(Packet)} to leave, and closes the channel
-         * whether or not they did.
+         * <p>The close is ordered against sends and phase changes like they are against each other:
+         * on the connection's own event loop it is made after everything other threads handed over
+         * before it, and from anywhere else it is put into the same queue. It then waits up to two
+         * seconds for the writes already handed to {@link #send(Packet)} to leave; if they did not,
+         * the channel is closed. If they did, the output of a socket is shut down, what the peer
+         * still sends is read and discarded, and the channel is closed once the peer has closed its
+         * side or after two more seconds, whichever comes first - closing a socket with unread bytes
+         * of the peer would reset the connection and could make the peer's system throw away the
+         * last packets this end sent.
          */
         @Override
         public void close() {
             final EventLoop loop = this.channel.eventLoop();
             if (loop.inEventLoop()) {
+                carryOutWhatWasHandedOver();
                 closeNow();
                 return;
             }
+            final Runnable closing = this::closeNow;
+            this.handedOver.add(closing);
             try {
-                loop.execute(this::closeNow);
+                loop.execute(this::carryOutWhatWasHandedOver);
             } catch (final RejectedExecutionException loopIsGone) {
                 // Nothing is left to drain through a loop that has stopped running tasks, so the
                 // wait would be a wait for nothing.
+                this.handedOver.remove(closing);
                 this.channel.close();
             }
         }
@@ -1916,7 +2014,9 @@ public final class ConnexChannel {
          * <p>Netty's own close fails every write it finds unflushed rather than waiting for it, so a
          * bare close here would discard the goodbye packet the caller sent one line earlier. Waiting
          * on the most recent write is enough: writes on one channel leave in the order they were
-         * made, so the one before it has left by the time it has.
+         * made, so the one before it has left by the time it has. A write that has not left within
+         * the bound is given up on and the channel closed outright: a peer that does not read would
+         * not read the rest either.
          */
         private void closeNow() {
             if (this.closing) {
@@ -1925,7 +2025,7 @@ public final class ConnexChannel {
             this.closing = true;
             final ChannelFuture pending = this.lastWrite;
             if (pending == null || pending.isDone()) {
-                this.channel.close();
+                closeAfterTheLastWrite();
                 return;
             }
             final ScheduledFuture<?> deadline = this.channel.eventLoop().schedule(
@@ -1934,8 +2034,70 @@ public final class ConnexChannel {
                     },
                     WRITE_DRAIN_MILLIS, TimeUnit.MILLISECONDS);
             pending.addListener(written -> {
-                deadline.cancel(false);
+                if (deadline.cancel(false)) {
+                    closeAfterTheLastWrite();
+                }
+            });
+        }
+
+        /**
+         * Closes the channel once everything this end wrote has left, without making the peer's
+         * system throw any of it away.
+         *
+         * <p>A channel that is not a socket with two directions, one that is no longer active, and one
+         * whose peer has already ended its side has nothing to wait for and is closed at once.
+         * Otherwise see {@link #shutDownTheOutputAndWaitForThePeer(DuplexChannel)}.
+         */
+        private void closeAfterTheLastWrite() {
+            if (!(this.channel instanceof final DuplexChannel duplex) || !duplex.isActive()
+                    || duplex.isInputShutdown() || duplex.isOutputShutdown()) {
                 this.channel.close();
+                return;
+            }
+            shutDownTheOutputAndWaitForThePeer(duplex);
+        }
+
+        /**
+         * Tells the peer that nothing more is coming, discards what it still sends, and closes the
+         * channel once the peer has closed its side or once {@link #PEER_CLOSE_MILLIS} has elapsed.
+         *
+         * <p>A TLS session is ended with its close_notify before the output is shut down, so that a
+         * peer reading through TLS sees a proper end rather than a truncated stream. What the peer
+         * sends from now on is released at the head of the pipeline, before any decoder: this
+         * connection has been closed by its own side, so nothing of it is handed to a listener any
+         * more, and an error reading it - a reset among them - is part of the ending rather than
+         * something to report. Reading is switched on, because a channel that does not read never
+         * sees the peer's end.
+         *
+         * @param duplex this connection's channel, as a socket whose output can be shut down alone
+         */
+        private void shutDownTheOutputAndWaitForThePeer(final @NotNull DuplexChannel duplex) {
+            final ScheduledFuture<?> limit = duplex.eventLoop().schedule(
+                    () -> {
+                        duplex.close();
+                    },
+                    PEER_CLOSE_MILLIS, TimeUnit.MILLISECONDS);
+            duplex.closeFuture().addListener(closed -> limit.cancel(false));
+            duplex.pipeline().addFirst(PipelineSlots.CLOSING, new DiscardWhileClosing());
+            duplex.config().setAutoRead(true);
+            final SslHandler tls = duplex.pipeline().get(SslHandler.class);
+            if (tls == null) {
+                shutDownTheOutput(duplex);
+            } else {
+                tls.closeOutbound().addListener(notified -> shutDownTheOutput(duplex));
+            }
+        }
+
+        /**
+         * Shuts down the output of a socket, and closes it outright if that fails.
+         *
+         * @param duplex the socket whose output to shut down
+         */
+        private static void shutDownTheOutput(final @NotNull DuplexChannel duplex) {
+            duplex.shutdownOutput().addListener(shutDown -> {
+                if (!shutDown.isSuccess()) {
+                    duplex.close();
+                }
             });
         }
 
@@ -2082,6 +2244,74 @@ public final class ConnexChannel {
                 return String.valueOf(this.remoteAddress);
             } catch (final RuntimeException addressToStringFailed) {
                 return "<address unavailable: " + addressToStringFailed.getClass().getName() + ">";
+            }
+        }
+
+        /**
+         * Releases everything the peer sends after this end has closed its own side, and closes the
+         * channel once the peer has ended its side too.
+         *
+         * <p>Put at the head of the pipeline by
+         * {@link #shutDownTheOutputAndWaitForThePeer(DuplexChannel)}, so that nothing behind it -
+         * a TLS handler, the framing layer, the listeners - sees another byte. With half-closure off,
+         * which is Netty's default, the channel closes by itself when the peer's end arrives; with
+         * it on, that end arrives here as an event and is answered by closing.
+         *
+         * @author Erik Pförtner
+         * @since 0.1.1
+         */
+        private static final class DiscardWhileClosing extends ChannelInboundHandlerAdapter {
+
+            /**
+             * Releases one read without passing it on.
+             *
+             * @param ctx     this handler's context
+             * @param message what the peer sent
+             */
+            @Override
+            public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message) {
+                ReferenceCountUtil.release(message);
+            }
+
+            /**
+             * Swallows the end of a read, because nothing behind this handler was given one.
+             *
+             * @param ctx this handler's context
+             */
+            @Override
+            public void channelReadComplete(final @NotNull ChannelHandlerContext ctx) {
+                // Nothing behind this handler was handed a read, so it is told of no end of one.
+            }
+
+            /**
+             * Closes the channel once the peer has ended its side, and passes every other event on.
+             *
+             * @param ctx   this handler's context
+             * @param event the event
+             */
+            @Override
+            public void userEventTriggered(final @NotNull ChannelHandlerContext ctx, final @NotNull Object event) {
+                if (event instanceof ChannelInputShutdownEvent) {
+                    ctx.close();
+                    return;
+                }
+                ctx.fireUserEventTriggered(event);
+            }
+
+            /**
+             * Closes the channel on an error of the socket while reading what the peer sent, which
+             * this end no longer wants, without reporting it, and passes every other failure on.
+             *
+             * @param ctx   this handler's context
+             * @param cause what went wrong
+             */
+            @Override
+            public void exceptionCaught(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+                if (cause instanceof IOException) {
+                    ctx.close();
+                    return;
+                }
+                ctx.fireExceptionCaught(cause);
             }
         }
     }

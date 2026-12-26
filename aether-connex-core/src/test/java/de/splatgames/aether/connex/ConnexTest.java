@@ -275,7 +275,9 @@ class ConnexTest {
             throws Exception {
         // ConnexChannel already proves this guarantee; what is proven here is that a connection
         // reached through Connex's own entry points still has it, rather than a second queue or a
-        // second thread the facade added on the way.
+        // second thread the facade added on the way. The listener holds the event loop until the
+        // test thread's sends have returned, so its own burst is made after them and has to leave
+        // after them: an on-loop send does not overtake an off-loop send that returned before it.
         final Pair pair = connectedPair(BURST);
         try {
             pair.client().send(new Hello(TRIGGER));
@@ -286,17 +288,19 @@ class ConnexTest {
             final List<String> expected = new ArrayList<>();
             expected.add(TRIGGER);
             for (int index = 0; index < BURST; index++) {
-                expected.add("inside-" + index);
-            }
-            for (int index = 0; index < BURST; index++) {
                 final String name = "outside-" + index;
                 expected.add(name);
                 pair.client().send(new Hello(name));
             }
+            pair.initiator().outsideSendsReturned.countDown();
+            for (int index = 0; index < BURST; index++) {
+                expected.add("inside-" + index);
+            }
 
             assertThat(pair.serverHeard(expected.size()))
-                    .as("a send made from outside the event loop takes the loop's own queue, so it "
-                            + "cannot overtake one the loop is still making from inside it")
+                    .as("the sends made from outside the event loop returned before the listener made "
+                            + "its own, so they leave first, in the order they returned, and the "
+                            + "listener's burst follows in its own order")
                     .isEqualTo(expected);
         } finally {
             pair.close();
@@ -640,6 +644,8 @@ class ConnexTest {
 
         private final CountDownLatch greeted = new CountDownLatch(1);
 
+        private final CountDownLatch outsideSendsReturned = new CountDownLatch(1);
+
         private final int burst;
 
         private Initiator(final @NotNull Connection connection, final int burst) {
@@ -672,9 +678,17 @@ class ConnexTest {
         public void onGreeting(final Greeting packet) {
             this.heard.add(packet.name());
             // Released before the burst rather than after it, so that a test thread waiting here is
-            // released while this listener still holds the event loop and its own sends have to
-            // queue behind the ones below.
+            // released while this listener still holds the event loop, and the burst waits until
+            // that thread's sends have returned.
             this.greeted.countDown();
+            if (this.burst > 0) {
+                try {
+                    assertThat(this.outsideSendsReturned.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+                } catch (final InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
             for (int index = 0; index < this.burst; index++) {
                 this.connection.send(new Hello("inside-" + index));
             }

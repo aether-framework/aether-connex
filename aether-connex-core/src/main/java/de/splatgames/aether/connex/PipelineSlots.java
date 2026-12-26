@@ -38,6 +38,10 @@ import java.util.Set;
  * stream on the other end. Putting {@link #USER_HANDLER} behind both framework handlers is what lets
  * one position satisfy both directions at once: whole frames in, and every write framed out.
  *
+ * <p>One more slot is the framework's and is not among those five: {@link #CLOSING}, which is
+ * filled only while a connection closes, after its last packet has left, and then sits ahead of
+ * everything else so that nothing the peer still sends reaches any other handler.
+ *
  * <p>{@link #PACKET_DISPATCHER} is last because {@link #USER_HANDLER}'s promise decides where it
  * goes rather than the other way round. The dispatcher is where a frame stops being bytes and
  * becomes a packet, and a slot that is documented to hand a caller a whole undecoded frame has to
@@ -164,6 +168,20 @@ public final class PipelineSlots {
     public static final String PACKET_DISPATCHER = "connex-packet-dispatcher";
 
     /**
+     * The slot a closing connection discards what its peer still sends in: {@code connex-closing}.
+     *
+     * <p>Empty for the whole life of a connection but its end. Once {@code Connection.close()} has
+     * written the last packet and shut the output of a socket down, it waits for the peer to close
+     * its side, and what the peer sends meanwhile is released by a handler here, at the head of the
+     * pipeline, ahead of {@link #ENCRYPTION_HANDOVER} and everything behind it. Reading those bytes
+     * rather than leaving them unread is what keeps the operating system from answering the close
+     * with a reset, which could make the peer's system drop the last packets this end sent.
+     *
+     * @since 0.1.1
+     */
+    public static final String CLOSING = "connex-closing";
+
+    /**
      * The slots the framework installs its own handlers into, which is what {@link #userSlot(String)}
      * refuses. {@link #USER_HANDLER} is deliberately absent: it is a name a caller is meant to pass.
      *
@@ -174,7 +192,7 @@ public final class PipelineSlots {
      * install that arrived second, naming neither the slot nor the alternative.
      */
     private static final Set<String> FRAMEWORK_SLOTS =
-            Set.of(ENCRYPTION_HANDOVER, FRAME_DECODER, FRAME_ENCODER, PACKET_DISPATCHER);
+            Set.of(ENCRYPTION_HANDOVER, FRAME_DECODER, FRAME_ENCODER, PACKET_DISPATCHER, CLOSING);
 
     /**
      * Prevents instantiation.

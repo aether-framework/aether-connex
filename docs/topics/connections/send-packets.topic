@@ -14,6 +14,8 @@
             <td>The connection closes</td></tr>
         <tr><td>The packet is longer than the maximum frame length</td><td><code>IllegalArgumentException</code></td>
             <td>The connection closes</td></tr>
+        <tr><td>The <code>write</code> of the packet or its codec throws, for example for a <code>null</code> text</td><td>The same exception</td>
+            <td>The connection closes</td></tr>
         <tr><td>The connection is closed</td><td>The packet is discarded</td><td>The packet is discarded</td></tr>
     </table>
     <chapter title="Why the thread makes a difference" id="why-the-thread">
@@ -43,13 +45,15 @@
             <a href="packets-that-do-not-belong.topic">a decision of the peer</a>, and <code>send</code> does not report it.</p>
     </chapter>
     <chapter title="In which order packets leave" id="order">
-        <p>Packets leave in the order in which the calls of <code>send</code> returned, also between threads. You need no
-            lock around <code>send</code>.</p>
-        <p>If two threads call at the same moment, either packet can be first. Packets are never mixed: each one arrives whole. If two
+        <p>Packets leave in the order in which the calls of <code>send</code> returned, also between threads, so you need no
+            lock around <code>send</code>. If two threads call at the same moment, either packet can be first. Packets are never mixed: each one arrives whole. If two
             packets must follow each other directly, send them from the same thread and let no other thread send in
             between.</p>
         <p>A change of the phase is part of the same order. A packet sent before <code>enterPhase</code> belongs to the old phase, and
-            one sent after it belongs to the new one.</p>
+            one sent after it belongs to the new one. So is <code>close</code>: a packet that another thread sent before a listener closes still leaves.</p>
+        <p>Packets of the peer are not part of this order. From another thread, each call is a separate step of the event loop. The loop can read
+            the peer's next packet between two of them. To send the last packet of a phase and move on in one step, call
+            <a href="move-to-the-next-phase.topic" anchor="move-from-another-thread"><code>sendAndRequestPhase</code></a>.</p>
     </chapter>
     <chapter title="Sent is not received" id="sent-is-not-received">
         <p>After <code>send</code> has returned, the packet can still get lost. The peer can crash, the network can fail, or the peer can refuse it.
