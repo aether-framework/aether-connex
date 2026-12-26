@@ -178,7 +178,13 @@ import java.util.Set;
  */
 @SupportedAnnotationTypes({
         "de.splatgames.aether.connex.api.annotation.PacketType",
-        "de.splatgames.aether.connex.api.annotation.ListenerAdapter"})
+        "de.splatgames.aether.connex.api.annotation.ListenerAdapter",
+        "de.splatgames.aether.connex.api.annotation.Wire",
+        "de.splatgames.aether.connex.api.annotation.Wire.Text",
+        "de.splatgames.aether.connex.api.annotation.Wire.Bytes",
+        "de.splatgames.aether.connex.api.annotation.Element",
+        "de.splatgames.aether.connex.api.annotation.Element.Texts",
+        "de.splatgames.aether.connex.api.annotation.Element.ByteArrays"})
 public final class PacketProcessor extends AbstractProcessor {
 
     /**
@@ -257,9 +263,12 @@ public final class PacketProcessor extends AbstractProcessor {
     /**
      * Handles one round: every packet gets a codec and every annotated listener gets an adapter.
      *
-     * <p>Answering {@code false} leaves the annotations for any other processor in the build that
-     * claims them. This one does not own them, and a processor that claimed them would silently
-     * disable a second reader of the same declaration.
+     * <p>Every annotation of {@code de.splatgames.aether.connex.api.annotation} is named in
+     * {@link SupportedAnnotationTypes} and claimed by answering {@code true}. This processor is the
+     * reader those annotations are written for: the component annotations are read off a packet's
+     * components rather than looked up on their own, but they are this processor's input all the
+     * same. Leaving them unclaimed made {@code javac -Xlint:all} warn that no processor claimed them,
+     * and a build that adds {@code -Werror} failed on that warning although the codec was generated.
      *
      * <p>An annotated element that is not a type is skipped rather than refused. Both annotations
      * target types only, so anything else here was rejected by {@code javac} before this ran, and a
@@ -268,14 +277,14 @@ public final class PacketProcessor extends AbstractProcessor {
      * @param annotations the annotations this round asked about, unused because both are handled
      *                    unconditionally
      * @param round       the round to read the annotated elements out of
-     * @return {@code false}, always, so the annotations stay claimable by others
+     * @return {@code true}, always, because these annotations are this processor's own
      * @throws NullPointerException if either argument is {@code null}
      */
     @Override
     public boolean process(final @NotNull Set<? extends TypeElement> annotations,
                            final @NotNull RoundEnvironment round) {
         if (round.processingOver()) {
-            return false;
+            return true;
         }
         for (final javax.lang.model.element.Element annotated
                 : round.getElementsAnnotatedWith(PacketType.class)) {
@@ -289,7 +298,7 @@ public final class PacketProcessor extends AbstractProcessor {
                 adapterFor(type);
             }
         }
-        return false;
+        return true;
     }
 
     /**
