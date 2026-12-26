@@ -33,6 +33,8 @@
         <p>A listener in a test writes down what it receives, here in a list and a future. The assertions stand in the test method.
             An assertion inside a listener is an exception of that listener, so it closes the connection instead of stopping the
             test at that line.</p>
+        <p>The base class keeps the first exception of a listener. It throws it after the test, when it closes the two ends, so
+            the test fails all the same. A packet that Connex refuses on purpose does not fail the test.</p>
         <p>Use a collection that is safe for several threads, such as <code>CopyOnWriteArrayList</code>, and wait with
             <code>awaitUntil</code> for everything that the other end does. Then the same test can also run
             <a href="test-over-a-real-connection.topic">over a real connection</a>.</p>
@@ -40,7 +42,8 @@
     <chapter title="Wait before you assert" id="wait-before-you-assert">
         <p><code>awaitUntil</code> takes the condition that must be true before the test goes on. In this base class it looks once and
             fails at once if the condition is false. When <code>send</code> returns in the test method, the peer's listener has
-            already run. Over a real connection the same call waits, so write it in both cases.</p>
+            already run, and so has every listener that answered in turn. Over a real connection the same call waits, so write it
+            in both cases.</p>
         <p>Wait until the station is ready before you send the reading. The station can only send a <code>Reading</code> after it has
             <a href="move-to-the-next-phase.topic">moved to the phase <code>reporting</code></a>, and it moves when the answer
             arrives.</p>

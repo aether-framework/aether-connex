@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 
 import java.nio.channels.ClosedChannelException;
+import java.util.ArrayDeque;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -28,9 +29,14 @@ import java.util.function.BooleanSupplier;
  * phase declared
  * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#EVENT_LOOP}, one handed to
  * {@link de.splatgames.aether.connex.api.connection.Connection#send(de.splatgames.aether.connex.api.packet.Packet)}
- * has been encoded, framed, carried across, decoded and given to the peer's listener by the time
- * that call returns, so a failure lands in the test's own stack trace and a test at this tier
- * cannot hang waiting for a packet. None of that holds for a phase declared
+ * from the test has been encoded, framed, carried across, decoded and given to the peer's listener
+ * by the time that call returns, so a test at this tier cannot hang waiting for a packet. One sent
+ * from inside a listener towards an end that is itself still inside a listener is held until that
+ * listener has returned and is delivered then, before the outermost {@code send} returns - which is
+ * the order the other two tiers deliver in, because an end handles one read at a time. A listener
+ * that throws fails the test from {@link #closeTheTier()}, at every tier, and a refusal by the
+ * framework itself, a {@link de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException},
+ * does not, because a test provokes that on purpose. None of the first part holds for a phase declared
  * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD}: what carries such a
  * packet is a real background thread of the protocol under test's own offload pool, not this tier,
  * and a listener's failure on that thread lands in the pool's own thread first and is only found
@@ -62,7 +68,11 @@ import java.util.function.BooleanSupplier;
  * bytes itself: each end is built with a stage at the head of its pipeline that hands every write
  * straight to the other end as an inbound read. The relay runs on the calling thread and delivers a write as it
  * is written rather than when it is flushed, because there is nothing between the two ends to buffer
- * it. A close crosses too: closing one end closes the other, as a transport would.
+ * it - with one exception: a write that arrives while the other end is still handling a read it
+ * relayed, which happens when a listener answers an answer, waits in order until that read has
+ * returned. Handing it over at once would start a second read inside the first, which a real
+ * transport never does and which the framing layer refuses. A close crosses too: closing one end
+ * closes the other, as a transport would.
  *
  * <h2>What this tier cannot show</h2>
  *
@@ -186,6 +196,12 @@ public abstract class EmbeddedProtocolTest {
     private int deliveriesInProgress;
 
     /**
+     * The first failure a listener of either end raised, kept until {@link #closeTheTier()} raises
+     * it.
+     */
+    private final ListenerFailures listenerFailures = new ListenerFailures();
+
+    /**
      * Does nothing, and exists so that a subclass has something to call.
      *
      * <p>The tier holds nothing until {@link #connect(Protocol, ListenerFactory, ListenerFactory,
@@ -256,7 +272,9 @@ public abstract class EmbeddedProtocolTest {
         this.acceptorInstaller = acceptingInstaller;
         this.initiatorInstaller = initiatingInstaller;
         this.acceptor = acceptingInstaller.install(accepting, acceptorListeners);
+        this.listenerFailures.watch(accepting);
         this.initiator = initiatingInstaller.install(initiating, initiatorListeners);
+        this.listenerFailures.watch(initiating);
     }
 
     /**
@@ -290,7 +308,9 @@ public abstract class EmbeddedProtocolTest {
      * ends before it looks.
      *
      * <p>A condition that is still false is therefore reported immediately rather than after a
-     * timeout, because no amount of waiting at this tier would change it. A condition that is only
+     * timeout, because no amount of waiting at this tier would change it. If a listener of either end
+     * has failed by then, that failure is the cause of the report, because it is most likely why the
+     * condition is false. A condition that is only
      * true once two threads have got out of each other's way belongs at {@link LocalProtocolTest} or
      * {@link SocketProtocolTest}, where a wait means something.
      *
@@ -299,7 +319,8 @@ public abstract class EmbeddedProtocolTest {
      * @throws IllegalStateException if this tier has not been connected yet, or if this call was
      *                               made from inside a delivery this tier is still making
      * @throws AssertionError        if the condition is false once both ends have run their queued
-     *                               work
+     *                               work, with the first failure of a listener of either end as its
+     *                               cause if there was one
      */
     public final void awaitUntil(final @NotNull BooleanSupplier condition) {
         Objects.requireNonNull(condition, "condition");
@@ -315,6 +336,11 @@ public abstract class EmbeddedProtocolTest {
         accepting.runPendingTasks();
         initiating.runPendingTasks();
         if (!condition.getAsBoolean()) {
+            final Throwable failure = this.listenerFailures.take();
+            if (failure != null) {
+                throw new AssertionError("The condition is false, and a listener of this test failed before it "
+                        + "was asked; that failure is the cause below.", failure);
+            }
             throw new AssertionError("The condition is false and nothing at this tier will make it true: an "
                     + "embedded channel has no thread of its own, so every packet this test sent had already "
                     + "reached the peer's listener before send returned. If the condition needs two threads to "
@@ -356,6 +382,12 @@ public abstract class EmbeddedProtocolTest {
      * did to record an exception has already happened, before either end is asked whether it is
      * carrying one.
      *
+     * <p>The first failure a listener of either end raised - an assertion that did not hold inside
+     * it, or anything else it threw - is raised here last, as itself, once both ends are closed.
+     * Before 0.1.1 such a failure was caught by the relay and dropped, and the test stayed green. A
+     * {@link de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException} is not kept,
+     * because it is the framework refusing what a test sent on purpose.
+     *
      * <p>Every field this tier fills in while connecting is cleared before this method returns, so a
      * test class that runs more than one {@code @Test} method against one instance - which is what
      * {@code @TestInstance(PER_CLASS)} asks for and this tier does not refuse - finds the tier exactly
@@ -365,9 +397,28 @@ public abstract class EmbeddedProtocolTest {
      *
      * @throws AssertionError if the threads of an offloaded phase have not ended within ten
      *                        seconds, or if the closing thread is interrupted while it waits for them
+     * @throws RuntimeException the first unchecked exception a listener of either end threw
+     * @throws Error            the first error a listener of either end threw, such as a failed
+     *                          assertion
      */
     @AfterEach
     protected final void closeTheTier() {
+        try {
+            closeBothEnds();
+        } catch (final RuntimeException | Error leaving) {
+            this.listenerFailures.attachTo(leaving);
+            throw leaving;
+        }
+        this.listenerFailures.raise(null);
+    }
+
+    /**
+     * Stops the offload threads, closes both ends and clears every field, which is the whole of
+     * {@link #closeTheTier()} except raising a listener's failure.
+     *
+     * @throws AssertionError if the threads of an offloaded phase have not ended within ten seconds
+     */
+    private void closeBothEnds() {
         final EmbeddedChannel accepting = this.acceptorChannel;
         final EmbeddedChannel initiating = this.initiatorChannel;
         try {
@@ -478,12 +529,29 @@ public abstract class EmbeddedProtocolTest {
      * A peer that has closed is answered the way a real transport answers one, with a failed write
      * and a released buffer, rather than with a leak.
      *
+     * <p>A write that arrives while the peer is still handling a frame this relay handed it - a
+     * listener of the peer answered, and a listener of this end answered that answer - is not handed
+     * over at once. It waits in order and is delivered when the peer's read has returned, before the
+     * outermost write returns. Handing it over at once would start a read inside a read, which the
+     * framing layer refuses and which a transport never does: there, an end handles one read at a
+     * time, and this is the order the other two tiers deliver in.
+     *
      * <p>Not {@code static}: it counts a delivery against this tier's own
      * {@link EmbeddedProtocolTest#deliveriesInProgress} for as long as the peer's pipeline is running
      * because of it, which is what lets {@link #awaitUntil(BooleanSupplier)} refuse a call made from
      * inside one.
      */
     private final class Relay extends ChannelOutboundHandlerAdapter {
+
+        /**
+         * Whether the peer is still handling a frame this relay handed it.
+         */
+        private boolean delivering;
+
+        /**
+         * The writes that arrived while {@link #delivering} was set, in the order they arrived.
+         */
+        private final ArrayDeque<Pending> waiting = new ArrayDeque<>();
 
         /**
          * The other end, or {@code null} until both ends exist and each has been pointed at the
@@ -517,25 +585,61 @@ public abstract class EmbeddedProtocolTest {
                 ctx.write(message, promise);
                 return;
             }
-            if (!other.isOpen()) {
-                bytes.release();
-                promise.setFailure(new ClosedChannelException());
+            if (this.delivering) {
+                this.waiting.add(new Pending(bytes, promise));
                 return;
             }
+            this.delivering = true;
             EmbeddedProtocolTest.this.deliveriesInProgress++;
             try {
-                other.writeInbound(bytes);
-                promise.setSuccess();
-            } catch (final Throwable refusedByThePeer) {
-                // The peer's own pipeline has already answered this in full: its own dispatcher fired
-                // the exception on its own tail and closed its own channel before this call unwound,
-                // which is what let the peer's writeInbound throw it here in the first place. It is
-                // the peer's failure, not this end's, so nothing here reports it a second time onto a
-                // pipeline that never saw the malformed bytes - only the write this end attempted is
-                // failed.
-                promise.setFailure(refusedByThePeer);
+                deliver(other, bytes, promise);
+                Pending next;
+                while ((next = this.waiting.poll()) != null) {
+                    deliver(other, next.bytes(), next.promise());
+                }
             } finally {
+                this.delivering = false;
                 EmbeddedProtocolTest.this.deliveriesInProgress--;
+                Pending abandoned;
+                while ((abandoned = this.waiting.poll()) != null) {
+                    abandoned.bytes().release();
+                    abandoned.promise().tryFailure(new ClosedChannelException());
+                }
+            }
+        }
+
+        /**
+         * Hands one frame to the peer as an inbound read.
+         *
+         * <p>A peer that has closed is answered the way a real transport answers one, with a failed
+         * write and a released buffer.
+         *
+         * <p>What the peer's read throws has already been answered in full by the peer's own
+         * pipeline: its dispatcher fired it and closed the peer before this call unwound, which is
+         * what let the peer's {@code writeInbound} throw it here. It is the peer's failure, not this
+         * end's, so it is not reported onto this end's pipeline - only the write this end attempted
+         * is failed. A listener's failure among them has already been kept by the recorder behind the
+         * peer's dispatcher, for {@link #closeTheTier()} to raise; it is recorded here too, for a
+         * throwable that went past that recorder, and the record keeps only the first.
+         *
+         * @param other   the peer
+         * @param bytes   the frame
+         * @param promise the promise of the write that carried it
+         */
+        private void deliver(final @NotNull EmbeddedChannel other,
+                             final @NotNull ByteBuf bytes,
+                             final @NotNull ChannelPromise promise) {
+            if (!other.isOpen()) {
+                bytes.release();
+                promise.tryFailure(new ClosedChannelException());
+                return;
+            }
+            try {
+                other.writeInbound(bytes);
+                promise.trySuccess();
+            } catch (final Throwable refusedByThePeer) {
+                EmbeddedProtocolTest.this.listenerFailures.record(refusedByThePeer);
+                promise.tryFailure(refusedByThePeer);
             }
         }
 
@@ -559,5 +663,14 @@ public abstract class EmbeddedProtocolTest {
                 other.close();
             }
         }
+    }
+
+    /**
+     * A frame waiting for the peer to finish the read it is in, with the promise of its write.
+     *
+     * @param bytes   the frame, owned by the relay until it is delivered or released
+     * @param promise the promise of the write that carried it
+     */
+    private record Pending(@NotNull ByteBuf bytes, @NotNull ChannelPromise promise) {
     }
 }
