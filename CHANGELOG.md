@@ -8,11 +8,33 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## Unreleased
+## [0.1.1] - Unreleased
 
 ### Added
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+- `Transports.describe()` ends with a line `dropped: <error>` for every transport driver that is declared on the class path
+  but could not be loaded or created. Before, such a driver was left out without a word.
+- A Maven profile `fuzz` for contributors: `mvn -Pfuzz` runs a selected `@FuzzTest` as a fuzzer instead of replaying its
+  committed inputs, with coverage from the classes of Connex and Netty.
+
+### Changed
+
+- **`aether-connex-bom` no longer sets the versions of JUnit, AssertJ, ArchUnit, Jazzer, JMH, HdrHistogram and the
+  JetBrains annotations**, and no longer manages the unpublished modules `aether-connex-examples` and
+  `aether-connex-benchmarks`. It used to inherit them from its parent, so an import overruled the versions a project
+  chose for its own tests. The BOM now has no parent and manages the published modules of Connex and the libraries they
+  need at run time: Netty, SLF4J, zstd-jni and Aether Datafixers. *Migration:* a project that took the version of JUnit,
+  AssertJ or one of the other tools from the BOM of Connex names it itself, for example by importing `junit-bom`.
+- SLF4J 2.0.20 (was 2.0.18).
+
+### Fixed
+
+- The class documentation of `Connex` said that a refused connection is not logged at all without an SLF4J provider.
+  Netty then logs it through `java.util.logging` to standard error; only the lines of Connex itself need a provider.
+- The class documentation of `Connex` said that both calls run on Java's own non-blocking transport. They run on the
+  transport `Transports.select()` chooses, which is epoll, kqueue or io_uring where `aether-connex-transport-platform`
+  and its native library are on the class path.
 
 ## [0.1.0] - 2026-12-18
 
