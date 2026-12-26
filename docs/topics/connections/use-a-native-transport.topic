@@ -76,6 +76,7 @@
             <tr><td><code>could not load a native library</code></td><td>the library is missing, or has the wrong classifier</td></tr>
             <tr><td><code>Operation not permitted</code></td><td>the container or the system forbids io_uring</td></tr>
             <tr><td>some of them are missing, but only when you start the single jar</td><td>the service files were not merged</td></tr>
+            <tr><td>a line <code>dropped:</code> at the end</td><td>a driver is declared, but its class could not be loaded or created; the error follows</td></tr>
         </table>
         <p>The last row concerns programs that pack all libraries into one jar. Core and <code>%transport%</code> both contain
             <path>META-INF/services/de.splatgames.aether.connex.transport.TransportDriver</path>. Let your build tool merge the two files, not
