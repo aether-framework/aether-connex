@@ -11,10 +11,15 @@
     <code-block lang="java" src="regions/handle-only-some-packets-listener.java"/>
     <p>The example is a second collector (server) that only watches the doors of the stations.</p>
     <chapter title="Extend the generated adapter" id="extend-the-adapter">
-        <p>The generated class has the name of the interface with <code>Adapter</code> at the end and lies in the same package. The
-            <a href="set-up-the-annotation-processor.topic">annotation processor</a> has to be part of the build. Your
+        <p>The generated class has the name of the interface with <code>Adapter</code> at the end and lies in the same package. For an
+            interface inside another class, such as <code>Station.Events</code>, it is <code>Station_EventsAdapter</code>. It has an
+            empty method for every method of the interface, also for those that the interface inherits.</p>
+        <p>The <a href="set-up-the-annotation-processor.topic">annotation processor</a> has to be part of the build. Your
             listener then has one method:</p>
         <code-block lang="java" src="regions/handle-only-some-packets-subclass.java"/>
+        <p>Every method of the interface must return <code>void</code>, because an empty method has no value to return. A method
+            that returns a value stops the build with <a href="diagnostic-codes.topic" anchor="ac5028">AC5028</a>. A private
+            interface stops it with <a href="diagnostic-codes.topic" anchor="ac5027">AC5027</a>.</p>
         <p>Keep <code>@Override</code> on the method. Without it, a method with a spelling mistake is a new method that nobody calls,
             and the empty one stays in place.</p>
         <p>Return an <code>OpenDoors</code> from the factory that you pass to <code>Connex.server</code> or

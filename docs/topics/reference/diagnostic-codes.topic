@@ -511,6 +511,18 @@ be named by the codec generated beside it.</code-block>
 interface.</code-block>
             <p>Write it on the listener interface.</p>
         </chapter>
+        <chapter title="AC5027: annotated type not visible" id="ac5027">
+            <p>The annotated packet or listener interface is private, or sits inside a private type, so the generated class cannot use it. Reported by the annotation processor.</p>
+            <code-block lang="plain text">{type} is annotated for generation, but {where}, so the {what} generated
+beside it cannot name it.</code-block>
+            <p>Remove <code>private</code> from that type, so that it is at least package-private.</p>
+        </chapter>
+        <chapter title="AC5028: listener adapter method returns a value" id="ac5028">
+            <p>A method of the listener interface returns a value, and an empty method has nothing to return. Reported by the annotation processor.</p>
+            <code-block lang="plain text">@ListenerAdapter is written on {type}, whose method {method} returns {result},
+and an empty adapter has no value to return.</code-block>
+            <p>Declare the method <code>void</code>, give it a <code>default</code> body, or implement the interface without an adapter.</p>
+        </chapter>
     </chapter>
     <chapter title="Migration" id="ac6xxx">
         <p>This code belongs to packets that are converted from one version to another.</p>

@@ -10,16 +10,16 @@ import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFactory;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.FixedRecvByteBufAllocator;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.ServerChannel;
 import io.netty.channel.local.LocalAddress;
-import io.netty.channel.local.LocalChannel;
 import io.netty.channel.local.LocalIoHandler;
-import io.netty.channel.local.LocalServerChannel;
 import io.netty.util.concurrent.Future;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -185,6 +185,12 @@ public abstract class LocalProtocolTest {
      * What {@link #awaitUntil(BooleanSupplier)} waits on and what every delivery wakes.
      */
     private final Object arrivals = new Object();
+
+    /**
+     * The first failure a listener of either end raised, kept until {@link #closeTheTier()} raises
+     * it.
+     */
+    private final ListenerFailures listenerFailures = new ListenerFailures();
 
     /**
      * What the accepting end turned out to be, filled in as that end is built.
@@ -367,15 +373,19 @@ public abstract class LocalProtocolTest {
         // is the one way in that names no slot: this tier's stages are not the framework's handlers
         // and PipelineSlots holds no constant for them, and the reserved user slot is the one name a
         // harness must leave alone for whatever a test puts there itself.
+        // Both ends are opened as channels whose pipeline keeps the first failure that reaches its
+        // tail, which is how a listener that throws fails the test from closeTheTier().
+        final ChannelFactory<ServerChannel> acceptingChannels = ListenerFailures.RecordingLocalServerChannel::new;
+        final ChannelFactory<Channel> initiatingChannels = ListenerFailures.RecordingLocalChannel::new;
         final long lifecycleBound = lifecycleBoundSeconds();
         this.server = awaited(new ServerBootstrap()
                 .group(this.loops)
-                .channel(LocalServerChannel.class)
+                .channelFactory(acceptingChannels)
                 .childHandler(new Stage(this.acceptor, acceptingEnd, acceptorListeners, installed, refused))
                 .bind(address), lifecycleBound);
         this.initiator.channel.set(awaited(new Bootstrap()
                 .group(this.loops)
-                .channel(LocalChannel.class)
+                .channelFactory(initiatingChannels)
                 .handler(new Stage(this.initiator, initiatingEnd, initiatorListeners, installed, refused))
                 .connect(address), lifecycleBound));
 
@@ -454,8 +464,9 @@ public abstract class LocalProtocolTest {
      * @throws IllegalStateException if this tier has not been connected yet, or if the call was made
      *                               on one of the two ends' event loops
      * @throws AssertionError        if the condition has not become true within
-     *                               {@link #awaitBoundSeconds()} seconds, or if the waiting thread is
-     *                               interrupted
+     *                               {@link #awaitBoundSeconds()} seconds, if the waiting thread is
+     *                               interrupted, or, with that failure as its cause, if a listener
+     *                               of either end failed while the condition was still false
      */
     public final void awaitUntil(final @NotNull BooleanSupplier condition) {
         Objects.requireNonNull(condition, "condition");
@@ -465,6 +476,11 @@ public abstract class LocalProtocolTest {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(awaitBound);
         synchronized (this.arrivals) {
             while (!condition.getAsBoolean()) {
+                final Throwable failure = this.listenerFailures.take();
+                if (failure != null) {
+                    throw new AssertionError("The condition is still false, and a listener of this test failed "
+                            + "while it was awaited; that failure is the cause below.", failure);
+                }
                 final long left = deadline - System.nanoTime();
                 if (left <= 0L) {
                     throw new AssertionError("The condition was still false " + awaitBound
@@ -502,6 +518,13 @@ public abstract class LocalProtocolTest {
      * after close is, and a failure the listener raises after that point is discarded the same way
      * rather than reported here.
      *
+     * <p>The first failure a listener of either end raised before its connection ended - an
+     * assertion that did not hold inside it, or anything else it threw - is raised here last, as
+     * itself. Before 0.1.1 it reached only Netty's log, and the test stayed green. A
+     * {@link de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException} and an
+     * {@link java.io.IOException} of the transport are not kept: the first is the framework refusing
+     * what a test sent on purpose, the second a connection the other end had already closed.
+     *
      * <p>Every field this tier fills in while connecting is cleared before this method returns, so a
      * test class that runs more than one {@code @Test} method against one instance - which is what
      * {@code @TestInstance(PER_CLASS)} asks for and this tier does not refuse - finds the tier exactly
@@ -512,9 +535,29 @@ public abstract class LocalProtocolTest {
      * @throws AssertionError if a close, the loop shutdown or the shutdown of an offloaded phase's
      *                        threads does not finish within {@link #lifecycleBoundSeconds()} seconds,
      *                        or if the closing thread is interrupted
+     * @throws RuntimeException the first unchecked exception a listener of either end threw
+     * @throws Error            the first error a listener of either end threw, such as a failed
+     *                          assertion
      */
     @AfterEach
     protected final void closeTheTier() {
+        try {
+            closeEverything();
+        } catch (final RuntimeException | Error leaving) {
+            this.listenerFailures.attachTo(leaving);
+            throw leaving;
+        }
+        this.listenerFailures.raise(null);
+    }
+
+    /**
+     * Closes both ends, shuts down the loops and the offload threads and clears every field, which is
+     * the whole of {@link #closeTheTier()} except raising a listener's failure.
+     *
+     * @throws AssertionError if a close or a shutdown does not finish within
+     *                        {@link #lifecycleBoundSeconds()} seconds
+     */
+    private void closeEverything() {
         final long lifecycleBound = lifecycleBoundSeconds();
         try {
             close(this.initiator.channel.get(), lifecycleBound);
@@ -890,6 +933,7 @@ public abstract class LocalProtocolTest {
         public void channelActive(final @NotNull ChannelHandlerContext ctx) {
             try {
                 this.end.channel.set(ctx.channel());
+                LocalProtocolTest.this.listenerFailures.watch(ctx.channel());
                 this.end.connection.set(this.installer.install(ctx.channel(), this.listeners));
             } catch (final Throwable failure) {
                 this.refused.compareAndSet(null, failure);

@@ -24,7 +24,8 @@
     </chapter>
     <chapter title="Wait without sleep" id="wait-without-sleep">
         <p>With real threads, <code>send</code> can return before the packet has arrived. Put <code>awaitUntil</code> between a
-            <code>send</code> and everything that depends on it. It returns when the condition becomes true, so a passing test loses no time.</p>
+            <code>send</code> and everything that depends on it. It returns when the condition becomes true, so a passing test loses no time.
+            If a listener throws meanwhile, it fails at once with that exception as its cause.</p>
         <p>The phase of the peer also changes later: <code>acceptorSide().phase()</code> can still be <code>login</code> when the
             station is ready. That is why the conversation waits for it before it sends the reading.</p>
         <p>If the peer stays silent, <code>awaitUntil</code> fails after 10 seconds. Override <code>awaitBoundSeconds()</code> for another
