@@ -25,6 +25,15 @@ is documented below with the migration path it needs.
   answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
   refused with `AC4010` (#30).
 - `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
+- A limit for the bytes that wait to be written to one connection, because its peer reads more slowly than it is written to or not
+  at all. A connection whose waiting bytes exceed the limit is closed at once with the new code `AC4014`, and what waited is discarded.
+  The limit is 4 MiB (`ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES`) unless the application names its own with the new overloads
+  `ConnexChannel.forProtocol(protocol, reads, maxFrameLength, maxPendingWriteBytes)`, `Connex.server(..., maxPendingWriteBytes,
+  listeners)` and `Connex.client(..., maxPendingWriteBytes, listeners)`; it must be at least the frame limit. Before, the bytes for
+  such a peer were kept without a bound.
+- `Connection.isWritable()` tells whether the peer keeps up with what is sent to it. It answers `false` once more waits than Netty's
+  write buffer high water mark or half the limit above, and once the connection has ended, so an application that sends to many
+  connections can skip or delay what goes to one that has fallen behind. The default method answers `true`.
 
 ### Changed
 
@@ -72,6 +81,11 @@ is documented below with the migration path it needs.
   entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
 - The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
   test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
+- Every write that fails closes the connection: a write whose promise fails at once or later, for example with an `IOException` from a
+  handler nearer the socket, and an `OutOfMemoryError` while a packet is encoded, on the event loop or from another thread. A failure
+  no caller is handed is reported through the pipeline first. A packet that a listener sends on the event loop and that is not
+  registered or too long for one frame is still thrown at the caller, as documented. Before, a failed write was ignored unless its
+  cause was an `IllegalArgumentException`: the packet was lost, nothing was logged, and the connection stayed open.
 - A read that fails while the framing layer takes it in, for example because the buffer that collects a frame cannot be grown, ends the
   connection and is reported through the pipeline. Before, the bytes of that read were lost, the connection stayed open, and the
   following bytes were read as the continuation of the interrupted frame.
@@ -95,7 +109,7 @@ is documented below with the migration path it needs.
 - A connection that is protected by TLS from its first byte no longer hashes every packet for its whole life:
   `ConnexChannel.prologueDigest` returns an empty array for it, as for any connection without a plaintext part. The JavaDoc says that
   reading the digest closes the record (#25).
-- The README states the number of diagnostic codes, 76, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
+- The README states the number of diagnostic codes, 77, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
   JavaDoc of `AC1010` and `AC1011` names the highest id that can be registered, 2097150, and a table of 2097151 slots; the list of codes
   in the JavaDoc of `Diagnostics` names `AC1020` and `AC5023` to `AC5028`; the JavaDoc of `Packet` no longer says that the framing layer
   does not exist yet (#15).

@@ -329,6 +329,13 @@ refused</code-block>
             <p>Make the listener faster, or let the peer wait for an answer before it sends more.</p>
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4013">Find the cause of AC4013</a>.</p>
         </chapter>
+        <chapter title="AC4014: pending writes above limit" id="ac4014">
+            <p>The peer does not read what is sent to it fast enough, and too many bytes wait for it. Reported by the end that receives the packet.</p>
+            <code-block lang="plain text">{waiting} bytes wait to be written to the peer, more than the {limit} this
+connection allows, because the peer reads more slowly than it is written to</code-block>
+            <p>Send less to a connection whose <code>isWritable</code> answers false, or name a larger limit.</p>
+            <p><a href="runtime-problems-and-fixes.topic" anchor="ac4014">Find the cause of AC4014</a>.</p>
+        </chapter>
     </chapter>
     <chapter title="Annotations and schema files" id="ac5xxx">
         <p>These codes appear while you build your project or parse a schema file.</p>
