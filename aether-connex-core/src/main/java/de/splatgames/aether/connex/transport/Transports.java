@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.ServiceConfigurationError;
@@ -80,7 +81,10 @@ public final class Transports {
      */
     public static final String PIN_PROPERTY = "aether.connex.transport";
 
-    private static final List<TransportDriver> DISCOVERED = discover();
+    private static final Discovery DISCOVERY = discover(
+            ServiceLoader.load(TransportDriver.class, Transports.class.getClassLoader()).iterator());
+
+    private static final List<TransportDriver> DISCOVERED = DISCOVERY.drivers();
 
     private Transports() {
     }
@@ -119,17 +123,36 @@ public final class Transports {
      * <p>Written for a start-up log and for the question a deployment actually asks, which is never
      * "which transports exist" but "why am I not on the fast one".
      *
-     * @return the description, one driver per line, the selected one marked
+     * <p>A driver that is declared on the class path but could not be constructed is not one of the
+     * {@linkplain #discovered() discovered} drivers, because it cannot be chosen; it gets a line of
+     * its own after them, starting with {@code dropped:} and giving the error that dropped it.
+     *
+     * @return the description, one driver per line, the selected one marked, followed by one line per
+     *         driver that could not be constructed
      */
     public static @NotNull String describe() {
+        return describe(DISCOVERY, System.getProperty(PIN_PROPERTY));
+    }
+
+    /**
+     * The description itself, over a discovery a caller supplies.
+     *
+     * <p>Separate from {@link #describe()} for the reason {@link #select(List, String)} is: a driver
+     * that fails to load is not something the class path of a test can be relied on to contain.
+     *
+     * @param discovery what was found, and what was dropped while looking
+     * @param pinned    the name that was pinned, or {@code null} where none was
+     * @return the description
+     */
+    static @NotNull String describe(final @NotNull Discovery discovery, final @Nullable String pinned) {
         final StringBuilder out = new StringBuilder();
         TransportDriver selected = null;
         try {
-            selected = select();
+            selected = select(discovery.drivers(), pinned);
         } catch (final IllegalStateException none) {
             out.append("No transport was selected: ").append(none.getMessage()).append('\n');
         }
-        for (final TransportDriver driver : DISCOVERED) {
+        for (final TransportDriver driver : discovery.drivers()) {
             out.append(driver == selected ? "* " : "  ")
                     .append(driver.name())
                     .append(" (preference ").append(driver.preference()).append("): ");
@@ -143,6 +166,9 @@ public final class Transports {
                 }
             }
             out.append('\n');
+        }
+        for (final Throwable error : discovery.dropped()) {
+            out.append("  dropped: ").append(error).append('\n');
         }
         return out.toString();
     }
@@ -232,27 +258,38 @@ public final class Transports {
      *
      * <p>A driver whose class is on the class path but cannot be constructed is dropped rather than
      * allowed to fail the whole discovery: one broken contribution must not take the transport this
-     * framework guarantees down with it. The rest are sorted by preference and then by name, so two
+     * framework guarantees down with it. The error that dropped it is kept, so that
+     * {@link #describe()} can name it. The rest are sorted by preference and then by name, so two
      * machines with the same class path walk them in the same order.
+     *
+     * @param providers the providers as {@link ServiceLoader} hands them out
+     * @return the drivers that could be constructed, and the errors of those that could not
      */
-    private static @NotNull List<TransportDriver> discover() {
+    static @NotNull Discovery discover(final @NotNull Iterator<TransportDriver> providers) {
         final List<TransportDriver> drivers = new ArrayList<>();
-        final ServiceLoader<TransportDriver> loader =
-                ServiceLoader.load(TransportDriver.class, Transports.class.getClassLoader());
-        final var iterator = loader.iterator();
-        while (iterator.hasNext()) {
+        final List<Throwable> dropped = new ArrayList<>();
+        while (providers.hasNext()) {
             try {
-                drivers.add(iterator.next());
+                drivers.add(providers.next());
             } catch (final ServiceConfigurationError broken) {
-                // Deliberately swallowed, and this is the one place it is right to: the alternative
-                // is that a half-installed optional transport stops an application that never asked
-                // for it from starting at all. What was dropped is visible from describe(), which
-                // lists what was found rather than what was declared.
-                continue;
+                // Not thrown on, and this is the one place it is right not to: the alternative is
+                // that a half-installed optional transport stops an application that never asked
+                // for it from starting at all. It is kept for describe() instead.
+                dropped.add(broken);
             }
         }
         drivers.sort(Comparator.comparingInt(TransportDriver::preference).reversed()
                 .thenComparing(TransportDriver::name));
-        return List.copyOf(drivers);
+        return new Discovery(List.copyOf(drivers), List.copyOf(dropped));
+    }
+
+    /**
+     * What one discovery found.
+     *
+     * @param drivers the drivers that could be constructed, in the order a selection walks them
+     * @param dropped the errors of the drivers that were declared but could not be constructed, in
+     *                the order they were met
+     */
+    record Discovery(@NotNull List<TransportDriver> drivers, @NotNull List<Throwable> dropped) {
     }
 }

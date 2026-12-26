@@ -4,22 +4,113 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <parent>
-        <groupId>de.splatgames.aether.connex</groupId>
-        <artifactId>aether-connex</artifactId>
-        <version>0.1.0</version>
-    </parent>
+    <!--
+      No parent, on purpose. An import passes on everything a BOM's effective model manages, and that
+      includes what it inherits. With aether-connex as its parent this BOM handed every project that
+      imported it the versions of JUnit, AssertJ, ArchUnit, Jazzer, JMH and the other tools this
+      repository builds and tests itself with, and as the first import wins in Maven, it overruled the
+      JUnit BOM of a project that imported this one first.
 
+      What this costs is that the coordinates, the metadata Maven Central requires and the release
+      profile are written here a second time. BillOfMaterialsTest in aether-connex-architecture-tests
+      keeps them in step with the root pom.xml: the group and version, the version of every library
+      managed below, and that nothing else is managed. versions:set reaches this pom only with
+      -DprocessAllModules=true, which is why .github/RELEASING.md passes it.
+    -->
+    <groupId>de.splatgames.aether.connex</groupId>
     <artifactId>aether-connex-bom</artifactId>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
     <name>Aether Connex :: BOM</name>
     <description>
-        Version alignment for every published Aether Connex artifact. Import this rather than
-        pinning versions module by module, so a partial upgrade cannot mix them.
+        Version alignment for every published Aether Connex artifact and the libraries they need at
+        run time. Import this rather than pinning versions module by module, so a partial upgrade
+        cannot mix them.
     </description>
+    <url>https://github.com/aether-framework/aether-connex</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <organization>
+        <name>Splatgames.de Software</name>
+        <url>https://splatgames.de</url>
+    </organization>
+
+    <developers>
+        <developer>
+            <id>splatcrafter</id>
+            <name>Erik Pförtner</name>
+            <organization>Splatgames.de Software</organization>
+            <roles>
+                <role>Lead Developer</role>
+            </roles>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/aether-framework/aether-connex.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/aether-framework/aether-connex.git</developerConnection>
+        <url>https://github.com/aether-framework/aether-connex</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub Issues</system>
+        <url>https://github.com/aether-framework/aether-connex/issues</url>
+    </issueManagement>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+
+        <!-- The same values as in the root pom.xml; BillOfMaterialsTest fails the build when they differ. -->
+        <netty.version>4.2.22.Final</netty.version>
+        <zstd.version>1.6.0-2</zstd.version>
+        <slf4j.version>2.0.20</slf4j.version>
+        <datafixers.version>1.0.0-rc.1</datafixers.version>
+
+        <maven.gpg.plugin.version>3.2.8</maven.gpg.plugin.version>
+        <central.publishing.plugin.version>0.12.0</central.publishing.plugin.version>
+        <maven.clean.plugin.version>3.5.0</maven.clean.plugin.version>
+        <maven.install.plugin.version>3.2.0</maven.install.plugin.version>
+        <maven.deploy.plugin.version>3.2.0</maven.deploy.plugin.version>
+        <maven.site.plugin.version>3.22.0</maven.site.plugin.version>
+    </properties>
 
     <dependencyManagement>
         <dependencies>
+            <!-- The libraries the published modules need at run time. A project that imports this BOM
+                 gets the versions Connex was built and tested with. -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>${netty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.luben</groupId>
+                <artifactId>zstd-jni</artifactId>
+                <version>${zstd.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>de.splatgames.aether.datafixers</groupId>
+                <artifactId>aether-datafixers-core</artifactId>
+                <version>${datafixers.version}</version>
+            </dependency>
+
             <dependency>
                 <groupId>de.splatgames.aether.connex</groupId>
                 <artifactId>aether-connex-api</artifactId>
@@ -72,4 +163,79 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <build>
+        <!-- Pinned for the reason the root pom.xml gives: a version nobody wrote down is whichever
+             Maven happens to run the build. -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>${maven.clean.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>${maven.install.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>${maven.deploy.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-site-plugin</artifactId>
+                    <version>${maven.site.plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+    <profiles>
+        <!-- The part of the root pom's release profile that applies to a pom: a signature beside every
+             file, and publishing through the Central Portal with the same settings, so that this BOM
+             lands in the one deployment with the other artifacts. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>${maven.gpg.plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                                <configuration>
+                                    <gpgArguments>
+                                        <arg>--pinentry-mode</arg>
+                                        <arg>loopback</arg>
+                                    </gpgArguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>${central.publishing.plugin.version}</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>false</autoPublish>
+                            <waitUntil>validated</waitUntil>
+                            <deploymentName>Aether Connex ${project.version}</deploymentName>
+                            <checksums>required</checksums>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

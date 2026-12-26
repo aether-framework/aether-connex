@@ -47,9 +47,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * opened its connection, so it reads and writes the other way round. Both ends are handed the same
  * {@link Protocol} and use opposite halves of it, which is what that type is for.
  *
- * <p>The transport, which is Java's own non-blocking one, and the threads that run it. A server owns
- * one event loop group serving both the listening socket and every connection accepted on it; a
- * client owns one event loop thread, serving its one connection. {@link Server#close()} and
+ * <p>The transport, which is the best one {@link Transports#select()} finds on the class path and
+ * this machine can run - Java's own non-blocking one where nothing else is there, and epoll, kqueue
+ * or io_uring where {@code aether-connex-transport-platform} and its native library are - and the
+ * threads that run it. {@link Transports#describe()} says which one it is, and the system property
+ * {@value Transports#PIN_PROPERTY} pins one by name. A server owns one event loop group serving
+ * both the listening socket and every connection accepted on it; a client owns one event loop
+ * thread, serving its one connection. {@link Server#close()} and
  * {@link Connection#close()} are what give those threads back, and an application that opens
  * connections faster than it closes them is one that wanted its own bootstrap - see below.
  *
@@ -79,11 +83,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link #server(Protocol, InetSocketAddress, int, ListenerFactory)} it is necessarily after the
  * socket is listening, once per accepted connection, and nothing here can bring it forward: the
  * refusal closes that one connection and leaves the server accepting the next one. Netty logs the
- * refusal where it happened, through SLF4J, which reaches an operator only if a provider is bound;
- * with none bound, as in this repository's own build, nothing is printed at all, and this class
- * offers an application no other channel for a per-connection install failure to reach it - only
- * that the server keeps accepting the next connection is visible from outside. A factory whose
- * behavior depends on the phase it is handed is worth a test of its own for exactly this reason.
+ * refusal where it happened, as a warning with the exception and its stack trace: through SLF4J
+ * where a provider is bound, and otherwise through the next logging library Netty finds - with none
+ * on the class path that is {@code java.util.logging}, which writes the warning to standard error.
+ * The lines this framework writes itself, such as the checks at start-up and the warning about a
+ * blocked event loop, go through SLF4J alone and are printed only where a provider is bound. This
+ * class offers an application no other channel for a per-connection install failure to reach it:
+ * the log line and the server accepting the next connection are all that is visible from outside.
+ * A factory whose behavior depends on the phase it is handed is worth a test of its own for
+ * exactly this reason.
  *
  * <h2>When to reach for {@link ConnexChannel} instead</h2>
  *

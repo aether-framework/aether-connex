@@ -6,11 +6,20 @@ import io.netty.channel.ServerChannel;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.ServiceLoader;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -184,6 +193,48 @@ class TransportSelectionTest {
         assertThat(driver.unavailabilityCause())
                 .as("nothing can make Java's own non-blocking I/O unavailable")
                 .isNull();
+    }
+
+    @Test
+    void aDriverThatIsDeclaredButCannotBeConstructedIsNamedByDescribe(final @TempDir Path classes)
+            throws IOException {
+        final String missing = "com.example.transport.MissingDriver";
+        final Path services = classes.resolve("META-INF/services");
+        Files.createDirectories(services);
+        Files.writeString(services.resolve(TransportDriver.class.getName()), missing + "\n",
+                StandardCharsets.UTF_8);
+
+        final Transports.Discovery discovery;
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
+                Transports.class.getClassLoader())) {
+            discovery = Transports.discover(ServiceLoader.load(TransportDriver.class, loader).iterator());
+        }
+
+        assertThat(discovery.drivers())
+                .as("one broken declaration must not take the transport core guarantees down with it")
+                .extracting(TransportDriver::name)
+                .contains(NioTransportDriver.NAME);
+        assertThat(discovery.dropped())
+                .as("the declaration that could not be loaded is kept rather than forgotten")
+                .hasSize(1);
+
+        final String described = Transports.describe(discovery, null);
+        assertThat(described.lines().filter(line -> line.startsWith("  dropped: ")).toList())
+                .as("an operator looking for a missing transport sees it and the error that dropped "
+                        + "it, rather than a list in which it is silently absent")
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .contains(missing);
+        assertThat(described.lines().filter(line -> line.startsWith("* ")).count())
+                .as("the dropped driver changes nothing about which one is selected")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void describeWithNothingDroppedHasNoDroppedLine() {
+        final Fake only = new Fake("only", 0, true, null);
+
+        assertThat(Transports.describe(new Transports.Discovery(List.of(only), List.of()), null))
+                .isEqualTo("* only (preference 0): available\n");
     }
 
     private record Fake(String name, int preference, boolean available, Throwable cause)
