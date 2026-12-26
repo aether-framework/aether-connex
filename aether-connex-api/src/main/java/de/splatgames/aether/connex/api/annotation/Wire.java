@@ -34,8 +34,9 @@ import java.lang.annotation.Target;
  * {@link de.splatgames.aether.connex.api.buffer.PacketBuffer#readString(int)} refuses a maximum
  * that is not greater than zero and no maximum above {@code 2097151} can ever be reached. An
  * annotation element carries no numeric range, so {@code @Wire.Text(maxBytes = -1)} compiles here.
- * Nothing generates a codec yet, so at {@code 0.1.0} that declaration is accepted and refused
- * nowhere; once a processor exists, that is where such a value is refused, not here.
+ * The annotation processor in {@code aether-connex-apt} is where such a value is refused: it reports
+ * {@code AC5002} at the field for a maximum outside {@code 1} to {@code 2097151}. A build without that
+ * processor on its processor path refuses it nowhere.
  *
  * <h2>The form is named, never inferred</h2>
  *
@@ -70,8 +71,9 @@ import java.lang.annotation.Target;
  *
  * <p>Nothing here pairs a form with a Java type: {@code @Wire(Wire.Encoding.DOUBLE)} on a
  * {@code String} field compiles, and so does {@link Text} on an {@code int}. An annotation type has
- * no way to constrain what it is written on beyond {@link Target}, so that pairing is checked where
- * the codec is generated. Nor does anything here stop more than one annotation from this package
+ * no way to constrain what it is written on beyond {@link Target}, so that pairing is checked by the
+ * annotation processor in {@code aether-connex-apt}, which generates the codec. Nor does anything here
+ * stop more than one annotation from this package
  * landing on the same field, or an encoding whose read cannot decode the field's declared type -
  * {@code @Wire(Wire.Encoding.INT) @Wire.Text(maxBytes = 16) String username} compiles, naming two
  * mutually exclusive reads with no rule here saying which one wins.
@@ -89,8 +91,21 @@ import java.lang.annotation.Target;
  * {@code int} and can never produce the field's declared {@code String}, so the read named cannot
  * decode the type it was written on at all - a mismatch between the read and the field, not a
  * missing maximum, and not an unstated level either, since {@code Wire.Encoding.INT} names a read
- * that takes no maximum in the first place. Every one of those is checked where the codec is
- * generated, once that exists, and none of them is checked here.
+ * that takes no maximum in the first place. None of them is checked here. The annotation processor
+ * in {@code aether-connex-apt} checks all of them where it generates the codec, at the field and with
+ * a number: {@code AC5000} for a read that cannot produce the field's type, {@code AC5001} for more
+ * than one annotation on one field, {@code AC5002} for a maximum out of range and {@code AC5003} for
+ * a repetition that does not match.
+ *
+ * <h2>What the processor generates, and what stays handwritten</h2>
+ *
+ * <p>The processor generates only the read half of a codec: a class named after the packet with
+ * {@code Codec} appended, holding the phase and direction from {@link PacketType} and a
+ * {@code codec()} that reads the fields in the order the record declares them. The packet's own
+ * {@code write} stays handwritten, and nothing compares it with these annotations: two fields written
+ * in the wrong order arrive with their values swapped and no message. A round-trip test catches that,
+ * for example with {@code CodecProperties} in {@code aether-connex-testkit}. The line in the
+ * {@code PacketRegistry} that registers the packet stays handwritten as well.
  *
  * <h2>Retention</h2>
  *
