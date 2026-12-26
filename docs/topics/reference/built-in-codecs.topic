@@ -60,11 +60,11 @@
                     Two cases cannot have the same Java type.</p></def>
         </deflist>
         <p>A list or a map over its maximum is an <code>IllegalArgumentException</code> when you write it. The peer refuses it with
-            <code>AC2007</code> when it reads it, and a map with the same key twice with <code>AC2008</code>. A map keeps the order of the
-            sender. Its keys are read into a <code>LinkedHashMap</code> when they are strings, numbers, <code>UUID</code>s or enum
-            constants. Other keys, such as records, are read into a map of the library's own, and two of them are the same key when
-            their codec writes the same bytes for them. Either way, reading a map takes time linear in its size, also when many keys
-            have the same hash code.</p>
+            <code>AC2007</code> when it reads it, and a map with the same key twice with <code>AC2008</code>.</p>
+        <p>A map keeps the order of the sender. Keys that are strings, numbers, <code>UUID</code>s or enum constants are read into a
+            <code>LinkedHashMap</code>, other keys into a map of the library's own. There, keys are the same
+            when their codec writes the same bytes. Reading a map takes time linear in its size, also when many keys have the
+            same hash code.</p>
     </chapter>
     <chapter title="The number of elements" id="element-count">
         <p>A combinator must know how many elements one read of an inner codec can yield. The codecs of <code>Codecs</code> read one
