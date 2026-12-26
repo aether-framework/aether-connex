@@ -18,64 +18,76 @@ permissions:
 
 jobs:
   # Jazzer runs at most one @FuzzTest method per JVM and reports every other one as *disabled*
-  # rather than failed, so a single invocation covering the class fuzzes whichever method the
+  # rather than failed, so a single invocation covering a class fuzzes whichever method the
   # discovery order happened to visit first and stays green while saying nothing about the rest.
-  # The matrix below is one job per method, so each gets its own JVM. Listing the two method names
-  # by hand would go stale the moment a third arrives - silently, in exactly the way this job
-  # exists to prevent - so they are read out of the source instead.
+  # The matrix below is one job per method, so each gets its own JVM. Listing the methods by hand
+  # would go stale the moment another arrives - silently, in exactly the way this job exists to
+  # prevent - so they are read out of the sources of every module instead.
   #
-  # This hard-codes de.splatgames.aether.connex.codec.BufferFuzzTest: it discovers every method of
-  # that one class annotated @FuzzTest, so a renamed or added method here is never missed, but it
-  # does not discover a second @FuzzTest class anywhere else in the reactor. A class like that would
-  # be fuzzed by neither this workflow nor caught by it - what does catch it is
-  # RepositoryConventionTest's check that every @FuzzTest method has a committed input directory,
-  # which fails on the method having no directory even though this discovery step never saw it.
+  # A fuzz class is a test source that imports com.code_intelligence.jazzer.junit.FuzzTest (or the
+  # whole package). The import is what tells a fuzz class from a test that only spells the annotation
+  # in a text block, as the architecture tests do to check their own pattern. RepositoryConventionTest
+  # separately checks that every @FuzzTest method has a committed input directory.
   methods:
     name: discover fuzz methods
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      names: ${{ steps.discover.outputs.names }}
+      targets: ${{ steps.discover.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
 
       - name: List every method annotated with FuzzTest
         id: discover
         run: |
-          source_file=aether-connex-codec/src/test/java/de/splatgames/aether/connex/codec/BufferFuzzTest.java
+          set -euo pipefail
           # Comments are stripped first so that a commented-out method, or an @FuzzTest mentioned in
           # prose, is never mistaken for a live one. The extraction then looks past the annotation
           # itself - which may carry arguments such as maxDuration across more than one line - and
           # past any further annotations between it and the method, rather than trusting a fixed
           # number of following lines to contain the signature.
-          names=$(perl -0777 -ne '
-            s{/\*.*?\*/}{}gs;
-            s{//[^\n]*}{}g;
-            print "$1\n" while /\@FuzzTest\b(?:\([^)]*\))?(?:\s*\@\w+(?:\([^)]*\))?)*(?:\s+(\w+))+\s*\(/gs;
-          ' "$source_file" | sort -u)
-          if [ -z "$names" ]; then
-            echo "No method annotated with @FuzzTest was found in $source_file." >&2
+          sources=$(grep -rlE --include='*.java' \
+            '^import com\.code_intelligence\.jazzer\.junit\.(FuzzTest|\*);' -- */src/test/java | sort || true)
+          entries=$(for source_file in $sources; do
+            module=${source_file%%/src/test/java/*}
+            relative=${source_file#*/src/test/java/}
+            class_path=${relative%.java}
+            perl -0777 -ne '
+              s{/\*.*?\*/}{}gs;
+              s{//[^\n]*}{}g;
+              print "$1\n" while /\@FuzzTest\b(?:\([^)]*\))?(?:\s*\@\w+(?:\([^)]*\))?)*(?:\s+(\w+))+\s*\(/gs;
+            ' "$source_file" | sort -u | while read -r method; do
+              jq -n -c --arg module "$module" --arg class "${class_path##*/}" \
+                --arg package_path "${class_path%/*}" --arg method "$method" \
+                '{module: $module, class: $class, package_path: $package_path, method: $method}'
+            done
+          done)
+          if [ -z "$entries" ]; then
+            echo "No method annotated with @FuzzTest was found in any module." >&2
             echo "An empty matrix is a green run that fuzzed nothing, so this fails instead." >&2
             exit 1
           fi
-          echo "$names"
-          echo "names=$(printf '%s\n' "$names" | jq -R -s -c 'split("\n") | map(select(length > 0))')" \
-            >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$entries"
+          echo "targets=$(printf '%s\n' "$entries" | jq -s -c '.')" >> "$GITHUB_OUTPUT"
 
   fuzz:
-    name: fuzz ${{ matrix.method }}
+    name: fuzz ${{ matrix.target.class }}#${{ matrix.target.method }}
     needs: methods
     runs-on: ubuntu-latest
     # 30 minutes of fuzzing per method, plus the checkout, the JDK and building the reactor up to
-    # aether-connex-codec. The step's own budget is the one that decides how long fuzzing runs; this
-    # is the ceiling that stops a wedged runner from holding the schedule open.
+    # the module of the method. The step's own budget is the one that decides how long fuzzing runs;
+    # this is the ceiling that stops a wedged runner from holding the schedule open.
     timeout-minutes: 120
     strategy:
-      # One method finding a crash must not cancel the other's run: the corpus that run had already
-      # written is worth keeping, and the two methods cover different code.
+      # One method finding a crash must not cancel another's run: the corpus that run had already
+      # written is worth keeping, and the methods cover different code.
       fail-fast: false
       matrix:
-        method: ${{ fromJSON(needs.methods.outputs.names) }}
+        target: ${{ fromJSON(needs.methods.outputs.targets) }}
+    env:
+      MODULE: ${{ matrix.target.module }}
+      TEST_CLASS: ${{ matrix.target.class }}
+      METHOD: ${{ matrix.target.method }}
     steps:
       - uses: actions/checkout@v7
 
@@ -86,39 +98,36 @@ jobs:
           java-version: '25'
           cache: maven
 
-      # JAZZER_FUZZ is what switches Jazzer from replaying the committed corpus to generating new
-      # input; -Dtest selects the single method this job owns. A crash is written into
-      # src/test/resources/.../BufferFuzzTestInputs/<method>/, which is committed for exactly this
-      # reason - Jazzer falls back to the module's working directory when that tree is missing, and
-      # then the artifact below would be looking in the wrong place.
+      # The profile fuzz sets JAZZER_FUZZ, which switches Jazzer from replaying the committed corpus
+      # to generating new input, and the classes it collects coverage from; -Dtest selects the single
+      # method this job owns. A crash is written into src/test/resources/<package>/<Class>Inputs/<method>/,
+      # which is committed for exactly this reason - Jazzer falls back to the module's working
+      # directory when that tree is missing, and then the artifact below would be looking in the
+      # wrong place.
       #
       # -Dsurefire.failIfNoSpecifiedTests=false exists for the -am reactor modules that have no test
-      # named "BufferFuzzTest", not for aether-connex-codec's own run of it: a name discovered above
-      # but not actually matched here - because of a typo this step introduced, or because the
-      # method really was renamed and the corpus check downstream would only complain about the
-      # directory - would otherwise report "Tests run: 0" and exit zero. The log is kept so this
+      # of that name, not for the module's own run of it: a name discovered above but not actually
+      # matched here would otherwise report "Tests run: 0" and exit zero. The log is kept so this
       # step can assert on it after the fact, and doubles as the heartbeat the published artifact
       # needs: libFuzzer prints "Done N runs in M second(s)" once a session actually ran, and nothing
       # else in this workflow proves execution counts rather than a checkout having happened.
-      - name: Fuzz ${{ matrix.method }}
-        env:
-          JAZZER_FUZZ: '1'
+      - name: Fuzz ${{ matrix.target.class }}#${{ matrix.target.method }}
         run: |
           set -o pipefail
-          mkdir -p aether-connex-codec/target/fuzz-log
-          log=aether-connex-codec/target/fuzz-log/${{ matrix.method }}.log
-          mvn -B -ntp -pl aether-connex-codec -am \
+          mkdir -p "$MODULE/target/fuzz-log"
+          log="$MODULE/target/fuzz-log/$TEST_CLASS-$METHOD.log"
+          mvn -B -ntp -Pfuzz -pl "$MODULE" -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Djazzer.max_duration=30m \
-            -Dtest='BufferFuzzTest#${{ matrix.method }}' \
+            -Dtest="$TEST_CLASS#$METHOD" \
             test 2>&1 | tee "$log"
           if grep -q 'Tests run: 0,' "$log"; then
-            echo "Surefire ran zero tests for '${{ matrix.method }}' - the name this job was given" >&2
+            echo "Surefire ran zero tests for '$TEST_CLASS#$METHOD' - the name this job was given" >&2
             echo "does not match a real @FuzzTest method, so nothing was fuzzed." >&2
             exit 1
           fi
           if ! grep -qE 'Done [0-9]+ runs? in [0-9]+ second\(s\)' "$log"; then
-            echo "libFuzzer never reported a run count for '${{ matrix.method }}'," >&2
+            echo "libFuzzer never reported a run count for '$TEST_CLASS#$METHOD'," >&2
             echo "so this job cannot show that fuzzing actually executed." >&2
             exit 1
           fi
@@ -138,11 +147,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-${{ matrix.method }}
+          name: fuzz-${{ matrix.target.class }}-${{ matrix.target.method }}
           include-hidden-files: true
           path: |
-            aether-connex-codec/.cifuzz-corpus/**
-            aether-connex-codec/src/test/resources/de/splatgames/aether/connex/codec/BufferFuzzTestInputs/**
-            aether-connex-codec/target/fuzz-log/**
+            ${{ matrix.target.module }}/.cifuzz-corpus/**
+            ${{ matrix.target.module }}/src/test/resources/${{ matrix.target.package_path }}/${{ matrix.target.class }}Inputs/**
+            ${{ matrix.target.module }}/target/fuzz-log/**
           if-no-files-found: error
           retention-days: 30
