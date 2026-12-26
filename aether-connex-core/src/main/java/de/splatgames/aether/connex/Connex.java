@@ -79,11 +79,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link #server(Protocol, InetSocketAddress, int, ListenerFactory)} it is necessarily after the
  * socket is listening, once per accepted connection, and nothing here can bring it forward: the
  * refusal closes that one connection and leaves the server accepting the next one. Netty logs the
- * refusal where it happened, through SLF4J, which reaches an operator only if a provider is bound;
- * with none bound, as in this repository's own build, nothing is printed at all, and this class
- * offers an application no other channel for a per-connection install failure to reach it - only
- * that the server keeps accepting the next connection is visible from outside. A factory whose
- * behavior depends on the phase it is handed is worth a test of its own for exactly this reason.
+ * refusal where it happened, as a warning with the exception and its stack trace: through SLF4J
+ * where a provider is bound, and otherwise through the next logging library Netty finds - with none
+ * on the class path that is {@code java.util.logging}, which writes the warning to standard error.
+ * The lines this framework writes itself, such as the checks at start-up and the warning about a
+ * blocked event loop, go through SLF4J alone and are printed only where a provider is bound. This
+ * class offers an application no other channel for a per-connection install failure to reach it:
+ * the log line and the server accepting the next connection are all that is visible from outside.
+ * A factory whose behavior depends on the phase it is handed is worth a test of its own for
+ * exactly this reason.
  *
  * <h2>When to reach for {@link ConnexChannel} instead</h2>
  *
