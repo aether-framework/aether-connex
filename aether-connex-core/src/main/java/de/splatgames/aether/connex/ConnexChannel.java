@@ -154,7 +154,8 @@ import java.util.regex.Pattern;
  * A protocol that declares no such phase builds no pool at all, so an application that never asked
  * to be offloaded never pays for the machinery. The pool is sized at twice the processors this
  * runtime reports, which is what {@link #install(Channel, ListenerFactory)} spreads connections
- * across; its threads start on the first packet actually handed to one and not before, so building
+ * across (the client {@link Connex#client} opens builds its own instance for its one connection,
+ * with a pool of one thread); its threads start on the first packet actually handed to one and not before, so building
  * an instance of this class costs no thread even when the protocol declares an offloaded phase.
  *
  * <p>Each install takes one thread out of that pool and the connection keeps it for its whole life,
@@ -433,6 +434,46 @@ public final class ConnexChannel {
     public static @NotNull ConnexChannel forProtocol(final @NotNull Protocol protocol,
                                                      final @NotNull PacketDirection reads,
                                                      final int maxFrameLength) {
+        checkAndReport(protocol, reads, maxFrameLength);
+        return new ConnexChannel(protocol, reads, maxFrameLength, OFFLOAD_THREADS);
+    }
+
+    /**
+     * Returns an installer for exactly one connection, whose offloaded phases share a pool of a
+     * single thread.
+     *
+     * <p>For {@link Connex#client}, which builds an instance for the one connection it opens and
+     * hands it to nothing else. A connection keeps one thread of the pool for its whole life, so every
+     * further thread of a pool sized for many connections would never run a packet, and stopping such
+     * a pool would start them only to end them again.
+     *
+     * @param protocol       the definition the connection speaks
+     * @param reads          the direction this end of the conversation reads
+     * @param maxFrameLength the largest frame the connection accepts or sends, in bytes
+     * @return an installer meant for one install
+     * @throws NullPointerException     if the protocol or the direction is {@code null}
+     * @throws IllegalArgumentException if the maximum is out of range, as for
+     *                                  {@link #forProtocol(Protocol, PacketDirection, int)}
+     */
+    static @NotNull ConnexChannel forOneConnection(final @NotNull Protocol protocol,
+                                                   final @NotNull PacketDirection reads,
+                                                   final int maxFrameLength) {
+        checkAndReport(protocol, reads, maxFrameLength);
+        return new ConnexChannel(protocol, reads, maxFrameLength, 1);
+    }
+
+    /**
+     * Checks what both factories were handed, and writes the startup report once per virtual machine.
+     *
+     * @param protocol       the definition
+     * @param reads          the direction this end reads
+     * @param maxFrameLength the frame limit
+     * @throws NullPointerException     if the protocol or the direction is {@code null}
+     * @throws IllegalArgumentException if the frame limit is out of range
+     */
+    private static void checkAndReport(final @NotNull Protocol protocol,
+                                       final @NotNull PacketDirection reads,
+                                       final int maxFrameLength) {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(reads, "reads");
         // Repeated from the framing handlers on purpose: they are each constructible on their own
@@ -452,7 +493,6 @@ public final class ConnexChannel {
         // a caller who got them wrong reads their own mistake first rather than a page about the
         // deployment.
         StartupChecks.reportOnce();
-        return new ConnexChannel(protocol, reads, maxFrameLength);
     }
 
     /**
@@ -461,17 +501,20 @@ public final class ConnexChannel {
      * @param protocol       the definition, already checked for {@code null}
      * @param reads          the direction this end reads, already checked for {@code null}
      * @param maxFrameLength the frame limit, already checked against its range
+     * @param offloadThreads how many threads the pool of the offloaded phases runs, at least one;
+     *                       unused for a protocol that declares no offloaded phase
      */
     private ConnexChannel(final @NotNull Protocol protocol,
                           final @NotNull PacketDirection reads,
-                          final int maxFrameLength) {
+                          final int maxFrameLength,
+                          final int offloadThreads) {
         this.protocol = protocol;
         this.table = ProtocolTables.of(protocol);
         this.reads = reads;
         this.writes = opposite(reads);
         this.maxFrameLength = maxFrameLength;
         this.offload = declaresAnOffloadedPhase(protocol)
-                ? new OrderedOffloadDispatcher(OFFLOAD_THREADS)
+                ? new OrderedOffloadDispatcher(offloadThreads)
                 : null;
     }
 
@@ -499,9 +542,14 @@ public final class ConnexChannel {
     /**
      * Returns the digest of what a connection exchanged before encryption began.
      *
-     * <p>Empty on a connection that never handed over, and on one whose protocol declares no phase
-     * requiring encryption - the record on those is not recording at all, which is what keeps the
-     * cost off the connections that will never read one.
+     * <p>Empty on a connection whose protocol declares no phase requiring encryption, and on one
+     * that was already protected when the protocol was installed - TLS from the first byte, where
+     * nothing travelled in the clear. The record on those is not recording at all, which is what
+     * keeps the cost off the connections that will never read one.
+     *
+     * <p>Reading the digest closes the record, the same way the handover does: every frame after
+     * the first call is left out, and every later call answers the same bytes. Read it at the
+     * handover or after it; a call before the handover cuts the prologue short.
      *
      * <p>Bytes rather than anything of this framework's own, deliberately. What a binding does with
      * a prologue is a security claim, and the module that makes it is not this one: this class holds
@@ -604,6 +652,29 @@ public final class ConnexChannel {
             return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
         }
         return pool.shutdownGracefully();
+    }
+
+    /**
+     * Stops the threads of the offloaded phases as {@link #shutdownOffloadedDelivery()} does, with
+     * a quiet period and a timeout of the caller's choosing.
+     *
+     * <p>For {@link Connex}, which calls it only once every connection this instance served has
+     * ended and passes no quiet period: nothing hands the pool work any more, so a wait for silence
+     * would only keep the threads, which are not daemon threads, and the virtual machine alive.
+     *
+     * @param quietPeriod how long a thread waits for no more work before it ends, from {@code 0}
+     * @param timeout     the longest a thread waits in total before it ends regardless
+     * @param unit        the unit of both durations
+     * @return the future that completes when every thread of the pool has ended, or an
+     *         already-completed one when there is no pool to stop
+     */
+    @NotNull Future<?> shutdownOffloadedDelivery(final long quietPeriod, final long timeout,
+                                                 final @NotNull TimeUnit unit) {
+        final OrderedOffloadDispatcher pool = this.offload;
+        if (pool == null) {
+            return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
+        }
+        return pool.shutdownGracefully(quietPeriod, timeout, unit);
     }
 
     /**
@@ -747,8 +818,12 @@ public final class ConnexChannel {
             // declares a phase that requires encryption: hashing every frame of every connection
             // would be a cost paid by the great majority that never encrypt anything, and this is
             // the one thing core can ask that means "this connection might hand over" without
-            // naming aether-connex-crypto, which it may not.
+            // naming aether-connex-crypto, which it may not. Disabled as well on a channel that is
+            // protected before the framing layer exists - TLS from the first byte - because nothing
+            // it will ever exchange travels in the clear, and no handover would ever close a record
+            // started here: it would hash every packet for the connection's whole life.
             final PrologueRecord prologue = declaresAnEncryptedPhase(this.protocol)
+                    && !EncryptionGate.protectedBeforeInstall(pipeline)
                     ? PrologueRecord.recording()
                     : PrologueRecord.disabled();
             channel.attr(PROLOGUE).set(prologue);

@@ -302,8 +302,8 @@ handover was bound to</code-block>
         <p>The frame is complete, but the packet cannot be handed to a listener as it is. The end that receives the packet reports the code and closes the connection. Only <code>AC4012</code> leaves it open.</p>
         <chapter title="AC4010: packet not registered in phase" id="ac4010">
             <p>A packet arrived that the current phase does not know. The connection closed. Reported by the end that receives the packet.</p>
-            <code-block lang="plain text">Packet id {id} is registered in neither this phase nor this direction, and
-this phase closes on a packet it does not expect.</code-block>
+            <code-block lang="plain text">Packet id {id} is not registered in this phase and direction, and this phase
+closes on a packet it does not expect.</code-block>
             <p>Call <code>enterPhase</code> on both ends at the same packet, or compare both protocols. Packet id 69 usually means a web browser, and 3 a TLS client.</p>
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4010">Find the cause of AC4010</a>.</p>
         </chapter>
@@ -324,7 +324,7 @@ connection to enter another phase, and the connection is left in "{phase}".</cod
         <chapter title="AC4013: offload backlog too long" id="ac4013">
             <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many wait. Reported by the end that receives the packet.</p>
             <code-block lang="plain text">This connection has handed {maximum} packets of phase {phase} to the thread
-that handles them and none of them has been handled yet, so packet id {id} is
+that handles them that are still waiting to be handled, so packet id {id} is
 refused</code-block>
             <p>Make the listener faster, or let the peer wait for an answer before it sends more.</p>
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4013">Find the cause of AC4013</a>.</p>

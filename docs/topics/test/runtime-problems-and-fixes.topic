@@ -14,7 +14,7 @@
             is</a>.</p>
         <p>The first of the two pages also has the messages of a program that cannot connect at all.</p>
     </chapter>
-    <chapter title="AC4010 Packet id 1 is registered in neither this phase nor this direction" id="ac4010">
+    <chapter title="AC4010 Packet id 1 is not registered in this phase and direction" id="ac4010">
         <p>A packet arrived that the current <tooltip term="phase">phase</tooltip> does not know, and the connection closed. The
             parentheses at the end of the message name the phase, the <tooltip term="direction">direction</tooltip>, and the
             <tooltip term="packet id">packet id</tooltip>. Look for this id in the <code>register</code> calls of your protocol, or

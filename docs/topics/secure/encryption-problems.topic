@@ -24,7 +24,7 @@
             the client <a href="connect-a-client-with-tls.topic">a bootstrap with TLS</a>. If they start with
             <code>474554</code>, a browser or a health check sent the text <code>GET</code>.</p>
     </chapter>
-    <chapter title="AC4010 Packet id 3 is registered in neither this phase nor this direction" id="tls-at-a-plain-server">
+    <chapter title="AC4010 Packet id 3 is not registered in this phase and direction" id="tls-at-a-plain-server">
         <p>The client starts TLS, and the server has none. The server reads the first bytes of TLS as a packet. If your protocol has no packet with
             the id 3, this is the cause.</p>
         <p>Check the port that the client uses. If it is right, <a href="encrypt-a-server-with-tls.topic">give the server TLS too</a>.</p>

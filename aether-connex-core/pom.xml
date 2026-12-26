@@ -39,6 +39,17 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
+
+        <!--
+          Jazzer drives the fuzz target over the packet dispatch. The version is managed in the root
+          pom. Without JAZZER_FUZZ the @FuzzTest replays only the committed inputs under
+          src/test/resources/.../PacketDispatchFuzzTestInputs/<method>/, as in aether-connex-codec.
+        -->
+        <dependency>
+            <groupId>com.code-intelligence</groupId>
+            <artifactId>jazzer-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
