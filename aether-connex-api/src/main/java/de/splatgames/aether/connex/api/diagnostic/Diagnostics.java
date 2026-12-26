@@ -1595,6 +1595,48 @@ public final class Diagnostics {
     public static final DiagnosticCode LISTENER_ADAPTER_NOT_AN_INTERFACE = new DiagnosticCode(5026);
 
     /**
+     * {@code AC5027} - a type annotated for generation is one the class generated beside it cannot
+     * see.
+     *
+     * <p>Raised by the packet processor in {@code aether-connex-apt} against the annotated type: a
+     * packet record carrying {@code @PacketType}, or a listener interface carrying
+     * {@code @ListenerAdapter}. The codec or the adapter is generated into the type's own package as
+     * a separate top-level class, so it sees what any sibling class sees. A type declared
+     * {@code private}, or nested inside a {@code private} type, is out of reach from there.
+     *
+     * <p>Without this code the generated file names the type anyway and {@code javac} refuses that
+     * file with {@code has private access} - against source the developer never wrote, with no code
+     * and no instruction. {@link #COMPONENT_TYPE_NOT_VISIBLE} is the same mistake made by a
+     * component's type rather than by the annotated type itself.
+     *
+     * <p>Widen the type to at least package-private, or move it out of the private type that encloses
+     * it.
+     *
+     * @since 0.1.1
+     */
+    public static final DiagnosticCode ANNOTATED_TYPE_NOT_VISIBLE = new DiagnosticCode(5027);
+
+    /**
+     * {@code AC5028} - {@code @ListenerAdapter} is written on an interface with a method an empty
+     * adapter cannot implement.
+     *
+     * <p>Raised by the packet processor in {@code aether-connex-apt} against the method when the
+     * annotated interface declares it, and against the interface when the method is inherited. The
+     * adapter gives every abstract method a body that does nothing, and doing nothing is only an
+     * answer for a method that returns nothing: for a method that returns a value there is no value
+     * the adapter could choose that is right for every caller.
+     *
+     * <p>Without this code the adapter is generated with a {@code void} method in that place and
+     * {@code javac} refuses it with an incompatible return type, inside generated source.
+     *
+     * <p>Declare the method {@code void}, give it a {@code default} body in the interface, or remove
+     * {@code @ListenerAdapter} and implement the interface by hand.
+     *
+     * @since 0.1.1
+     */
+    public static final DiagnosticCode LISTENER_ADAPTER_METHOD_RETURNS_A_VALUE = new DiagnosticCode(5028);
+
+    /**
      * {@code AC6000} - a tree nests one composite node inside another more deeply than this framework
      * will hold in memory at once.
      *

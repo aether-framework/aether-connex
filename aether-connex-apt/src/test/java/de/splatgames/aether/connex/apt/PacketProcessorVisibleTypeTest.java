@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import static de.splatgames.aether.connex.apt.ProcessorHarness.Compilation;
 import static de.splatgames.aether.connex.apt.ProcessorHarness.Source;
 import static de.splatgames.aether.connex.apt.ProcessorHarness.compile;
+import static de.splatgames.aether.connex.apt.ProcessorHarness.lineOf;
 import static de.splatgames.aether.connex.apt.ProcessorHarness.packet;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -115,5 +116,64 @@ class PacketProcessorVisibleTypeTest {
                 .as("and the generated file compiles alongside the packet in the same task, which "
                         + "is what says the type really was in reach rather than merely allowed")
                 .isTrue();
+    }
+
+    @Test
+    void aPrivatePacketRecordIsRefusedOnceAtTheRecordInsteadOfFailingInsideItsCodec(
+            @TempDir final Path work) throws Exception {
+        final Source outer = new Source("Outer.java", """
+                package probe;
+
+                import de.splatgames.aether.connex.api.annotation.PacketType;
+                import de.splatgames.aether.connex.api.annotation.Wire;
+                import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+                import de.splatgames.aether.connex.api.packet.Packet;
+                import de.splatgames.aether.connex.api.packet.PacketListener;
+                import de.splatgames.aether.connex.api.protocol.PacketDirection;
+
+                class Outer {
+                    interface Listener extends PacketListener {
+                    }
+
+                    @PacketType(phase = "login", direction = PacketDirection.TO_ACCEPTOR)
+                    private record Hidden(@Wire(Wire.Encoding.INT) int id) implements Packet<Listener> {
+                        @Override
+                        public void write(final PacketBuffer buffer) {
+                            buffer.writeInt(this.id);
+                        }
+
+                        @Override
+                        public void handle(final Listener listener) {
+                        }
+                    }
+
+                    private static final class Shut {
+                        @PacketType(phase = "login", direction = PacketDirection.TO_ACCEPTOR)
+                        record Inside(@Wire(Wire.Encoding.INT) int id) implements Packet<Listener> {
+                            @Override
+                            public void write(final PacketBuffer buffer) {
+                                buffer.writeInt(this.id);
+                            }
+
+                            @Override
+                            public void handle(final Listener listener) {
+                            }
+                        }
+                    }
+                }
+                """);
+        final Compilation compilation = compile(work, outer);
+
+        assertThat(compilation.errors())
+                .as("one numbered refusal per record, at the record, and nothing from a generated file")
+                .hasSize(2)
+                .allSatisfy(error -> assertThat(error.getMessage(null)).contains("AC5027"))
+                .anySatisfy(error -> {
+                    assertThat(error.getMessage(null)).contains("probe.Outer.Hidden is annotated");
+                    assertThat(error.getLineNumber()).isEqualTo(lineOf(outer, "private record Hidden"));
+                })
+                .anySatisfy(error -> assertThat(error.getMessage(null)).contains("nested inside probe.Outer.Shut"));
+        assertThat(compilation.generatedFile("Outer_HiddenCodec")).doesNotExist();
+        assertThat(compilation.generatedFile("Outer_Shut_InsideCodec")).doesNotExist();
     }
 }

@@ -38,13 +38,22 @@ import java.lang.annotation.Target;
  *
  * <h2>What is generated</h2>
  *
- * <p>One class per annotated interface, named after it with {@code Adapter} appended, in the same
- * package, implementing the interface with an empty body for every method it declares. It is not
+ * <p>The annotation processor in {@code aether-connex-apt} writes one class per annotated interface,
+ * in the same package, named after it with {@code Adapter} appended - {@code Outer_InnerAdapter} for
+ * an interface nested in {@code Outer}, the same flattening a codec gets. It implements the interface
+ * with an empty body for every abstract method the interface declares or inherits. It is not
  * abstract: an adapter that could not be instantiated would be useless as a test double, which is
- * one of the shapes it exists for.
+ * one of the shapes it exists for. A method the interface already gives a {@code default} body, and a
+ * public method of {@link Object} it redeclares, get no second body.
  *
- * <p>Only the methods the interface declares itself are given bodies. A method inherited from a
- * supertype the interface extends belongs to that supertype's own adapter.
+ * <h2>What is refused</h2>
+ *
+ * <p>Three shapes cannot get an adapter that compiles, and each is refused at the declaration with a
+ * number rather than left to fail inside the generated file. {@code AC5026}: the annotation is not on
+ * an interface. {@code AC5027}: the interface is {@code private}, or nested inside something private,
+ * so a class beside it cannot name it. {@code AC5028}: an abstract method returns a value, declared
+ * or inherited, and an empty body has no value to return; give it a {@code default} body or declare
+ * it {@code void}.
  *
  * @author Erik Pförtner
  * @since 0.1.0

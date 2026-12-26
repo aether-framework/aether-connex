@@ -101,12 +101,18 @@ import java.util.Set;
  *         because the packet declares it private or nests it inside something private</td></tr>
  *     <tr><td>{@code AC5026}</td><td>{@code @ListenerAdapter} is written on something that is not an
  *         interface</td></tr>
+ *     <tr><td>{@code AC5027}</td><td>the annotated packet or listener interface is private, or nested
+ *         inside something private, so the class generated beside it cannot name it</td></tr>
+ *     <tr><td>{@code AC5028}</td><td>{@code @ListenerAdapter} is written on an interface with a method
+ *         that returns a value, which an empty body cannot implement</td></tr>
  *   </tbody>
  * </table>
  *
  * <p>This processor is rooted at two annotations rather than one. {@code @PacketType} lands on a
  * packet and produces its codec; {@link de.splatgames.aether.connex.api.annotation.ListenerAdapter}
- * lands on a listener interface and produces a class implementing it with empty bodies. They share
+ * lands on a listener interface and produces a class implementing it with an empty body for every
+ * abstract method it declares or inherits. A nested type gets the same flattened name either way:
+ * {@code Outer.Inner} gets {@code Outer_InnerCodec} or {@code Outer_InnerAdapter}. They share
  * this processor rather than having one each because they share everything a processor is: the same
  * rounds, the same {@code Filer}, the same read-back before a write, and the same catalog. What
  * they do not share is a renderer.
@@ -304,7 +310,8 @@ public final class PacketProcessor extends AbstractProcessor {
      */
     private void describe(final @NotNull TypeElement type) {
         final PacketType annotation = type.getAnnotation(PacketType.class);
-        boolean complete = isAConcretePacketClass(type) & validatePhase(type, annotation);
+        boolean complete = isAConcretePacketClass(type) & validatePhase(type, annotation)
+                & isVisibleToAGeneratedSibling(type, "codec");
         final List<PacketComponent> components = PacketComponents.of(type);
         final List<CodecRenderer.Read> reads = new ArrayList<>(components.size());
         for (final PacketComponent component : components) {
@@ -382,6 +389,35 @@ public final class PacketProcessor extends AbstractProcessor {
             accepted = false;
         }
         return accepted;
+    }
+
+    /**
+     * Refuses an annotated type that a class generated beside it cannot name.
+     *
+     * <p>The codec and the adapter are both generated into the type's own package as top-level
+     * classes, so they see what any sibling class sees. A type declared {@code private}, or nested
+     * inside a {@code private} type, is out of reach from there, and without this refusal the
+     * compiler reports {@code has private access} inside the generated file instead of at the
+     * declaration. The question is the one already asked of a component's type, asked of the
+     * annotated type and every type around it.
+     *
+     * @param what what is generated beside the type, for the sentence
+     * @return whether a class generated beside the type can name it
+     */
+    private boolean isVisibleToAGeneratedSibling(final @NotNull TypeElement type,
+                                                 final @NotNull String what) {
+        final TypeElement hidden = this.declaredTypes.firstTypeAGeneratedSiblingCannotSee(type.asType());
+        if (hidden == null) {
+            return true;
+        }
+        error(type, Diagnostics.ANNOTATED_TYPE_NOT_VISIBLE,
+                type.getQualifiedName() + " is annotated for generation, but "
+                        + (hidden.equals(type) ? "it is private" : "it is nested inside "
+                        + hidden.getQualifiedName() + ", which is private")
+                        + ", so the " + what + " generated beside it cannot name it.",
+                "Widen " + hidden.getSimpleName() + " to at least package-private. The " + what
+                        + " is generated into the same package, so package-private is enough.");
+        return false;
     }
 
     /**
@@ -713,10 +749,7 @@ public final class PacketProcessor extends AbstractProcessor {
         final String packageName = this.processingEnv.getElementUtils()
                 .getPackageOf(type).getQualifiedName().toString();
         final String qualified = type.getQualifiedName().toString();
-        final String nested = packageName.isEmpty()
-                ? qualified
-                : qualified.substring(packageName.length() + 1);
-        final String generated = nested.replace('.', '_') + "Codec";
+        final String generated = flattenedName(packageName, qualified) + "Codec";
         final String source = CodecRenderer.render(qualified, packageName, generated,
                 PacketProcessor.class.getName(), CodecRenderer.Regeneration.ON_THE_NEXT_COMPILATION,
                 annotation.phase(), annotation.direction(), reads);
@@ -741,12 +774,61 @@ public final class PacketProcessor extends AbstractProcessor {
                             + "or delete it: a class already decides which methods it has.");
             return;
         }
+        boolean complete = isVisibleToAGeneratedSibling(type, "adapter");
+        for (final ListenerMethods.Returning returning
+                : ListenerMethods.valueReturningMethodsOf(type, this.processingEnv)) {
+            final boolean declaredHere = returning.method().getEnclosingElement().equals(type);
+            error(declaredHere ? returning.method() : type,
+                    Diagnostics.LISTENER_ADAPTER_METHOD_RETURNS_A_VALUE,
+                    "@ListenerAdapter is written on " + type.getQualifiedName() + ", whose method "
+                            + returning.method().getSimpleName() + " returns "
+                            + returning.returnType() + (declaredHere ? "" : " (inherited from "
+                            + ((TypeElement) returning.method().getEnclosingElement())
+                            .getQualifiedName() + ")")
+                            + ", and an empty adapter has no value to return.",
+                    "Declare the method void, give it a default body in the interface, or remove "
+                            + "@ListenerAdapter and implement the interface by hand.");
+            complete = false;
+        }
+        if (!complete) {
+            return;
+        }
         final String packageName = this.processingEnv.getElementUtils()
                 .getPackageOf(type).getQualifiedName().toString();
-        final String simpleName = type.getSimpleName().toString();
-        this.generatedSource.write(type, packageName, simpleName + AdapterRenderer.SUFFIX,
-                AdapterRenderer.render(packageName, simpleName,
-                        ListenerMethods.signaturesOf(type, this.declaredTypes)));
+        final String qualified = type.getQualifiedName().toString();
+        final String nested = relativeName(packageName, qualified);
+        final String generated = flattenedName(packageName, qualified) + AdapterRenderer.SUFFIX;
+        this.generatedSource.write(type, packageName, generated,
+                AdapterRenderer.render(packageName, generated, nested,
+                        ListenerMethods.signaturesOf(type, this.processingEnv, this.declaredTypes)));
+    }
+
+    /**
+     * Returns a type's name relative to its package, which is how a file in that package names it.
+     *
+     * @param packageName the package of the type, empty for the default package
+     * @param qualified   the qualified name of the type
+     * @return {@code Outer.Inner} for {@code com.example.Outer.Inner} in {@code com.example}
+     */
+    private static @NotNull String relativeName(final @NotNull String packageName,
+                                                final @NotNull String qualified) {
+        return packageName.isEmpty() ? qualified : qualified.substring(packageName.length() + 1);
+    }
+
+    /**
+     * Returns the name a type nested in other types gets as a top-level class beside them.
+     *
+     * <p>A class generated beside the outer type cannot be nested inside it, so the nesting is
+     * flattened: {@code Outer.Inner} becomes {@code Outer_Inner}. Codecs and adapters share this one
+     * spelling, so a reader who knows one finds the other.
+     *
+     * @param packageName the package of the type, empty for the default package
+     * @param qualified   the qualified name of the type
+     * @return the type's name relative to its package, with every {@code .} replaced by {@code _}
+     */
+    private static @NotNull String flattenedName(final @NotNull String packageName,
+                                                 final @NotNull String qualified) {
+        return relativeName(packageName, qualified).replace('.', '_');
     }
 
     /**
