@@ -8,11 +8,39 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## Unreleased
+## [0.1.1] - Unreleased
 
 ### Added
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+- Two codes of the annotation processor: `AC5027` for a packet record or a `@ListenerAdapter` interface that is private, or nested
+  inside something private, so the class generated beside it cannot name it, and `AC5028` for a `@ListenerAdapter` interface with a
+  method that returns a value. Both are reported at the declaration; before, `javac` failed inside the generated file (#19, #20).
+
+### Fixed
+
+- At the embedded test tier, a packet sent from the listener of an answer, while the other end is still inside the listener that sent
+  that answer, now arrives once that listener has returned, as at the local and the socket tier. Before, it was lost without a message
+  and its buffer leaked (#17).
+- A listener that throws, for example because an assertion inside it does not hold, now fails the test at all three tiers of the
+  testkit: `closeTheTier()` throws the first such failure as itself, and `awaitUntil` fails with it as its cause while its condition is
+  still false. Before, the test stayed green. A `ProtocolViolationException` stays quiet, because a test provokes it on purpose (#18).
+- `@ListenerAdapter` generates an adapter that compiles for an interface nested in another type (`Outer_InnerAdapter implements
+  Outer.Inner`, the naming of codecs) and for an interface that inherits abstract methods, which now get empty bodies too (#19).
+- `@PacketType` on a private record, or on one nested inside a private type, is refused with `AC5027` at the record. Before, the
+  compiler reported `has private access` in the generated codec (#20).
+- The annotation processor claims all annotations of `de.splatgames.aether.connex.api.annotation`, so a build with
+  `-Xlint:all -Werror` no longer fails on "No processor claimed any of these annotations" (#21).
+- The Javadoc of `Wire`, `Element`, `PacketType`, `ListenerAdapter` and their package names the annotation processor, its `AC5xxx`
+  codes, and that a packet's `write` and its registration stay handwritten. Before, it said that no processor existed yet (#22).
+- A second `javac` run into the same output folders finds the generated codec. Before, the processor skipped a generated file that
+  was already on the disk with the same text, so the compiler never saw it and every class using it failed with `cannot find
+  symbol`. The file is now written again with the same bytes and its old timestamp; it is skipped only when it is already a source of
+  the compilation (#23).
+- `aether-connex-apt` declares `aether-connex-api` as an ordinary dependency instead of `provided`, so the processor works with one
+  entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
+- The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
+  test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
 
 ## [0.1.0] - 2026-12-18
 
