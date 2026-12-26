@@ -97,6 +97,14 @@ import java.util.Objects;
  * over every other rule below: {@code close(); send(unregisteredPacket);} is a discarded send, not a
  * reported mistake, because a connection that has already closed has no path left to report one on.
  *
+ * <p>Once {@code close} has been called, no further packet reaches a listener of a phase on the
+ * event loop. In a phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD}, packets that still
+ * wait for the listener when the connection ends - by {@code close}, by a violation or from the
+ * peer's side - are skipped, unless the phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#withDeliveryAfterClose(boolean)}.
+ * A listener call already running is not interrupted.
+ *
  * <h2>The phase a connection is in</h2>
  *
  * <p>{@link #phase()} answers with the phase in force when it was called. Called from the

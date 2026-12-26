@@ -83,10 +83,10 @@
             <a href="when-packets-arrive-too-fast.topic">a connection that falls too far behind is closed</a>.</p>
     </chapter>
     <chapter title="When the connection ends during the work" id="connection-ends">
-        <p>A station can leave while its readings still wait in the queue. Do not build on what happens to them. The station
-            sends every reading without an answer again after it has connected again.</p>
-        <p>The same happens when you close the server. The threads of the pool finish their work and end. Until then, they keep the
-            program alive. <code>System.exit</code> would stop a listener in the middle of its work.</p>
+        <p>Readings that still wait when the connection ends are skipped, also after <code>close()</code>. A call that runs
+            finishes. The station sends every reading without an answer again. To handle them all, declare the phase with
+            <code>withDeliveryAfterClose(true)</code>, but only after the login.</p>
+        <p>When you close the server, the threads finish their calls and end. Until then, they keep the program alive.</p>
     </chapter>
     <chapter title="Check the thread" id="check-the-thread">
         <p>Print <code>Thread.currentThread().getName()</code> in <code>onReading</code>. In an offloaded phase, the name starts with

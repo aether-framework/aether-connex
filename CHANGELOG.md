@@ -25,6 +25,11 @@ is documented below with the migration path it needs.
   answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
   refused with `AC4010` (#30).
 - `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
+- `PhaseAttributes.withOffloadQueueLimit(bytes)`: how many bytes of frames one connection may have waiting for the listener of an
+  offloaded phase, 1 MiB by default (`PhaseAttributes.DEFAULT_OFFLOAD_QUEUE_LIMIT`). A packet that would take the connection past it is
+  refused with `AC4013`, like a packet past the 8,192 packets that may wait. A packet that arrives while nothing waits is always taken.
+- `PhaseAttributes.withDeliveryAfterClose(true)` for an offloaded phase whose waiting packets are to be handed to the listener also
+  after the connection has ended, as in 0.1.0.
 
 ### Changed
 
@@ -45,6 +50,11 @@ is documented below with the migration path it needs.
 
 ### Fixed
 
+- The queue of a connection in an offloaded phase is limited in bytes as well as in packets. Before, only the number of packets was
+  limited, so one connection could hold 8,192 times the frame limit.
+- Packets of an offloaded phase that still wait for the listener when the connection ends are skipped: the listener is not called for
+  them. This holds after `close()`, from any thread, after a refusal such as `AC4013`, and when the peer closes. A call already running
+  finishes. Before, every waiting packet was handed to the listener after the end, one by one, and kept its memory until then.
 - The class documentation of `Connex` said that a refused connection is not logged at all without an SLF4J provider.
   Netty then logs it through `java.util.logging` to standard error; only the lines of Connex itself need a provider.
 - The class documentation of `Connex` said that both calls run on Java's own non-blocking transport. They run on the

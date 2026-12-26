@@ -797,8 +797,12 @@ public final class ConnexChannel {
         // as "handle every phase on the event loop" rather than as a mistake.
         final EventExecutor offloadTo =
                 this.offload == null ? null : offloadThreadFor(channel, this.offload);
+        // One backlog per connection, held by the dispatcher that counts on it and by the connection,
+        // whose close ends it from whichever thread the application closes on.
+        final OrderedOffloadDispatcher.Backlog backlog =
+                offloadTo == null ? null : new OrderedOffloadDispatcher.Backlog();
         final InstalledConnection connection =
-                new InstalledConnection(channel, this.protocol, peer, initialPhase, offloadTo);
+                new InstalledConnection(channel, this.protocol, peer, initialPhase, offloadTo, backlog);
         try {
             final PacketListener[] perPhase = new PacketListener[this.table.phaseCount()];
             for (int phaseIndex = 0; phaseIndex < perPhase.length; phaseIndex++) {
@@ -807,7 +811,7 @@ public final class ConnexChannel {
                         "the listener for phase " + phase.name());
             }
             final PacketDispatcher dispatcher = new PacketDispatcher(
-                    this.table, this.protocol, this.reads, perPhase, initialPhase, offloadTo);
+                    this.table, this.protocol, this.reads, perPhase, initialPhase, offloadTo, backlog);
             final PacketEncoder encoder =
                     new PacketEncoder(this.table, channel.alloc(), this.writes, initialPhase);
             connection.wireTo(encoder,
@@ -1433,6 +1437,14 @@ public final class ConnexChannel {
         private final @Nullable EventExecutor offload;
 
         /**
+         * What waits for {@link #offload}, counted by this connection's dispatcher, or {@code null}
+         * for a protocol that declares no offloaded phase. Held so that {@link #close()} can end it
+         * from any thread: packets still waiting are skipped from that moment, unless their phase
+         * declared delivery after close.
+         */
+        private final OrderedOffloadDispatcher.@Nullable Backlog backlog;
+
+        /**
          * The application's own state, one instance for the life of this connection.
          */
         private final ConnectionAttributes attributes = new ConnectionAttributes();
@@ -1543,17 +1555,20 @@ public final class ConnexChannel {
          * @param initialPhase  the phase the protocol says a connection starts in
          * @param offload       the thread this connection's offloaded packets are handled on, or
          *                      {@code null} for a protocol that declares no offloaded phase
+         * @param backlog       what waits for that thread, given exactly when the thread is
          */
         InstalledConnection(final @NotNull Channel channel,
                             final @NotNull Protocol protocol,
                             final @NotNull SocketAddress remoteAddress,
                             final @NotNull PhaseId initialPhase,
-                            final @Nullable EventExecutor offload) {
+                            final @Nullable EventExecutor offload,
+                            final OrderedOffloadDispatcher.@Nullable Backlog backlog) {
             this.channel = channel;
             this.protocol = protocol;
             this.remoteAddress = remoteAddress;
             this.phase = initialPhase;
             this.offload = offload;
+            this.backlog = backlog;
         }
 
         /**
@@ -2062,9 +2077,19 @@ public final class ConnexChannel {
          * side or after two more seconds, whichever comes first - closing a socket with unread bytes
          * of the peer would reset the connection and could make the peer's system throw away the
          * last packets this end sent.
+         *
+         * <p>Packets of an offloaded phase that wait for their listener are skipped from the moment
+         * of this call, on whichever thread it is made, unless their phase declared delivery after
+         * close; a listener call already running finishes.
          */
         @Override
         public void close() {
+            // Packets still waiting for an offloaded listener are skipped from here on, also when
+            // this is called on the offload thread by the listener of the packet before them.
+            final OrderedOffloadDispatcher.Backlog waiting = this.backlog;
+            if (waiting != null) {
+                waiting.end();
+            }
             final EventLoop loop = this.channel.eventLoop();
             if (loop.inEventLoop()) {
                 carryOutWhatWasHandedOver();

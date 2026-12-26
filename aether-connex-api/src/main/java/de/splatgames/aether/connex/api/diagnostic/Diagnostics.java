@@ -1086,10 +1086,12 @@ public final class Diagnostics {
      * <p>A phase declared
      * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD} is handled on a
      * thread of the connection's own while the event loop reads on, so a listener that takes its
-     * time leaves packets waiting. What waits is counted per connection, and past the maximum the
-     * packet is refused and the connection is ended rather than another one being queued behind
-     * work that is not being drained - an unbounded queue there is a peer-driven
-     * {@link OutOfMemoryError} with no limit and no diagnostic. It is raised by the packet
+     * time leaves packets waiting. What waits is counted per connection, in packets against a fixed
+     * maximum of 8,192 and in bytes of their frames against the offload queue limit the phase
+     * declares ({@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#offloadQueueLimit()},
+     * one mebibyte unless named), and past either the packet is refused and the connection is ended
+     * rather than another one being queued behind work that is not being drained - an unbounded
+     * queue there is a peer-driven {@link OutOfMemoryError} with no limit and no diagnostic. It is raised by the packet
      * dispatcher in {@code aether-connex-core}, on the event loop, before the packet is handed over.
      *
      * <p>The count is the connection's own and never a thread's, so this ends the connection whose
@@ -1102,6 +1104,9 @@ public final class Diagnostics {
      * that has been disconnected and reconnects sending its whole backlog, and a client that is
      * simply faster than the service behind the listener all reach it without anything being wrong
      * with the protocol.
+     *
+     * <p>Packets of the connection that still wait when it is ended this way are skipped, unless the
+     * phase declared delivery after close.
      *
      * <p>Do less in the listener, or hand the slow part to a pool the application owns and answer
      * the peer when it finishes. A phase whose listener is slower than its peers write is a phase
