@@ -10,16 +10,16 @@ import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFactory;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.FixedRecvByteBufAllocator;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.ServerChannel;
 import io.netty.channel.local.LocalAddress;
-import io.netty.channel.local.LocalChannel;
 import io.netty.channel.local.LocalIoHandler;
-import io.netty.channel.local.LocalServerChannel;
 import io.netty.util.concurrent.Future;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -373,15 +373,19 @@ public abstract class LocalProtocolTest {
         // is the one way in that names no slot: this tier's stages are not the framework's handlers
         // and PipelineSlots holds no constant for them, and the reserved user slot is the one name a
         // harness must leave alone for whatever a test puts there itself.
+        // Both ends are opened as channels whose pipeline keeps the first failure that reaches its
+        // tail, which is how a listener that throws fails the test from closeTheTier().
+        final ChannelFactory<ServerChannel> acceptingChannels = ListenerFailures.RecordingLocalServerChannel::new;
+        final ChannelFactory<Channel> initiatingChannels = ListenerFailures.RecordingLocalChannel::new;
         final long lifecycleBound = lifecycleBoundSeconds();
         this.server = awaited(new ServerBootstrap()
                 .group(this.loops)
-                .channel(LocalServerChannel.class)
+                .channelFactory(acceptingChannels)
                 .childHandler(new Stage(this.acceptor, acceptingEnd, acceptorListeners, installed, refused))
                 .bind(address), lifecycleBound);
         this.initiator.channel.set(awaited(new Bootstrap()
                 .group(this.loops)
-                .channel(LocalChannel.class)
+                .channelFactory(initiatingChannels)
                 .handler(new Stage(this.initiator, initiatingEnd, initiatorListeners, installed, refused))
                 .connect(address), lifecycleBound));
 
@@ -929,8 +933,8 @@ public abstract class LocalProtocolTest {
         public void channelActive(final @NotNull ChannelHandlerContext ctx) {
             try {
                 this.end.channel.set(ctx.channel());
-                this.end.connection.set(this.installer.install(ctx.channel(), this.listeners));
                 LocalProtocolTest.this.listenerFailures.watch(ctx.channel());
+                this.end.connection.set(this.installer.install(ctx.channel(), this.listeners));
             } catch (final Throwable failure) {
                 this.refused.compareAndSet(null, failure);
             } finally {

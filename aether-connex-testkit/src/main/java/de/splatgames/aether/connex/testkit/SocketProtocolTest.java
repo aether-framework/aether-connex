@@ -9,13 +9,13 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFactory;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.ServerChannel;
 import io.netty.channel.nio.NioIoHandler;
-import io.netty.channel.socket.nio.NioServerSocketChannel;
-import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.util.concurrent.Future;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -287,17 +287,21 @@ public abstract class SocketProtocolTest {
         // is the one way in that names no slot: this tier's stage is not one of the framework's
         // handlers and PipelineSlots holds no constant for it, and the reserved user slot is the one
         // name a harness must leave alone for whatever a test puts there itself.
+        // Both ends are opened as channels whose pipeline keeps the first failure that reaches its
+        // tail, which is how a listener that throws fails the test from closeTheTier().
+        final ChannelFactory<ServerChannel> acceptingChannels = ListenerFailures.RecordingNioServerSocketChannel::new;
+        final ChannelFactory<Channel> initiatingChannels = ListenerFailures.RecordingNioSocketChannel::new;
         final long lifecycleBound = lifecycleBoundSeconds();
         this.server = awaited(new ServerBootstrap()
                 .group(this.loops)
-                .channel(NioServerSocketChannel.class)
+                .channelFactory(acceptingChannels)
                 .childHandler(new Stage(this.acceptor, acceptingEnd, acceptorListeners, installed, refused))
                 // Port zero, and the loopback address rather than every interface: the test needs a
                 // socket, not a service anything else on the network can reach.
                 .bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0)), lifecycleBound);
         this.initiator.channel.set(awaited(new Bootstrap()
                 .group(this.loops)
-                .channel(NioSocketChannel.class)
+                .channelFactory(initiatingChannels)
                 .handler(new Stage(this.initiator, initiatingEnd, initiatorListeners, installed, refused))
                 .connect(this.server.localAddress()), lifecycleBound));
 
@@ -788,8 +792,8 @@ public abstract class SocketProtocolTest {
         public void channelActive(final @NotNull ChannelHandlerContext ctx) {
             try {
                 this.end.channel.set(ctx.channel());
-                this.end.connection.set(this.installer.install(ctx.channel(), this.listeners));
                 SocketProtocolTest.this.listenerFailures.watch(ctx.channel());
+                this.end.connection.set(this.installer.install(ctx.channel(), this.listeners));
             } catch (final Throwable failure) {
                 this.refused.compareAndSet(null, failure);
             } finally {

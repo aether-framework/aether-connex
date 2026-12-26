@@ -272,9 +272,7 @@ public abstract class EmbeddedProtocolTest {
         this.acceptorInstaller = acceptingInstaller;
         this.initiatorInstaller = initiatingInstaller;
         this.acceptor = acceptingInstaller.install(accepting, acceptorListeners);
-        this.listenerFailures.watch(accepting);
         this.initiator = initiatingInstaller.install(initiating, initiatorListeners);
-        this.listenerFailures.watch(initiating);
     }
 
     /**
@@ -618,9 +616,8 @@ public abstract class EmbeddedProtocolTest {
          * pipeline: its dispatcher fired it and closed the peer before this call unwound, which is
          * what let the peer's {@code writeInbound} throw it here. It is the peer's failure, not this
          * end's, so it is not reported onto this end's pipeline - only the write this end attempted
-         * is failed. A listener's failure among them has already been kept by the recorder behind the
-         * peer's dispatcher, for {@link #closeTheTier()} to raise; it is recorded here too, for a
-         * throwable that went past that recorder, and the record keeps only the first.
+         * is failed. A listener's failure among them is kept here for {@link #closeTheTier()} to
+         * raise, and the record keeps only the first.
          *
          * @param other   the peer
          * @param bytes   the frame

@@ -1,14 +1,19 @@
 package de.splatgames.aether.connex.testkit;
 
-import de.splatgames.aether.connex.PipelineSlots;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.DefaultChannelPipeline;
+import io.netty.channel.local.LocalChannel;
+import io.netty.channel.local.LocalServerChannel;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.util.AttributeKey;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.channels.SocketChannel;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -18,9 +23,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>A listener that throws ends its connection: the dispatcher fires the throwable into the pipeline
  * and closes the channel. Nothing hands it to the test. At the local and the socket tier it reached
  * only Netty's last handler, which logs it, and at the embedded tier the relay caught it and dropped
- * it. A test whose listener failed an assertion was therefore green at all three tiers. This class
- * sits right behind the dispatcher of each end and keeps the first such throwable, then passes it on
- * unchanged, so what happened before still happens.
+ * it. A test whose listener failed an assertion was therefore green at all three tiers.
+ *
+ * <p>This class keeps the first such throwable where it ends: at the tail of the pipeline. The local
+ * and the socket tier open their channels as the subclasses nested here, whose pipeline records what
+ * reaches its tail and then logs it as before. The embedded tier records what an end's
+ * {@code writeInbound} throws, which is the same throwable recorded by the embedded channel's own
+ * tail. No handler is added to any pipeline: a pipeline of this framework holds only the slots
+ * {@link de.splatgames.aether.connex.PipelineSlots} names, and the one slot left free belongs to the
+ * test.
  *
  * <p>Two kinds of throwable are left alone, because a test provokes them on purpose or cannot avoid
  * them. A {@link ProtocolViolationException} is the framework refusing what a peer sent, which is
@@ -40,12 +51,13 @@ import java.util.concurrent.atomic.AtomicReference;
 final class ListenerFailures {
 
     /**
-     * The name the recording handler is added under, right behind the dispatcher.
+     * Where a channel opened by a tier finds the record its pipeline's tail writes into.
      *
-     * <p>Not a slot of {@link PipelineSlots}: it is this testkit's own and never part of a pipeline
-     * outside a test.
+     * <p>An attribute rather than a field of the channel subclasses below: a channel creates its
+     * pipeline inside its own constructor, before a field of a subclass is assigned.
      */
-    static final String HANDLER_NAME = "connex-testkit-listener-failures";
+    private static final AttributeKey<ListenerFailures> RECORD =
+            AttributeKey.valueOf(ListenerFailures.class, "record");
 
     /**
      * The first failure recorded since the tier was connected, or {@code null} if there was none.
@@ -59,17 +71,15 @@ final class ListenerFailures {
     }
 
     /**
-     * Adds the recording handler to an end, right behind its dispatcher.
+     * Makes a channel opened as one of the subclasses below record into this record.
      *
-     * <p>Called on the end's event loop, right after the protocol was installed into it, which is
-     * the first moment its dispatcher exists. Right behind the dispatcher rather than at the end of
-     * the pipeline, so that nothing a later release adds behind the dispatcher can take a failure
-     * away before it is recorded.
+     * <p>Called on the end's event loop before the protocol is installed into it, so a failure of the
+     * very first packet is recorded too.
      *
-     * @param channel the end, with the protocol already installed
+     * @param channel the end
      */
     void watch(final @NotNull Channel channel) {
-        channel.pipeline().addAfter(PipelineSlots.PACKET_DISPATCHER, HANDLER_NAME, new Recorder());
+        channel.attr(RECORD).set(this);
     }
 
     /**
@@ -134,20 +144,112 @@ final class ListenerFailures {
     }
 
     /**
-     * The handler behind each dispatcher: records, then passes the throwable on unchanged.
+     * Returns a pipeline that records what reaches its tail into the record of its channel, then
+     * handles it as every pipeline does.
+     *
+     * @param channel the channel the pipeline belongs to
+     * @return the pipeline
      */
-    private final class Recorder extends ChannelInboundHandlerAdapter {
+    private static @NotNull DefaultChannelPipeline recordingPipeline(final @NotNull Channel channel) {
+        return new DefaultChannelPipeline(channel) {
+            @Override
+            protected void onUnhandledInboundException(final @NotNull Throwable cause) {
+                final ListenerFailures record = channel().attr(RECORD).get();
+                if (record != null) {
+                    record.record(cause);
+                }
+                super.onUnhandledInboundException(cause);
+            }
+        };
+    }
+
+    /**
+     * The in-memory channel of the local tier, with a recording pipeline.
+     */
+    static final class RecordingLocalChannel extends LocalChannel {
 
         /**
-         * Records the throwable and passes it on.
-         *
-         * @param ctx   this handler's own position in the pipeline
-         * @param cause what the dispatcher fired
+         * Creates the initiating end.
          */
+        RecordingLocalChannel() {
+        }
+
+        /**
+         * Creates the accepting end for a connection the server channel accepted.
+         *
+         * @param parent the server channel
+         * @param peer   the initiating end
+         */
+        private RecordingLocalChannel(final @NotNull LocalServerChannel parent, final @NotNull LocalChannel peer) {
+            super(parent, peer);
+        }
+
         @Override
-        public void exceptionCaught(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
-            record(cause);
-            ctx.fireExceptionCaught(cause);
+        protected @NotNull DefaultChannelPipeline newChannelPipeline() {
+            return recordingPipeline(this);
+        }
+    }
+
+    /**
+     * The in-memory server channel of the local tier, which accepts as {@link RecordingLocalChannel}.
+     */
+    static final class RecordingLocalServerChannel extends LocalServerChannel {
+
+        @Override
+        protected @NotNull LocalChannel newLocalChannel(final @NotNull LocalChannel peer) {
+            return new RecordingLocalChannel(this, peer);
+        }
+    }
+
+    /**
+     * The socket of the socket tier, with a recording pipeline.
+     */
+    static final class RecordingNioSocketChannel extends NioSocketChannel {
+
+        /**
+         * Creates the initiating end.
+         */
+        RecordingNioSocketChannel() {
+        }
+
+        /**
+         * Creates the accepting end for a socket the server channel accepted.
+         *
+         * @param parent the server channel
+         * @param socket the accepted socket
+         */
+        private RecordingNioSocketChannel(final @NotNull Channel parent, final @NotNull SocketChannel socket) {
+            super(parent, socket);
+        }
+
+        @Override
+        protected @NotNull DefaultChannelPipeline newChannelPipeline() {
+            return recordingPipeline(this);
+        }
+    }
+
+    /**
+     * The listening socket of the socket tier, which accepts as {@link RecordingNioSocketChannel}.
+     *
+     * <p>It accepts the way {@link NioServerSocketChannel} does - one connection per call, none when
+     * nothing is waiting - and wraps the accepted socket in the recording subclass. An accepted
+     * socket that cannot be wrapped is closed rather than left open.
+     */
+    static final class RecordingNioServerSocketChannel extends NioServerSocketChannel {
+
+        @Override
+        protected int doReadMessages(final @NotNull List<Object> accepted) throws Exception {
+            final SocketChannel socket = javaChannel().accept();
+            if (socket == null) {
+                return 0;
+            }
+            try {
+                accepted.add(new RecordingNioSocketChannel(this, socket));
+                return 1;
+            } catch (final Throwable failure) {
+                socket.close();
+                throw failure;
+            }
         }
     }
 }
