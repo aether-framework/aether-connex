@@ -28,7 +28,8 @@
             pipeline. Work with packets belongs in the listener.</p>
         <p>Give your handlers names with <code>PipelineSlots.userSlot</code>. It returns the name, or fails with
             <a href="diagnostic-codes.topic" anchor="ac1012"><code>AC1012</code></a> if Connex uses it. A fourth name,
-            <code>ENCRYPTION_HANDOVER</code>, is used only if a connection starts TLS after its first packets.</p>
+            <code>ENCRYPTION_HANDOVER</code>, is used only if a connection starts TLS after its first packets. A fifth, <code>CLOSING</code>,
+            is used only while a connection closes.</p>
     </chapter>
     <chapter title="Close a connection that is silent" id="time-out">
         <p>The <code>ReadTimeoutHandler</code> of Netty closes the connection when no byte has arrived for the given time. It stands before

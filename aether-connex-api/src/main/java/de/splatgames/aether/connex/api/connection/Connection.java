@@ -80,7 +80,11 @@ import java.util.Objects;
  * implementation picks a bound of its own, documents what it picked, and closes the connection once
  * that bound elapses whether or not every packet handed to {@code send} actually left. Whether the
  * peer reads whatever did leave is not something any close can promise either way - the bytes have
- * left, and what happens to them afterwards belongs to the network.
+ * left, and what happens to them afterwards belongs to the network. What an implementation does
+ * promise is not to throw them away itself: the connection this framework ships shuts its output
+ * down once the last packet has left and reads and discards what the peer still sends until the peer
+ * closes or a second bound elapses, because closing a socket with unread bytes of the peer resets
+ * the connection, and a reset can make the peer's system drop packets that had already arrived.
  *
  * <p>{@code close} returns once the close has been requested rather than once it has completed. A
  * caller that has to know it has finished registers a listener; there is no second way to find out,

@@ -17,6 +17,7 @@ is documented below with the migration path it needs.
   with no packet of the peer read in between. A listener of an offloaded phase or any other thread uses it to answer a peer that waits for the
   answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
   refused with `AC4010` (#30).
+- `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
 
 ### Fixed
 
@@ -26,6 +27,9 @@ is documented below with the migration path it needs.
 - A `send`, `enterPhase`, `requestPhase` or `close` made on the event loop no longer overtakes a `send`, phase change or close that another thread
   made before it, as `Connection` documents. Before, a packet sent before a phase change could be encoded in the next phase and close the
   connection, and a close in a listener could discard a packet another thread had sent just before (#27).
+- `Connection.close()` shuts down the output once the last packet has left, and discards what the peer still sends until it closes, for at most
+  two seconds. Before, the socket was closed with the peer's bytes unread, and the reset that followed could make the peer's system throw away the
+  last packets although they had arrived (#28).
 - The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
   released (#31).
 

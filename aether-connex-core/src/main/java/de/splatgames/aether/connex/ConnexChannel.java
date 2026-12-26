@@ -30,8 +30,14 @@ import de.splatgames.aether.connex.core.internal.ProtocolTables;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoop;
+import io.netty.channel.socket.ChannelInputShutdownEvent;
+import io.netty.channel.socket.DuplexChannel;
+import io.netty.handler.ssl.SslHandler;
+import io.netty.util.ReferenceCountUtil;
 import io.netty.util.AttributeKey;
 import io.netty.util.NettyRuntime;
 import io.netty.util.concurrent.EventExecutor;
@@ -42,6 +48,7 @@ import io.netty.util.concurrent.ScheduledFuture;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.net.SocketAddress;
 import java.util.ArrayList;
 import java.util.List;
@@ -1308,6 +1315,18 @@ public final class ConnexChannel {
          */
         private static final long WRITE_DRAIN_MILLIS = 2_000L;
 
+        /**
+         * How long {@link #close()} waits, once the last write has left and the output has been
+         * shut down, for the peer to close its side before closing anyway: two seconds.
+         *
+         * <p>Closing a socket that still has unread bytes of the peer makes the operating system
+         * answer with a reset, and a reset makes the peer's system throw away whatever it had
+         * received and not yet handed to the program - the last packets this end sent among them.
+         * So the output is shut down first, which tells the peer that nothing more is coming, and
+         * what the peer still sends is read and discarded until it closes. A peer that never closes
+         * cannot hold the connection open beyond this bound.
+         */
+        private static final long PEER_CLOSE_MILLIS = 2_000L;
 
         /**
          * The channel this connection speaks over, which the framework did not create.
@@ -1962,8 +1981,12 @@ public final class ConnexChannel {
          * <p>The close is ordered against sends and phase changes like they are against each other:
          * on the connection's own event loop it is made after everything other threads handed over
          * before it, and from anywhere else it is put into the same queue. It then waits up to two
-         * seconds for the writes already handed to {@link #send(Packet)} to leave, and closes the
-         * channel whether or not they did.
+         * seconds for the writes already handed to {@link #send(Packet)} to leave; if they did not,
+         * the channel is closed. If they did, the output of a socket is shut down, what the peer
+         * still sends is read and discarded, and the channel is closed once the peer has closed its
+         * side or after two more seconds, whichever comes first - closing a socket with unread bytes
+         * of the peer would reset the connection and could make the peer's system throw away the
+         * last packets this end sent.
          */
         @Override
         public void close() {
@@ -1991,7 +2014,9 @@ public final class ConnexChannel {
          * <p>Netty's own close fails every write it finds unflushed rather than waiting for it, so a
          * bare close here would discard the goodbye packet the caller sent one line earlier. Waiting
          * on the most recent write is enough: writes on one channel leave in the order they were
-         * made, so the one before it has left by the time it has.
+         * made, so the one before it has left by the time it has. A write that has not left within
+         * the bound is given up on and the channel closed outright: a peer that does not read would
+         * not read the rest either.
          */
         private void closeNow() {
             if (this.closing) {
@@ -2000,7 +2025,7 @@ public final class ConnexChannel {
             this.closing = true;
             final ChannelFuture pending = this.lastWrite;
             if (pending == null || pending.isDone()) {
-                this.channel.close();
+                closeAfterTheLastWrite();
                 return;
             }
             final ScheduledFuture<?> deadline = this.channel.eventLoop().schedule(
@@ -2009,11 +2034,72 @@ public final class ConnexChannel {
                     },
                     WRITE_DRAIN_MILLIS, TimeUnit.MILLISECONDS);
             pending.addListener(written -> {
-                deadline.cancel(false);
-                this.channel.close();
+                if (deadline.cancel(false)) {
+                    closeAfterTheLastWrite();
+                }
             });
         }
 
+        /**
+         * Closes the channel once everything this end wrote has left, without making the peer's
+         * system throw any of it away.
+         *
+         * <p>A channel that is not a socket with two directions, one that is no longer active, and one
+         * whose peer has already ended its side has nothing to wait for and is closed at once.
+         * Otherwise see {@link #shutDownTheOutputAndWaitForThePeer(DuplexChannel)}.
+         */
+        private void closeAfterTheLastWrite() {
+            if (!(this.channel instanceof final DuplexChannel duplex) || !duplex.isActive()
+                    || duplex.isInputShutdown() || duplex.isOutputShutdown()) {
+                this.channel.close();
+                return;
+            }
+            shutDownTheOutputAndWaitForThePeer(duplex);
+        }
+
+        /**
+         * Tells the peer that nothing more is coming, discards what it still sends, and closes the
+         * channel once the peer has closed its side or once {@link #PEER_CLOSE_MILLIS} has elapsed.
+         *
+         * <p>A TLS session is ended with its close_notify before the output is shut down, so that a
+         * peer reading through TLS sees a proper end rather than a truncated stream. What the peer
+         * sends from now on is released at the head of the pipeline, before any decoder: this
+         * connection has been closed by its own side, so nothing of it is handed to a listener any
+         * more, and an error reading it - a reset among them - is part of the ending rather than
+         * something to report. Reading is switched on, because a channel that does not read never
+         * sees the peer's end.
+         *
+         * @param duplex this connection's channel, as a socket whose output can be shut down alone
+         */
+        private void shutDownTheOutputAndWaitForThePeer(final @NotNull DuplexChannel duplex) {
+            final ScheduledFuture<?> limit = duplex.eventLoop().schedule(
+                    () -> {
+                        duplex.close();
+                    },
+                    PEER_CLOSE_MILLIS, TimeUnit.MILLISECONDS);
+            duplex.closeFuture().addListener(closed -> limit.cancel(false));
+            duplex.pipeline().addFirst(PipelineSlots.CLOSING, new DiscardWhileClosing());
+            duplex.config().setAutoRead(true);
+            final SslHandler tls = duplex.pipeline().get(SslHandler.class);
+            if (tls == null) {
+                shutDownTheOutput(duplex);
+            } else {
+                tls.closeOutbound().addListener(notified -> shutDownTheOutput(duplex));
+            }
+        }
+
+        /**
+         * Shuts down the output of a socket, and closes it outright if that fails.
+         *
+         * @param duplex the socket whose output to shut down
+         */
+        private static void shutDownTheOutput(final @NotNull DuplexChannel duplex) {
+            duplex.shutdownOutput().addListener(shutDown -> {
+                if (!shutDown.isSuccess()) {
+                    duplex.close();
+                }
+            });
+        }
 
         /**
          * {@inheritDoc}
@@ -2158,6 +2244,74 @@ public final class ConnexChannel {
                 return String.valueOf(this.remoteAddress);
             } catch (final RuntimeException addressToStringFailed) {
                 return "<address unavailable: " + addressToStringFailed.getClass().getName() + ">";
+            }
+        }
+
+        /**
+         * Releases everything the peer sends after this end has closed its own side, and closes the
+         * channel once the peer has ended its side too.
+         *
+         * <p>Put at the head of the pipeline by
+         * {@link #shutDownTheOutputAndWaitForThePeer(DuplexChannel)}, so that nothing behind it -
+         * a TLS handler, the framing layer, the listeners - sees another byte. With half-closure off,
+         * which is Netty's default, the channel closes by itself when the peer's end arrives; with
+         * it on, that end arrives here as an event and is answered by closing.
+         *
+         * @author Erik Pförtner
+         * @since 0.1.1
+         */
+        private static final class DiscardWhileClosing extends ChannelInboundHandlerAdapter {
+
+            /**
+             * Releases one read without passing it on.
+             *
+             * @param ctx     this handler's context
+             * @param message what the peer sent
+             */
+            @Override
+            public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message) {
+                ReferenceCountUtil.release(message);
+            }
+
+            /**
+             * Swallows the end of a read, because nothing behind this handler was given one.
+             *
+             * @param ctx this handler's context
+             */
+            @Override
+            public void channelReadComplete(final @NotNull ChannelHandlerContext ctx) {
+                // Nothing behind this handler was handed a read, so it is told of no end of one.
+            }
+
+            /**
+             * Closes the channel once the peer has ended its side, and passes every other event on.
+             *
+             * @param ctx   this handler's context
+             * @param event the event
+             */
+            @Override
+            public void userEventTriggered(final @NotNull ChannelHandlerContext ctx, final @NotNull Object event) {
+                if (event instanceof ChannelInputShutdownEvent) {
+                    ctx.close();
+                    return;
+                }
+                ctx.fireUserEventTriggered(event);
+            }
+
+            /**
+             * Closes the channel on an error of the socket while reading what the peer sent, which
+             * this end no longer wants, without reporting it, and passes every other failure on.
+             *
+             * @param ctx   this handler's context
+             * @param cause what went wrong
+             */
+            @Override
+            public void exceptionCaught(final @NotNull ChannelHandlerContext ctx, final @NotNull Throwable cause) {
+                if (cause instanceof IOException) {
+                    ctx.close();
+                    return;
+                }
+                ctx.fireExceptionCaught(cause);
             }
         }
     }
