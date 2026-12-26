@@ -242,7 +242,7 @@ public final class Connex {
             // that a failure from the shutdown above cannot replace the failure this method is
             // already reporting, or skip giving the event loop group back.
             try {
-                connex.shutdownOffloadedDelivery();
+                stopOffloadThreads(connex);
             } finally {
                 shutDown(group);
             }
@@ -312,7 +312,7 @@ public final class Connex {
         Objects.requireNonNull(address, "address");
         Objects.requireNonNull(listeners, "listeners");
         final ConnexChannel connex =
-                ConnexChannel.forProtocol(protocol, PacketDirection.TO_INITIATOR, maxFrameLength);
+                ConnexChannel.forOneConnection(protocol, PacketDirection.TO_INITIATOR, maxFrameLength);
         final TransportDriver transport = Transports.select();
         final EventLoopGroup group = new MultiThreadIoEventLoopGroup(CLIENT_EVENT_LOOP_THREADS,
                 transport.ioHandlerFactory());
@@ -341,7 +341,7 @@ public final class Connex {
             // channels is ever shared - this hook is wrong and the shutdown belongs to whoever
             // shares it.
             connection.onClose(closed -> {
-                connex.shutdownOffloadedDelivery();
+                stopOffloadThreads(connex);
                 shutDown(group);
             });
             return connection;
@@ -353,7 +353,7 @@ public final class Connex {
             // cannot replace the failure this method is already reporting, or skip giving the event
             // loop group back.
             try {
-                connex.shutdownOffloadedDelivery();
+                stopOffloadThreads(connex);
             } finally {
                 shutDown(group);
             }
@@ -470,6 +470,18 @@ public final class Connex {
             throw fatal;
         }
         return new IOException(what, cause);
+    }
+
+    /**
+     * Gives back the threads of the offloaded phases of an engine this class built, without waiting
+     * for them to stop and without a quiet period, for the same reason {@link #shutDown} has none:
+     * it is called once every connection the engine served has ended.
+     *
+     * @param connex the engine whose offload threads are to stop
+     */
+    private static void stopOffloadThreads(final @NotNull ConnexChannel connex) {
+        connex.shutdownOffloadedDelivery(SHUTDOWN_QUIET_PERIOD_MILLIS, SHUTDOWN_TIMEOUT_MILLIS,
+                TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -644,7 +656,7 @@ public final class Connex {
          */
         private void giveBackTheThreads() {
             try {
-                this.connex.shutdownOffloadedDelivery();
+                stopOffloadThreads(this.connex);
             } finally {
                 shutDown(this.group);
             }

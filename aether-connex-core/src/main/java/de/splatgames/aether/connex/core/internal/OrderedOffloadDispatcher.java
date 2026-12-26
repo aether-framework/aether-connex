@@ -12,6 +12,8 @@ import io.netty.util.concurrent.ImmediateEventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -495,16 +497,67 @@ public final class OrderedOffloadDispatcher {
      *         already-succeeded one if this pool never handed an executor out
      */
     public @NotNull Future<?> shutdownGracefully() {
+        if (!closeToLaterAskers()) {
+            return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
+        }
+        return this.group.shutdownGracefully();
+    }
+
+    /**
+     * Stops the pool as {@link #shutdownGracefully()} does, with a quiet period and a timeout of the
+     * caller's choosing instead of Netty's defaults.
+     *
+     * <p>For an owner that knows nothing will hand this pool work any more, because every connection
+     * it served has already ended: {@link de.splatgames.aether.connex.Connex} is that owner, and it
+     * passes no quiet period at all. Work already handed over still runs before a thread ends. Work
+     * handed over after the pool has ended is refused with a
+     * {@link java.util.concurrent.RejectedExecutionException} rather than accepted, which the
+     * connection that handed it over answers by ending, so a shorter quiet period is only right where
+     * no connection is left to hand anything over.
+     *
+     * @param quietPeriod how long a thread waits for no more work to arrive before it ends, from
+     *                    {@code 0}
+     * @param timeout     the longest a thread waits in total before it ends regardless, at least
+     *                    {@code quietPeriod}
+     * @param unit        the unit of both durations
+     * @return the future that completes when every thread of the pool has ended, or an
+     *         already-succeeded one if this pool never handed an executor out
+     * @throws NullPointerException     if the unit is {@code null}
+     * @throws IllegalArgumentException if the quiet period is negative or the timeout is shorter
+     *                                  than it
+     */
+    public @NotNull Future<?> shutdownGracefully(final long quietPeriod, final long timeout,
+                                                 final @NotNull TimeUnit unit) {
+        Objects.requireNonNull(unit, "unit");
+        if (quietPeriod < 0 || timeout < quietPeriod) {
+            throw new IllegalArgumentException("A shutdown waits a quiet period of zero or more and a "
+                    + "timeout of at least that long, but was asked for " + quietPeriod + " and "
+                    + timeout + " " + unit + ".");
+        }
+        if (!closeToLaterAskers()) {
+            return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
+        }
+        return this.group.shutdownGracefully(quietPeriod, timeout, unit);
+    }
+
+    /**
+     * Closes the pool to later askers, and says whether its group has to be stopped at all.
+     *
+     * @return {@code false} if this pool never handed an executor out, so that its group must not be
+     *         touched, and {@code true} if a thread may have been handed out and the group is to be
+     *         stopped
+     */
+    private boolean closeToLaterAskers() {
         final PoolState witness = this.state.compareAndExchange(PoolState.UNUSED, PoolState.STOPPED_UNUSED);
         if (witness == PoolState.UNUSED || witness == PoolState.STOPPED_UNUSED) {
-            return ImmediateEventExecutor.INSTANCE.newSucceededFuture(null);
+            return false;
         }
         // Reached only from SERVING or STOPPING, and nothing ever writes SERVING again once this
         // read has seen something else, so a plain write is enough to close the pool to later
         // askers. A second call finds STOPPING and asks the group again, which is what makes this
         // idempotent for a pool that did hand a thread out.
         this.state.set(PoolState.STOPPING);
-        return this.group.shutdownGracefully();
+        return true;
     }
 
     /**

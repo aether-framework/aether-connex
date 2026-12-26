@@ -8,11 +8,17 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## Unreleased
+## [0.1.1] - Unreleased
 
 ### Added
 
 - The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+
+### Fixed
+
+- A client of `Connex.client` whose protocol has an offloaded phase runs that phase on a pool of one thread, and closing it stops that
+  thread without a quiet period. Before, the pool was sized at twice the processors, and the close started every other thread of it for
+  about two seconds, which also kept the program from ending. The pool of `Connex.server` is stopped without a quiet period, too (#14).
 
 ## [0.1.0] - 2026-12-18
 
