@@ -41,8 +41,12 @@ git switch -c release/0.1.0
 ## 3. Set the version
 
 ```bash
-mvn -B -ntp versions:set -DnewVersion=0.1.0 -DgenerateBackupPoms=false
+mvn -B -ntp versions:set -DnewVersion=0.1.0 -DprocessAllModules=true -DgenerateBackupPoms=false
 ```
+
+`-DprocessAllModules=true` is what reaches `aether-connex-bom`: the BOM has no parent, so that a project
+importing it does not get the test libraries of this build, and without the switch it keeps the old
+version. The architecture tests fail the gate below when the two differ.
 
 Then, by hand:
 
@@ -104,7 +108,7 @@ bytes.
 
 ```bash
 git switch develop && git merge --no-ff main
-mvn -B -ntp versions:set -DnewVersion=0.2.0-SNAPSHOT -DgenerateBackupPoms=false
+mvn -B -ntp versions:set -DnewVersion=0.2.0-SNAPSHOT -DprocessAllModules=true -DgenerateBackupPoms=false
 git commit -s -am "Open 0.2.0."
 git push origin develop
 ```
