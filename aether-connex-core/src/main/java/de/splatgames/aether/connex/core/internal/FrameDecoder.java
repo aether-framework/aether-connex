@@ -64,6 +64,12 @@ import java.util.List;
  * thrown out of a decoder is wrapped and reported, and the channel is auto-closed only at end of
  * stream, on an {@link java.io.IOException} or on an {@link OutOfMemoryError}.
  *
+ * <p>A read that fails while it is being taken in ends the connection the same way, without a code:
+ * a cumulation buffer that cannot be grown has lost the bytes of that read, and the stream behind
+ * them has lost its place just as surely as after a malformed length. Netty's own close on an
+ * {@link OutOfMemoryError} does not reach this case, because a handler's failure is turned into an
+ * exception event and never into a failed read of the channel.
+ *
  * <p>Discarding matters because closing is not immediate and this decoder does not get to decide how
  * long it takes. A handler nearer the head of the pipeline may defer the close - Netty's SSL handler
  * flushes its {@code close_notify} and waits out its own timeouts, and a socket with a positive linger
@@ -261,13 +267,18 @@ public final class FrameDecoder extends ByteToMessageDecoder {
      * from the wrong thread does. The refused message is released before the exception is thrown:
      * it was handed to this decoder, so nothing upstream releases it once this call has failed.
      *
+     * <p>Anything that fails while the read is taken in - a cumulation buffer that cannot be grown,
+     * among them - ends the connection rather than leaving it to read on, as
+     * {@link #refuseAfterAFailedRead} describes, and is announced through the pipeline rather than
+     * thrown out of this call.
+     *
      * @param ctx     this decoder's context
      * @param message the inbound message
-     * @throws Exception whatever {@code ByteToMessageDecoder} throws for this read
+     * @throws IllegalStateException if this call re-entered the decoder while it was still delivering
+     *                               the read before it
      */
     @Override
-    public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message)
-            throws Exception {
+    public void channelRead(final @NotNull ChannelHandlerContext ctx, final @NotNull Object message) {
         if (this.delivering) {
             // The message is this decoder's from the moment it was handed over, so refusing it
             // without releasing it would leave a buffer that nobody else will ever release.
@@ -287,9 +298,40 @@ public final class FrameDecoder extends ByteToMessageDecoder {
         try {
             super.channelRead(ctx, message);
             keepWaitingBytesInABufferOfTheirOwnSize(ctx);
+        } catch (final Throwable failure) {
+            refuseAfterAFailedRead(ctx, failure);
         } finally {
             this.delivering = false;
         }
+    }
+
+    /**
+     * Ends the connection on anything that failed while a read was being taken in, instead of reading
+     * on.
+     *
+     * <p>A read that fails part-way - the cumulation buffer could not be grown, or the copy that keeps
+     * it small could not be allocated - has lost bytes or may have lost them, and this decoder cannot
+     * tell which. Reading on would take the next bytes as the continuation of a frame whose middle is
+     * missing, and a frame whose fields accept any byte would be delivered with content the peer never
+     * sent. So the stream is given up on exactly as {@link #refuse} gives it up: what is cumulated is
+     * dropped, reading stops, the failure is announced as it is, and the channel is closed.
+     *
+     * <p>The failure carries no code: it is not something the peer did, and it is announced as the
+     * {@link Throwable} it was, so that an {@link OutOfMemoryError} reads as one in the log.
+     *
+     * @param ctx     this decoder's context
+     * @param failure what left {@link ByteToMessageDecoder#channelRead}
+     */
+    private void refuseAfterAFailedRead(final @NotNull ChannelHandlerContext ctx,
+                                        final @NotNull Throwable failure) {
+        this.refused = true;
+        final ByteBuf waiting = internalBuffer();
+        if (waiting.refCnt() > 0) {
+            waiting.skipBytes(waiting.readableBytes());
+        }
+        ctx.channel().config().setAutoRead(false);
+        ctx.fireExceptionCaught(failure);
+        ctx.close();
     }
 
     /**

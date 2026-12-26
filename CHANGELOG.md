@@ -72,6 +72,9 @@ is documented below with the migration path it needs.
   entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
 - The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
   test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
+- A read that fails while the framing layer takes it in, for example because the buffer that collects a frame cannot be grown, ends the
+  connection and is reported through the pipeline. Before, the bytes of that read were lost, the connection stayed open, and the
+  following bytes were read as the continuation of the interrupted frame.
 - A packet whose `write` or codec throws anything other than `IllegalArgumentException`, sent from a thread other than the event loop, now closes
   the connection and is reported through the pipeline. Before, the packet was lost, the connection stayed open, and Netty logged a warning that
   named neither the packet nor the connection (#13).
