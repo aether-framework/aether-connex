@@ -93,7 +93,7 @@ driving an allocation.
         <dependency>
             <groupId>de.splatgames.aether.connex</groupId>
             <artifactId>aether-connex-bom</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -188,7 +188,7 @@ The BOM keeps every Aether Connex version in one place. Import it, then declare 
         <dependency>
             <groupId>de.splatgames.aether.connex</groupId>
             <artifactId>aether-connex-bom</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -201,7 +201,7 @@ The BOM keeps every Aether Connex version in one place. Import it, then declare 
 
 ```kotlin
 dependencies {
-    implementation(platform("de.splatgames.aether.connex:aether-connex-bom:0.1.0"))
+    implementation(platform("de.splatgames.aether.connex:aether-connex-bom:0.1.1"))
     implementation("de.splatgames.aether.connex:aether-connex-core")
     testImplementation("de.splatgames.aether.connex:aether-connex-testkit")
 }
@@ -209,7 +209,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation platform('de.splatgames.aether.connex:aether-connex-bom:0.1.0')
+    implementation platform('de.splatgames.aether.connex:aether-connex-bom:0.1.1')
     implementation 'de.splatgames.aether.connex:aether-connex-core'
     testImplementation 'de.splatgames.aether.connex:aether-connex-testkit'
 }
@@ -221,9 +221,8 @@ dependencies {
 
 Codecs from annotations need the processor on the **processor path** of the compiler, not among the
 dependencies. Since JDK 23, `javac` no longer runs a processor it only finds on the class path, so an
-`aether-connex-apt` dependency with the scope `provided` generates nothing on Java 25. Name two
-artifacts on the processor path, because `aether-connex-apt` 0.1.0 reads your packets with
-`aether-connex-api` and does not bring it along. From 0.1.1 on it does, and the second entry can go:
+`aether-connex-apt` dependency with the scope `provided` generates nothing on Java 25. One entry on
+the processor path is enough, because `aether-connex-apt` brings `aether-connex-api` along:
 
 ```xml
 <build>
@@ -236,12 +235,7 @@ artifacts on the processor path, because `aether-connex-apt` 0.1.0 reads your pa
                     <path>
                         <groupId>de.splatgames.aether.connex</groupId>
                         <artifactId>aether-connex-apt</artifactId>
-                        <version>0.1.0</version>
-                    </path>
-                    <path>
-                        <groupId>de.splatgames.aether.connex</groupId>
-                        <artifactId>aether-connex-api</artifactId>
-                        <version>0.1.0</version>
+                        <version>0.1.1</version>
                     </path>
                 </annotationProcessorPaths>
             </configuration>
@@ -255,19 +249,20 @@ artifacts on the processor path, because `aether-connex-apt` 0.1.0 reads your pa
 
 ```kotlin
 dependencies {
-    annotationProcessor("de.splatgames.aether.connex:aether-connex-apt:0.1.0")
-    annotationProcessor("de.splatgames.aether.connex:aether-connex-api:0.1.0")
+    annotationProcessor("de.splatgames.aether.connex:aether-connex-apt:0.1.1")
 }
 ```
 
 ```groovy
 dependencies {
-    annotationProcessor 'de.splatgames.aether.connex:aether-connex-apt:0.1.0'
-    annotationProcessor 'de.splatgames.aether.connex:aether-connex-api:0.1.0'
+    annotationProcessor 'de.splatgames.aether.connex:aether-connex-apt:0.1.1'
 }
 ```
 
 </details>
+
+Still on 0.1.0? Its `aether-connex-apt` does not bring `aether-connex-api` along, so name
+`aether-connex-api` 0.1.0 as a second entry on the processor path.
 
 [Set up the annotation processor](https://docs.splatgames.de/user/aether/connex/set-up-the-annotation-processor.html) shows how to check that a
 codec is generated.
@@ -460,7 +455,7 @@ allocation budgets nightly for the same reason.
 
 ## 🧭 Project Status
 
-**0.1.0 is the first release.** The framework is complete and heavily tested; the shape of the
+**0.1.1 is the current release, the first patch of 0.1.0.** The framework is complete and heavily tested; the shape of the
 public API is what `aether-connex-api` describes. A few things are worth knowing before you commit
 to it:
 

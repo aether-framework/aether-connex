@@ -8,7 +8,9 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## [0.1.1] - Unreleased
+## Unreleased
+
+## [0.1.1] - 2026-12-28
 
 ### Added
 
@@ -149,4 +151,5 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0
