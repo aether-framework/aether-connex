@@ -322,7 +322,7 @@ connection to enter another phase, and the connection is left in "{phase}".</cod
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4012">Find the cause of AC4012</a>.</p>
         </chapter>
         <chapter title="AC4013: offload backlog too long" id="ac4013">
-            <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many wait. Reported by the end that receives the packet.</p>
+            <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many packets or bytes wait. Reported by the end that receives the packet.</p>
             <code-block lang="plain text">This connection has handed {maximum} packets of phase {phase} to the thread
 that handles them that are still waiting to be handled, so packet id {id} is
 refused</code-block>

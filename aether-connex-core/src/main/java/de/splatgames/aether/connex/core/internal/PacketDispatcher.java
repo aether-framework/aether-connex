@@ -127,10 +127,18 @@ import java.util.Objects;
  *
  * <p>What bounds the work a peer can pile up is this connection's own count of packets handed over
  * and not yet handled, which has a maximum:
- * {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}. A packet past it is refused
+ * {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}, and the count of the bytes of
+ * their frames, bounded by the offload queue limit of the phase each packet arrived in
+ * ({@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#offloadQueueLimit()}). A packet
+ * past either is refused
  * with {@code AC4013} and ends this connection, in the same place and the same way a listener
  * throwing does. So a peer writing faster than a listener handles costs that connection its life
  * rather than costing the process memory nothing bounds.
+ *
+ * <p>A packet that still waits when the connection has ended is skipped on the offload thread: its
+ * listener is not called, unless its phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#deliversAfterClose()}. Ended means
+ * closed by the application, refused here, or closed underneath.
  *
  * <p>The count is this connection's rather than the offload thread's, and that is the whole point of
  * it. Connections share threads, so a maximum on a thread's queue would be reached by one
@@ -211,7 +219,8 @@ import java.util.Objects;
  * that wants to be told declares
  * {@link de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy#custom}. {@code AC4013} - a
  * peer has handed this connection more packets of an offloaded phase than its listener has handled,
- * past {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}; the connection is ended
+ * past {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}, or more bytes of them
+ * than the phase's offload queue limit; the connection is ended
  * rather than queueing another one, and a phase whose listener cannot keep up with what its peers
  * send either does less in the listener or hands its own work to a pool it owns. {@code AC4011} - a
  * codec decoded a packet without reading every byte its frame carried, so bytes after the packet's
@@ -388,6 +397,19 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private DispatchMode dispatchMode;
 
     /**
+     * How many bytes of frames this connection may have waiting for an offloaded listener when a
+     * packet of {@link #phase} is handed over, resolved on entry out of what that phase was declared
+     * with, for the same reason as {@link #policy}.
+     */
+    private int offloadQueueLimit;
+
+    /**
+     * Whether packets of {@link #phase} that wait for an offloaded listener are still delivered once
+     * this connection has ended, resolved on entry like {@link #offloadQueueLimit}.
+     */
+    private boolean deliversAfterClose;
+
+    /**
      * The listener packets decoded in {@link #phase} are handed to, picked out of {@link #listeners}
      * on entry so that dispatch reads a field rather than an array.
      */
@@ -517,6 +539,44 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                             final @NotNull PacketListener[] listeners,
                             final @NotNull PhaseId initialPhase,
                             final @Nullable EventExecutor offload) {
+        this(table, protocol, direction, listeners, initialPhase, offload,
+                offload == null ? null : new OrderedOffloadDispatcher.Backlog());
+    }
+
+    /**
+     * Creates the dispatcher one connection reads through, names the thread its offloaded phases are
+     * handled on, and takes the backlog that counts what waits for that thread from the caller.
+     *
+     * <p>For a caller that has to reach the backlog from another thread: the connection a channel
+     * install hands out {@linkplain OrderedOffloadDispatcher.Backlog#end() ends} it when the
+     * application closes, from whichever thread that happens on, so that packets already waiting are
+     * skipped at once rather than after the close has reached the event loop.
+     *
+     * @param table        the frozen table for this protocol, shared by every connection
+     * @param protocol     the definition that table was frozen from
+     * @param direction    the direction this connection reads, fixed for its life
+     * @param listeners    one listener per declared phase; copied, never held
+     * @param initialPhase the phase this connection starts in
+     * @param offload      the one thread this connection's offloaded packets are handled on, or
+     *                     {@code null} to handle every phase inline whatever it declared
+     * @param backlog      this connection's own backlog, which has to be given exactly when an
+     *                     executor is, and is {@code null} otherwise
+     * @throws NullPointerException     as for the constructor without a backlog
+     * @throws IllegalArgumentException as for the constructor without a backlog, and if a backlog is
+     *                                  given without an executor or an executor without a backlog
+     * @since 0.1.1
+     */
+    public PacketDispatcher(final @NotNull ProtocolTable table,
+                            final @NotNull Protocol protocol,
+                            final @NotNull PacketDirection direction,
+                            final @NotNull PacketListener[] listeners,
+                            final @NotNull PhaseId initialPhase,
+                            final @Nullable EventExecutor offload,
+                            final OrderedOffloadDispatcher.@Nullable Backlog backlog) {
+        if ((offload == null) != (backlog == null)) {
+            throw new IllegalArgumentException("A dispatcher is given a backlog exactly when it is given "
+                    + "an executor to offload to, and here only one of the two was given.");
+        }
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(direction, "direction");
@@ -546,7 +606,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.protocol = protocol;
         this.direction = direction;
         this.offload = offload;
-        this.backlog = offload == null ? null : new OrderedOffloadDispatcher.Backlog();
+        this.backlog = backlog;
         enterPhase(initialPhase);
     }
 
@@ -652,6 +712,31 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     public void stopDelivering() {
         this.stopped = true;
+        endBacklog();
+    }
+
+    /**
+     * Records on this connection's backlog that the connection has ended, so that packets still
+     * waiting for an offloaded listener are skipped unless their phase declared delivery after close.
+     */
+    private void endBacklog() {
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+        if (connectionBacklog != null) {
+            connectionBacklog.end();
+        }
+    }
+
+    /**
+     * Records that the channel has closed, so that packets still waiting for an offloaded listener
+     * are skipped unless their phase declared delivery after close, and passes the event on.
+     *
+     * @param ctx the context of this dispatcher's own connection
+     * @throws Exception never thrown here; declared because the overridden method declares it
+     */
+    @Override
+    public void channelInactive(final @NotNull ChannelHandlerContext ctx) throws Exception {
+        endBacklog();
+        super.channelInactive(ctx);
     }
 
     /**
@@ -683,6 +768,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.phaseIndex = index;
         this.policy = declared.policy();
         this.dispatchMode = declared.dispatchMode();
+        this.offloadQueueLimit = declared.offloadQueueLimit();
+        this.deliversAfterClose = declared.deliversAfterClose();
         this.listener = target;
         this.pausesReads = ReadPause.pausesReads(this.protocol, phase, declared);
     }
@@ -750,6 +837,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final PacketListener dispatchListener = this.listener;
         final DispatchMode dispatchModeOfThisFrame = this.dispatchMode;
         final boolean pausesReadsForThisFrame = this.pausesReads;
+        final int queueLimitOfThisFrame = this.offloadQueueLimit;
+        final boolean deliverAfterCloseOfThisFrame = this.deliversAfterClose;
+        final int frameBytes = frame.readableBytes();
         try {
             final PacketBuffer buffer = PacketBuffer.wrapping(frame);
             final int packetId = buffer.readVarInt();
@@ -775,7 +865,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             if (dispatchModeOfThisFrame == DispatchMode.ORDERED_OFFLOAD && offloadTo != null
                     && connectionBacklog != null) {
                 handOver(ctx, packet, dispatchListener, offloadTo, connectionBacklog, dispatchPhase,
-                        packetId, pausesReadsForThisFrame);
+                        packetId, frameBytes, queueLimitOfThisFrame, deliverAfterCloseOfThisFrame,
+                        pausesReadsForThisFrame);
             } else {
                 deliver(packet, dispatchListener);
             }
@@ -858,12 +949,17 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *                          handled, which is what the place is taken on
      * @param dispatchPhase     the phase this frame's dispatch was resolved against
      * @param packetId          the id the frame carried, named in the refusal
+     * @param frameBytes        the length of the frame the packet was decoded from
+     * @param queueLimit        the offload queue limit of the phase the packet arrived in
+     * @param deliverAfterClose whether that phase declared delivery after close
      * @param pauseReads        whether the phase stops this connection from reading until the
      *                          listener has returned and the event loop has run what it queued, see
      *                          {@link ReadPause}
      * @throws ProtocolViolationException {@code AC4013} if this connection already holds
      *                                    {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}
-     *                                    packets that have been handed over and not yet handled
+     *                                    packets that have been handed over and not yet handled, or
+     *                                    if the bytes of this frame would take what waits past the
+     *                                    queue limit of its phase
      */
     private void handOver(final @NotNull ChannelHandlerContext ctx,
                           final @NotNull Packet<?> packet,
@@ -872,6 +968,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                           final OrderedOffloadDispatcher.@NotNull Backlog connectionBacklog,
                           final @NotNull PhaseId dispatchPhase,
                           final int packetId,
+                          final int frameBytes,
+                          final int queueLimit,
+                          final boolean deliverAfterClose,
                           final boolean pauseReads) {
         if (!connectionBacklog.reserve()) {
             throw new ProtocolViolationException(
@@ -884,10 +983,23 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                             + "behind them.",
                     dispatchPhase, this.direction, packetId);
         }
+        if (!connectionBacklog.reserveBytes(frameBytes, queueLimit)) {
+            connectionBacklog.release();
+            throw new ProtocolViolationException(
+                    Diagnostics.OFFLOAD_BACKLOG_TOO_LONG,
+                    "This connection has " + connectionBacklog.pendingBytes() + " bytes of packets of "
+                            + "an offloaded phase waiting to be handled, so packet id " + packetId
+                            + " of phase " + dispatchPhase.name() + " with " + frameBytes
+                            + " bytes is refused rather than queued behind them: the phase allows "
+                            + queueLimit + " bytes to wait.",
+                    dispatchPhase, this.direction, packetId);
+        }
         try {
-            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener, pauseReads));
+            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener, frameBytes, deliverAfterClose,
+                    pauseReads));
         } catch (final Throwable theExecutorWouldNotTakeIt) {
             connectionBacklog.release();
+            connectionBacklog.releaseBytes(frameBytes);
             throw theExecutorWouldNotTakeIt;
         }
         if (pauseReads) {
@@ -931,28 +1043,45 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * named in that {@code catch} - this class is on the lookup path, whose rule bans a dependency
      * on {@code java.util.concurrent}, and that is the package Netty's refusal lives in.
      *
-     * <p>The place this packet took on this connection's backlog is given back in a
-     * {@code finally}, so a listener that threw gives it back exactly as one that returned does.
+     * <p>A packet that waited for a connection that has ended in the meantime is skipped: the
+     * listener is not called for it, unless the phase it arrived in declared
+     * {@linkplain de.splatgames.aether.connex.api.protocol.PhaseAttributes#deliversAfterClose()
+     * delivery after close}. Ended means the backlog was {@linkplain OrderedOffloadDispatcher.Backlog#end()
+     * ended} - by the application's close, by {@link #end}, or by the channel going inactive - or
+     * that the channel is no longer open, which covers the time between a close and the event that
+     * reports it.
+     *
+     * <p>The place and the bytes this packet took on this connection's backlog are given back in a
+     * {@code finally}, so a listener that threw gives them back exactly as one that returned does,
+     * and a skipped packet gives them back too.
      *
      * @param ctx      the context of the connection the packet arrived on, used only to get back
      *                 onto its event loop and never handed outside the framework
      * @param packet   the packet the codec produced, decoded on the event loop before the handover
      * @param listener the listener the phase this packet arrived in dispatches to
-     * @param pausedReads whether handing this packet over stopped the connection from reading, in
-     *                 which case the resume is queued on the event loop once the listener returned
+     * @param frameBytes        the bytes the packet took on the backlog
+     * @param deliverAfterClose whether the packet is delivered after the connection ended
+     * @param pausedReads       whether handing this packet over stopped the connection from reading,
+     *                          in which case the resume is queued on the event loop once the listener
+     *                          returned or the packet was skipped
      */
     private void deliverOffLoop(final @NotNull ChannelHandlerContext ctx,
                                 final @NotNull Packet<?> packet,
                                 final @NotNull PacketListener listener,
+                                final int frameBytes,
+                                final boolean deliverAfterClose,
                                 final boolean pausedReads) {
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
         try {
-            deliver(packet, listener);
+            if (deliverAfterClose || !hasEnded(ctx, connectionBacklog)) {
+                deliver(packet, listener);
+            }
         } catch (final Throwable failure) {
             reportOffLoopFailure(ctx, failure);
         } finally {
-            final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
             if (connectionBacklog != null) {
                 connectionBacklog.release();
+                connectionBacklog.releaseBytes(frameBytes);
             }
             if (pausedReads) {
                 // Queued behind whatever the listener queued before it returned - a deferred
@@ -961,6 +1090,18 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 this.readPause.resumeLater(ctx, () -> this.refused);
             }
         }
+    }
+
+    /**
+     * Answers, on the offload thread, whether the connection a waiting packet belongs to has ended.
+     *
+     * @param ctx               the context of the connection
+     * @param connectionBacklog the connection's backlog, or {@code null} for a dispatcher without one
+     * @return {@code true} if the backlog was ended or the channel is no longer open
+     */
+    private static boolean hasEnded(final @NotNull ChannelHandlerContext ctx,
+                                    final OrderedOffloadDispatcher.@Nullable Backlog connectionBacklog) {
+        return (connectionBacklog != null && connectionBacklog.hasEnded()) || !ctx.channel().isOpen();
     }
 
     /**
@@ -1227,6 +1368,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             ctx.channel().pipeline().fireExceptionCaught(cause);
             return;
         }
+        endBacklog();
         ctx.channel().config().setAutoRead(false);
         announce(ctx, cause);
         ctx.close();

@@ -115,6 +115,7 @@
     </chapter>
     <chapter title="AC4013: the packets of a phase are not handled fast enough" id="ac4013">
         <p>The peer sent packets of an offloaded phase faster than your listener handled them, and the connection closed.
+            The message says whether the packets or their bytes were too many.
             If this happens to honest peers, let the peer wait for an answer before it sends the next part. The page about
             <a href="when-packets-arrive-too-fast.topic">packets that arrive too fast</a> has an example.</p>
         <p>If it happens suddenly, look at what the listener waits for. A slow database appears here first.
