@@ -10,7 +10,7 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
-## [0.1.1] - 2026-12-28
+## [0.1.1] - 2026-12-27
 
 ### Added
 
