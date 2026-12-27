@@ -37,7 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * will accept and what builds a connection's listeners - and both hand back something that closes
  * what they opened. Nothing else is required, and nothing about Netty has to be named to use them:
  * the bootstrap, the channel type and the threads that serve the sockets belong to the call that
- * made them.
+ * made them. An overload of each takes a fifth, the most bytes that may wait to be written to one
+ * peer that reads slowly, and the four-argument form uses
+ * {@link ConnexChannel#DEFAULT_MAX_PENDING_WRITE_BYTES}.
  *
  * <h2>What each call decides for you</h2>
  *
@@ -69,9 +71,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <h2>What is checked before a socket is opened, and what cannot be</h2>
  *
- * <p>The protocol, the frame limit and every argument being present are checked first, before a
- * thread is started or an address is bound, so a mistake in any of them is reported at the call that
- * made it and leaves nothing running behind it.
+ * <p>The protocol, the frame limit, the limit for waiting bytes and every argument being present are
+ * checked first, before a thread is started or an address is bound, so a mistake in any of them is
+ * reported at the call that made it and leaves nothing running behind it.
  *
  * <p>The listeners cannot be. A {@link ListenerFactory} is asked for a listener once per declared
  * phase while a connection is being installed, and a connection is what it needs to be asked at
@@ -212,10 +214,51 @@ public final class Connex {
                                          final @NotNull InetSocketAddress address,
                                          final int maxFrameLength,
                                          final @NotNull ListenerFactory listeners) throws IOException {
+        return server(protocol, address, maxFrameLength, ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES, listeners);
+    }
+
+    /**
+     * Opens a server socket as {@link #server(Protocol, InetSocketAddress, int, ListenerFactory)}
+     * does, with a limit of the caller's own for the bytes that may wait to be written to each
+     * accepted connection.
+     *
+     * <p>A connection whose peer reads more slowly than it is written to, or not at all, is closed
+     * with {@link de.splatgames.aether.connex.api.diagnostic.Diagnostics#PENDING_WRITES_ABOVE_LIMIT
+     * AC4014} once more than {@code maxPendingWriteBytes} wait for it, as
+     * {@link ConnexChannel#forProtocol(Protocol, PacketDirection, int, long)} describes. The overload
+     * without this parameter uses {@link ConnexChannel#DEFAULT_MAX_PENDING_WRITE_BYTES}.
+     *
+     * {@snippet lang=java :
+     * // A room of many members: at most 256 KiB wait for any one of them.
+     * Connex.Server server = Connex.server(protocol, new InetSocketAddress(25565), 64 * 1024,
+     *         256 * 1024, (phase, connection) -> new RoomListener(connection));
+     * }
+     *
+     * @param protocol             the definition every accepted connection speaks
+     * @param address              the address to listen on, whose port may be zero for an ephemeral one
+     * @param maxFrameLength       the largest frame an accepted connection accepts or sends, in bytes,
+     *                             from {@code 1} through {@code 2097151}
+     * @param maxPendingWriteBytes how many bytes may wait to be written to one accepted connection's
+     *                             peer, at least {@code maxFrameLength}
+     * @param listeners            what builds the listener for each declared phase of each accepted
+     *                             connection
+     * @return the handle over the listening socket, the threads serving it and the pool any
+     *         offloaded phase of this protocol is handled on
+     * @throws NullPointerException     if the protocol, the address or the factory is {@code null}
+     * @throws IllegalArgumentException if the frame limit is out of range, or the limit for waiting
+     *                                  bytes is smaller than the frame limit
+     * @throws IOException              if the address could not be bound
+     * @since 0.1.1
+     */
+    public static @NotNull Server server(final @NotNull Protocol protocol,
+                                         final @NotNull InetSocketAddress address,
+                                         final int maxFrameLength,
+                                         final long maxPendingWriteBytes,
+                                         final @NotNull ListenerFactory listeners) throws IOException {
         Objects.requireNonNull(address, "address");
         Objects.requireNonNull(listeners, "listeners");
-        final ConnexChannel connex =
-                ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR, maxFrameLength);
+        final ConnexChannel connex = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
+                maxFrameLength, maxPendingWriteBytes);
         // The transport is chosen here rather than named, once per server, and the same driver
         // supplies both the event loop and the channel type: Netty refuses a channel its event loop
         // cannot drive, and it refuses it at bind rather than at construction.
@@ -317,10 +360,45 @@ public final class Connex {
                                              final @NotNull InetSocketAddress address,
                                              final int maxFrameLength,
                                              final @NotNull ListenerFactory listeners) throws IOException {
+        return client(protocol, address, maxFrameLength, ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES, listeners);
+    }
+
+    /**
+     * Opens a connection as {@link #client(Protocol, InetSocketAddress, int, ListenerFactory)} does,
+     * with a limit of the caller's own for the bytes that may wait to be written to the peer.
+     *
+     * <p>Once more than {@code maxPendingWriteBytes} wait because the peer reads more slowly than it
+     * is written to, the connection is closed with
+     * {@link de.splatgames.aether.connex.api.diagnostic.Diagnostics#PENDING_WRITES_ABOVE_LIMIT
+     * AC4014}. The overload without this parameter uses
+     * {@link ConnexChannel#DEFAULT_MAX_PENDING_WRITE_BYTES}.
+     *
+     * @param protocol             the definition this connection speaks
+     * @param address              the address of the peer to connect to
+     * @param maxFrameLength       the largest frame this connection accepts or sends, in bytes, from
+     *                             {@code 1} through {@code 2097151}
+     * @param maxPendingWriteBytes how many bytes may wait to be written to the peer, at least
+     *                             {@code maxFrameLength}
+     * @param listeners            what builds the listener for each declared phase
+     * @return the connection speaking this protocol to that peer
+     * @throws NullPointerException     if the protocol, the address or the factory is {@code null},
+     *                                  or if the factory answers {@code null} for some phase
+     * @throws IllegalArgumentException if either limit is out of range, or if some phase's listener
+     *                                  does not implement what that phase registers
+     * @throws RuntimeException         if the listener factory throws one, or the install refuses the
+     *                                  channel, as for the overload without the limit
+     * @throws IOException              if the peer could not be reached
+     * @since 0.1.1
+     */
+    public static @NotNull Connection client(final @NotNull Protocol protocol,
+                                             final @NotNull InetSocketAddress address,
+                                             final int maxFrameLength,
+                                             final long maxPendingWriteBytes,
+                                             final @NotNull ListenerFactory listeners) throws IOException {
         Objects.requireNonNull(address, "address");
         Objects.requireNonNull(listeners, "listeners");
-        final ConnexChannel connex =
-                ConnexChannel.forOneConnection(protocol, PacketDirection.TO_INITIATOR, maxFrameLength);
+        final ConnexChannel connex = ConnexChannel.forOneConnection(protocol, PacketDirection.TO_INITIATOR,
+                maxFrameLength, maxPendingWriteBytes);
         final TransportDriver transport = Transports.select();
         final EventLoopGroup group = new MultiThreadIoEventLoopGroup(CLIENT_EVENT_LOOP_THREADS,
                 transport.ioHandlerFactory());

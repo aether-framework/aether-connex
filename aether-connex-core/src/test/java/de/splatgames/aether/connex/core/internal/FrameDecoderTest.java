@@ -544,6 +544,74 @@ class FrameDecoderTest {
         channel.finishAndReleaseAll();
     }
 
+    @Test
+    void aReadWhoseCumulationCannotBeGrownClosesTheConnectionAndNothingBehindItIsDelivered() {
+        final FailingAllocator allocator = new FailingAllocator();
+        final EmbeddedChannel channel = channelWith(MAX_FRAME_LENGTH);
+        channel.config().setAllocator(allocator);
+        final byte[] first = framed(payloadOf(10));
+        // A buffer with no room to spare, so the second read has to grow it with the channel's
+        // allocator.
+        channel.writeInbound(Unpooled.wrappedBuffer(first, 0, 3));
+        allocator.failNext();
+
+        assertThatThrownBy(() -> channel.writeInbound(Unpooled.wrappedBuffer(first, 3, first.length - 3)))
+                .as("the failure is announced as what it was")
+                .isInstanceOf(OutOfMemoryError.class);
+
+        assertThat(channel.isOpen())
+                .as("a read whose bytes were lost ends the connection instead of reading on")
+                .isFalse();
+        assertThat(channel.config().isAutoRead()).isFalse();
+        assertThat(drain(channel)).isEmpty();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void bytesArrivingAfterAFailedReadAreNeverTakenAsTheRestOfTheInterruptedFrame() {
+        final FailingAllocator allocator = new FailingAllocator();
+        final EmbeddedChannel channel = new EmbeddedChannel(new DeferredClose(), new FrameDecoder(MAX_FRAME_LENGTH));
+        channel.config().setAllocator(allocator);
+        final byte[] first = framed(payloadOf(6));
+        channel.writeInbound(Unpooled.wrappedBuffer(first, 0, 3));
+        allocator.failNext();
+        assertThatThrownBy(() -> channel.writeInbound(Unpooled.wrappedBuffer(first, 3, first.length - 3)))
+                .isInstanceOf(OutOfMemoryError.class);
+
+        // The close is deferred, so these arrive at a decoder that has given up on the stream. Read
+        // on, the two waiting payload bytes and these would make a six-byte frame the peer never
+        // sent.
+        channel.writeInbound(Unpooled.wrappedBuffer(framed(payloadOf(3))));
+        channel.writeInbound(Unpooled.wrappedBuffer(framed(payloadOf(3))));
+
+        assertThat(drain(channel))
+                .as("nothing is delivered once a read has lost bytes")
+                .isEmpty();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aReadWhoseCompactingCopyCannotBeAllocatedClosesTheConnection() {
+        final FailingAllocator allocator = new FailingAllocator();
+        final EmbeddedChannel channel = channelWith(MAX_FRAME_LENGTH);
+        channel.config().setAllocator(allocator);
+        final byte[] frame = framed(payloadOf(5));
+        // One whole frame and the first byte of the next in a buffer far larger than what waits, so
+        // the decoder copies the waiting byte into a buffer of its own size after the read.
+        final ByteBuf read = Unpooled.buffer(4 * FrameDecoder.SPARE_CAPACITY)
+                .writeBytes(frame)
+                .writeByte(0x05);
+        allocator.failNext();
+
+        assertThatThrownBy(() -> channel.writeInbound(read)).isInstanceOf(OutOfMemoryError.class);
+
+        assertThat(channel.isOpen()).isFalse();
+        assertThat(drain(channel))
+                .as("the frame that was whole before the failure was delivered, nothing after it")
+                .containsExactly(hexOf(payloadOf(5)));
+        channel.finishAndReleaseAll();
+    }
+
     private static void feed(final EmbeddedChannel channel, final byte[] fragment, final int trial) {
         final ByteBuf bytes = Unpooled.wrappedBuffer(fragment);
         try {
@@ -727,6 +795,45 @@ class FrameDecoderTest {
 
         private ByteBuf largest() {
             return this.largest;
+        }
+    }
+
+    // Hands out buffers like Netty's unpooled allocator and fails the one allocation it was told to,
+    // the way a process whose direct memory has run out fails it.
+    private static final class FailingAllocator extends AbstractByteBufAllocator {
+
+        private boolean failNext;
+
+        private FailingAllocator() {
+            super(false);
+        }
+
+        private void failNext() {
+            this.failNext = true;
+        }
+
+        @Override
+        protected ByteBuf newHeapBuffer(final int initialCapacity, final int maxCapacity) {
+            failIfAsked(initialCapacity);
+            return UnpooledByteBufAllocator.DEFAULT.heapBuffer(initialCapacity, maxCapacity);
+        }
+
+        @Override
+        protected ByteBuf newDirectBuffer(final int initialCapacity, final int maxCapacity) {
+            failIfAsked(initialCapacity);
+            return UnpooledByteBufAllocator.DEFAULT.directBuffer(initialCapacity, maxCapacity);
+        }
+
+        @Override
+        public boolean isDirectBufferPooled() {
+            return false;
+        }
+
+        private void failIfAsked(final int capacity) {
+            if (this.failNext) {
+                this.failNext = false;
+                throw new OutOfMemoryError("failed to allocate " + capacity + " byte(s), as this test asked");
+            }
         }
     }
 

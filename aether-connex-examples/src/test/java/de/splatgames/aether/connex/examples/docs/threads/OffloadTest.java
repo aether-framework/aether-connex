@@ -38,6 +38,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -122,8 +123,10 @@ class OffloadTest {
             final Connection station = connect(server, new LinkedBlockingQueue<>());
             station.send(new Reading(1, 0));
             station.send(new Reading(2, 0));
-            station.close();
+            // Only a call that is already running when the connection ends finishes; a reading that
+            // still waits then is skipped. So the station leaves once reading 1 is being stored.
             assertThat(database.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            station.close();
             assertThat(gone.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(database.inserted).isEmpty();
             database.release.countDown();
@@ -131,7 +134,8 @@ class OffloadTest {
             while (database.inserted.isEmpty() && System.nanoTime() < limit) {
                 Thread.onSpinWait();
             }
-            assertThat(database.inserted).startsWith(1);
+            assertThat(database.inserted).as("reading 1 is stored, reading 2 waited and is skipped")
+                    .containsExactly(1);
         }
     }
 
@@ -245,12 +249,12 @@ class OffloadTest {
             for (int login = 0; login < logins; login++) {
                 answers.add(stations.submit(() -> {
                     final BlockingQueue<ReadingStored> stored = new LinkedBlockingQueue<>();
-                    final Connection station = connect(server, stored);
+                    final Visitor station = visit(server, stored);
                     try {
-                        station.send(new Reading(1, 0));
+                        station.connection().send(new Reading(1, 0));
                         return stored.poll(5, TimeUnit.SECONDS);
                     } finally {
-                        station.close();
+                        station.leave();
                     }
                 }));
             }
@@ -291,7 +295,7 @@ class OffloadTest {
             for (int login = 0; login < logins; login++) {
                 received.add(clients.submit(() -> {
                     final BlockingQueue<ReadingStored> packets = new LinkedBlockingQueue<>();
-                    final Connection station = connect(server, packets);
+                    final Visitor station = visit(server, packets);
                     try {
                         final List<Integer> numbers = new ArrayList<>();
                         while (numbers.size() < 5) {
@@ -306,7 +310,7 @@ class OffloadTest {
                         }
                         return numbers;
                     } finally {
-                        station.close();
+                        station.leave();
                     }
                 }));
             }
@@ -378,5 +382,37 @@ class OffloadTest {
     private static Connection connect(final Connex.Server server,
                                       final BlockingQueue<ReadingStored> answers) throws Exception {
         return OffloadedStation.logIn(server.localAddress(), answers::add);
+    }
+
+    private static Visitor visit(final Connex.Server server,
+                                 final BlockingQueue<ReadingStored> answers) throws Exception {
+        final AtomicReference<Thread> loop = new AtomicReference<>();
+        final Connection connection = OffloadedStation.logIn(server.localAddress(), answer -> {
+            loop.compareAndSet(null, Thread.currentThread());
+            answers.add(answer);
+        });
+        return new Visitor(connection, loop);
+    }
+
+    /**
+     * One of many stations that log in one after the other, with the event loop thread its answers
+     * arrived on.
+     *
+     * <p>Every client has an event loop thread of its own, and closing the client lets that thread
+     * end without waiting for it. On Java 25 and later, a thread that ends gives back the direct
+     * memory it used, and the JVM checks every other thread while it does so. Hundreds of clients
+     * that come and go quickly on few processors leave so many threads ending at once that each
+     * of them takes longer, until the server's own threads hardly get their turn. So each station
+     * waits for its thread before the next one starts.
+     */
+    private record Visitor(Connection connection, AtomicReference<Thread> loop) {
+
+        void leave() throws InterruptedException {
+            this.connection.close();
+            final Thread thread = this.loop.get();
+            if (thread != null) {
+                thread.join(TimeUnit.SECONDS.toMillis(10));
+            }
+        }
     }
 }

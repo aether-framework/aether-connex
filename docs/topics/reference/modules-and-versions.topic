@@ -75,8 +75,9 @@
             the repository into GnuPG, then check a download:</p>
         <code-block lang="shell" ignore-vars="false">gpg --verify %core%-%version%.jar.asc %core%-%version%.jar</code-block>
         <p>The fingerprint of the key is <code>C6BE 25BF 2A46 39A6 7A49 1EBD 37B5 9B93 DC75 6EE8</code>.</p>
-        <p>Security fixes are made for the latest minor version only, so update before you report a problem. Report a weakness
-            privately, as the file <path>SECURITY.md</path> in the repository describes, and never in a public issue.</p>
+        <p>A security hole is fixed in older lines too, as long as they have not reached their end of life. Bug fixes are made
+            for the supported line only. Report a weakness privately, as the file <path>SECURITY.md</path> in the repository and the
+            <a href="https://software.splatgames.de/security/policy/">security policy</a> describe, and never in a public issue.</p>
     </chapter>
     <seealso>
         <category ref="reference">

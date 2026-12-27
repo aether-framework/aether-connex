@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -154,13 +155,25 @@ import java.util.concurrent.atomic.AtomicReference;
  * few connections and a few kilobytes. Counting per connection puts the refusal on the connection
  * that earned it and leaves every other connection on that thread untouched.
  *
- * <p>What that admits, stated rather than left to be worked out: the pool holds up to this maximum
- * times the number of offloaded connections the application has accepted, and what a pending packet
- * weighs is whatever the application's own packets weigh. This is a per-connection limit and it
- * bounds the process only the way every other per-connection limit does - through the number of
- * connections. An application that accepts more connections than that product leaves room for bounds
- * the product by accepting fewer, or lowers what a packet can weigh through the frame limit it
- * passes to {@link de.splatgames.aether.connex.ConnexChannel#forProtocol}.
+ * <p>Packets are not the only measure. A connection also counts the bytes of the frames it has
+ * waiting, and a packet that would take them past the offload queue limit of its phase
+ * ({@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#offloadQueueLimit()}, one mebibyte
+ * unless the phase names another) is refused with the same diagnostic. A packet that arrives while
+ * nothing waits is always taken, so one connection holds at most that limit plus one frame, and the
+ * pool holds that times the number of offloaded connections the application has accepted. What a
+ * decoded packet weighs on the heap is the application's own packets' business; the frame is what
+ * can be counted before it is decoded.
+ *
+ * <h2>What happens to packets of a connection that has ended</h2>
+ *
+ * <p>A packet that still waits when its connection ends - closed by the application, refused by
+ * Connex, or closed by the peer or the network - is skipped when its turn comes: the listener is not
+ * called, and its place and bytes are given back. That is what keeps a connection that has gone from
+ * occupying the thread it shares with others, one listener call per packet it left behind. A phase
+ * that needs every packet once read declares
+ * {@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#withDeliveryAfterClose(boolean)},
+ * and its packets are delivered as before. A skipped packet stays in the thread's queue until its
+ * turn, which costs a check and no listener call.
  *
  * <p>What the bound is not is backpressure. Nothing here turns a connection's reads off, because
  * backpressure is a property of the connection - what stops it is auto-read - and it belongs where
@@ -262,10 +275,11 @@ public final class OrderedOffloadDispatcher {
      * How many packets one connection may have handed over and not yet handled: eight thousand one
      * hundred and ninety-two.
      *
-     * <p>A count rather than a size, because what a pending packet holds reachable is one decoded
-     * packet - so what this bounds in bytes is this number times whatever the application's own
-     * packets weigh, and an application whose packets are large lowers its frame limit rather than
-     * this.
+     * <p>A count beside a size: the bytes waiting are bounded separately, by the offload queue limit
+     * the phase declares ({@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#offloadQueueLimit()}),
+     * counted by {@link Backlog#reserveBytes(int, int)}. The count bounds what many small packets
+     * cost in objects and in calls of the listener, which a byte limit alone would let grow to one
+     * packet per few bytes.
      *
      * <p>A connection this many packets behind is not going to catch up. A phase declares offloading
      * because its listener waits for something, and something worth waiting for takes long enough
@@ -663,14 +677,19 @@ public final class OrderedOffloadDispatcher {
      * the connection's own, a connection that has stopped draining costs itself and no other
      * connection sharing its thread.
      *
+     * <p>The bytes of the frames that wait are counted beside the packets, and bounded by the limit
+     * the phase of each packet declares; see {@link #reserveBytes(int, int)}. And a backlog knows
+     * whether its connection has {@linkplain #end() ended}, which is what lets the offload thread skip
+     * a packet that waited for a connection nobody can answer any more.
+     *
      * <h2>Thread safety</h2>
      *
-     * <p>Safe to use from the two threads one connection has, which is the only reason this is a
-     * type rather than a field: {@link #reserve()} is called on the connection's event loop and
-     * {@link #release()} on its offload thread, so the count is written from both and neither may
-     * read a stale one. Exactly one thread ever reserves, which is what makes an increment that
-     * overshoots and is taken back again safe - no second reserver can see the overshoot and refuse
-     * on it.
+     * <p>Safe to use from the two threads one connection has, and from any other thread for
+     * {@link #end()}, which is the only reason this is a type rather than a field:
+     * {@link #reserve()} is called on the connection's event loop and {@link #release()} on its
+     * offload thread, so the count is written from both and neither may read a stale one. Exactly
+     * one thread ever reserves, which is what makes an increment that overshoots and is taken back
+     * again safe - no second reserver can see the overshoot and refuse on it.
      *
      * {@snippet lang=java :
      * Backlog backlog = new Backlog();
@@ -705,6 +724,19 @@ public final class OrderedOffloadDispatcher {
          * decoded, on a path that crosses a thread boundary by construction.
          */
         private final AtomicInteger pending = new AtomicInteger();
+
+        /**
+         * How many bytes of frames this connection has handed over and not yet had handled, counted
+         * beside {@link #pending} for the same reason and on the same two threads.
+         */
+        private final AtomicLong pendingBytes = new AtomicLong();
+
+        /**
+         * Whether this connection has ended: closed by the application, refused by Connex, or closed
+         * underneath. Written once, from whichever thread learns it first, and read by the offload
+         * thread before every delivery, so it is volatile.
+         */
+        private volatile boolean ended;
 
         /**
          * Creates an empty backlog for one connection.
@@ -742,6 +774,76 @@ public final class OrderedOffloadDispatcher {
          */
         public void release() {
             this.pending.decrementAndGet();
+        }
+
+        /**
+         * Takes room for the bytes of one frame about to be handed over, or refuses because they
+         * would take this connection past the given limit.
+         *
+         * <p>A frame that arrives while nothing waits is always given room, whatever its size: the
+         * framing layer has already bounded it, and refusing it would make a phase whose limit is
+         * below its largest packet unusable rather than bounded. So what one connection holds is at
+         * most the limit plus one frame.
+         *
+         * <p>Called on the connection's event loop and from nowhere else, after {@link #reserve()}
+         * succeeded, which is what lets an addition past the limit be taken back again, the same way
+         * {@link #reserve()} does: the other thread only ever lowers the count.
+         *
+         * @param bytes    the length of the frame the packet was decoded from, not negative
+         * @param maxBytes how many bytes this connection may have waiting, as the phase of the packet
+         *                 declares it, at least one
+         * @return {@code true} if the packet may be handed over, and {@code false} if its bytes would
+         * take this connection past the limit
+         */
+        public boolean reserveBytes(final int bytes, final int maxBytes) {
+            final long after = this.pendingBytes.addAndGet(bytes);
+            if (after - bytes > 0 && after > maxBytes) {
+                this.pendingBytes.addAndGet(-bytes);
+                return false;
+            }
+            return true;
+        }
+
+        /**
+         * Gives back the room the bytes of one frame took, once its packet has been handled or
+         * skipped.
+         *
+         * @param bytes the length the matching {@link #reserveBytes(int, int)} was given
+         */
+        public void releaseBytes(final int bytes) {
+            this.pendingBytes.addAndGet(-bytes);
+        }
+
+        /**
+         * Returns how many bytes of frames this connection has handed over and not yet had handled.
+         *
+         * <p>Exact on neither thread while the other is running, like {@link #pending()}, and there
+         * for the same reason: so that a test can say what it observed.
+         *
+         * @return the bytes handed over and not yet handled
+         */
+        public long pendingBytes() {
+            return this.pendingBytes.get();
+        }
+
+        /**
+         * Records that this connection has ended, so that packets still waiting for it are skipped
+         * unless their phase declared otherwise.
+         *
+         * <p>May be called from any thread and any number of times; only the first call changes
+         * anything. A packet whose listener is already running is not interrupted.
+         */
+        public void end() {
+            this.ended = true;
+        }
+
+        /**
+         * Returns whether {@link #end()} has been called.
+         *
+         * @return {@code true} once this connection has ended
+         */
+        public boolean hasEnded() {
+            return this.ended;
         }
 
         /**

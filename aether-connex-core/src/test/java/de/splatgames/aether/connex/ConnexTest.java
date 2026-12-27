@@ -401,7 +401,11 @@ class ConnexTest {
                 }
             });
 
-            final Connection client = Connex.client(protocol(), address, MAX_FRAME_LENGTH, acceptor());
+            // The burst leaves more waiting than the default limit for waiting bytes, which would
+            // close the connection with AC4014 before close() is asked for; this test is about the
+            // drain bound, so it names a limit the burst stays under.
+            final Connection client = Connex.client(protocol(), address, MAX_FRAME_LENGTH,
+                    64L * 1024 * 1024, acceptor());
             try {
                 assertThat(peerAccepted.await(WAIT_SECONDS, TimeUnit.SECONDS))
                         .as("the peer must have accepted before the burst below can fill its buffers")

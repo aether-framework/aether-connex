@@ -26,6 +26,15 @@
         <p>A frame has to hold the packet id and all fields, so the frame length limits the strings and lists as well.
             <a href="choose-limits.topic">Choose limits for your data</a> shows how to work out both. What happens to a packet of your own that is too long is in <a href="send-packets.topic">send packets</a>.</p>
     </chapter>
+    <chapter title="A limit with a default" id="default-limit">
+        <p>This limit is about your own packets, not about data from a peer, so it has a default:</p>
+        <table>
+            <tr><td>Limit</td><td>Where</td><td>Default</td><td>Code</td></tr>
+            <tr><td>Bytes that wait to be written to a peer that reads slowly</td><td><code>maxPendingWriteBytes</code></td>
+                <td>4,194,304</td><td><a href="diagnostic-codes.topic" anchor="ac4014">AC4014</a></td></tr>
+        </table>
+        <p>The default is <code>ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES</code>. A value of your own is at least the frame length.</p>
+    </chapter>
     <chapter title="Limits of a protocol" id="protocol-limits">
         <p>These are checked when the protocol or a codec is built, before any connection exists:</p>
         <table>
@@ -75,6 +84,8 @@
             <tr><td>Unexpected packet</td><td>the connection closes with <code>AC4010</code></td></tr>
             <tr><td>Dispatch</td><td>on the event loop, <code>EVENT_LOOP</code></td></tr>
             <tr><td>Encryption</td><td><code>PLAINTEXT</code>, encryption is not required</td></tr>
+            <tr><td>Bytes that wait for an offloaded listener</td><td>1 MiB for each connection, change it with <code>withOffloadQueueLimit</code></td></tr>
+            <tr><td>Waiting packets of a connection that has ended</td><td>skipped, unless <code>withDeliveryAfterClose(true)</code></td></tr>
         </table>
         <p>Pass <code>PhaseAttributes</code> to <code>declarePhase</code> to change one of them.</p>
     </chapter>

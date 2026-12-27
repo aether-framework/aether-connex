@@ -132,7 +132,10 @@ class ConnexOffloadShutdownTest {
             // Every thread of the client's pool that is seen alive at any moment until the one that
             // ran the listener has ended. A pool sized for more than one connection, stopped with a
             // quiet period, starts all of its remaining threads for that period, and they are seen here.
+            // The thread that ran the listener belongs to the pool in any case, also when it has
+            // already ended before the first look below.
             final Set<String> seen = new HashSet<>();
+            seen.add(handler.getName());
             final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEATH_BOUND_MILLIS);
             do {
                 for (final Thread running : threadsNamedWith(poolPrefix)) {

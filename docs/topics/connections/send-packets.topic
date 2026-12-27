@@ -16,6 +16,10 @@
             <td>The connection closes</td></tr>
         <tr><td>The <code>write</code> of the packet or its codec throws, for example for a <code>null</code> text</td><td>The same exception</td>
             <td>The connection closes</td></tr>
+        <tr><td>The bytes cannot be written, for example because memory has run out</td><td>The connection closes</td>
+            <td>The connection closes</td></tr>
+        <tr><td>More bytes wait for the peer than the connection allows</td><td>The connection closes with
+            <a href="diagnostic-codes.topic" anchor="ac4014">AC4014</a></td><td>The same</td></tr>
         <tr><td>The connection is closed</td><td>The packet is discarded</td><td>The packet is discarded</td></tr>
     </table>
     <chapter title="Why the thread makes a difference" id="why-the-thread">
@@ -65,6 +69,13 @@
         <p>Checking first whether the connection is open does not help, because it can close between the check and the call. That is why a
             packet sent after the end is discarded without an exception. To react to the end,
             <a href="close-and-notice-a-close.topic">register an <code>onClose</code></a>.</p>
+    </chapter>
+    <chapter title="A peer that does not keep up" id="slow-peer">
+        <p>A peer that reads more slowly than you send leaves your packets waiting in memory. Past 4 MiB for one connection, the connection
+            closes with AC4014. Name another limit with the <code>maxPendingWriteBytes</code> overload of <code>Connex.server</code>,
+            <code>Connex.client</code> or <code>ConnexChannel.forProtocol</code>.</p>
+        <p><code>connection.isWritable()</code> answers <code>false</code> long before the limit. A server that sends the same packet to
+            many connections asks it first. It skips or delays the packet for a connection that has fallen behind.</p>
     </chapter>
     <chapter title="Packets are encoded later" id="encoded-later">
         <p>From another thread, <code>write</code> of your packet runs after <code>send</code> has returned. A packet that holds a list you change
