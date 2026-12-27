@@ -146,6 +146,8 @@ import java.util.Objects;
  *
  * // Refused with AC3006 when the peer sent more in the clear than the packet the switch was bound
  * // to. What was waiting is discarded rather than decoded, and the caller closes the connection.
+ * // Made after the read that carried the switch packet, it is refused as well when that read
+ * // produced more than one frame, whatever is still waiting.
  *
  * // Handed to the SslHandler instead, and nothing is thrown, when that handler is what this
  * // handover installed at PipelineSlots.ENCRYPTION_HANDOVER: the waiting bytes are the peer's
@@ -201,6 +203,15 @@ public final class CumulationCheck {
      * method's own documentation for why leaving them in place would not be enough. Nothing is
      * decoded and nothing reaches whatever this framework would otherwise have handed it to.
      *
+     * <p>A call made after the read that carried the switch packet has ended - from a task on the
+     * event loop rather than from inside the dispatch of that packet - first asks how many frames
+     * that read produced, and refuses the connection the same way if it produced more than one,
+     * whatever is still waiting and whatever handler took the channel over. By then the frames
+     * behind the switch packet have already been passed on, so the cumulation cannot show them, and
+     * bytes still waiting there do not prove that the switch packet was the last frame of its read.
+     * A call made during that read does not ask this: frames ahead of the switch packet in the same
+     * read are ordinary, and what came behind it is still waiting.
+     *
      * @param pipeline              the pipeline of the channel encryption has just been switched on for
      * @param frameDecoderSlot      the name of the pipeline slot the frame decoder is installed under,
      *                              which is {@code PipelineSlots.FRAME_DECODER} at every real call
@@ -214,7 +225,9 @@ public final class CumulationCheck {
      * @throws ProtocolViolationException {@code AC3006}, if the frame decoder under that slot is
      *                                    holding bytes that arrived before the handover and the
      *                                    handler installed under {@code encryptionHandoverSlot} is not
-     *                                    protecting the channel - the bytes are discarded and the
+     *                                    protecting the channel, or if this call is made after the
+     *                                    read that carried the switch packet and that read produced
+     *                                    more than one frame - the bytes are discarded and the
      *                                    decoder refused before this throws, because this end cannot
      *                                    tell which of them the peer meant for the plaintext side
      */
@@ -229,21 +242,26 @@ public final class CumulationCheck {
             return;
         }
         final int waiting = decoder.cumulatedBytes();
-        if (waiting == 0) {
-            // An empty cumulation means the peer coalesced nothing - but only if this handover is
-            // being made out of the read that carried its own packet. A handover deferred to the
-            // event loop, which this method's own documentation endorses and which a listener of an
-            // offloaded phase has no alternative to, runs after that read has ended, and by then the
-            // framing layer's loop has handed on every further frame the coalesced bytes formed. The
-            // cumulation is empty either way, and "the peer sent nothing else" then looks exactly
-            // like "the peer's plaintext was framed and dispatched several steps ago" - which is the
-            // injection this check exists to stop, reached by a route it never sees.
+        if (!decoder.isDeliveringARead()) {
+            // A handover deferred to the event loop, which this method's own documentation endorses
+            // and which a listener of an offloaded phase has no alternative to, runs after the read
+            // that carried its own packet has ended, and by then the framing layer's loop has handed
+            // on every further frame the coalesced bytes formed. What is still waiting no longer
+            // shows them: it is empty, or it holds the first bytes of a record that do not make a
+            // frame yet - and those could be the start of a genuine ClientHello that followed further
+            // plaintext frames in the same read, which the branch for a TLS handler below would
+            // otherwise hand on without a word about the frames already passed on.
             //
-            // What tells them apart is how many frames came out of that read. One is a peer that
-            // sent the packet the handover is bound to and nothing more. More than one is a peer
-            // that coalesced, and those extra frames have already gone to the application in the
-            // clear, so this is reported with the same code and for the same reason as bytes caught
-            // still waiting - the difference is only how late the handover asked.
+            // What tells them apart is how many frames came out of that read, and it is asked first,
+            // whatever is waiting. One is a peer that sent the packet the handover is bound to and
+            // nothing more. More than one is a peer that coalesced, and those extra frames have
+            // already gone to the application in the clear, so this is reported with the same code
+            // and for the same reason as bytes caught still waiting - the difference is only how late
+            // the handover asked.
+            //
+            // During the read the count is not asked: it counts every frame handed on so far, and a
+            // switch packet that came behind other frames of the same read is ordinary. What followed
+            // the switch packet is then still in the cumulation, and the checks below see it.
             final int frames = decoder.framesInTheRead();
             if (frames > 1) {
                 decoder.discardCumulationAndRefuse();
@@ -256,6 +274,8 @@ public final class CumulationCheck {
                                 + "wait for this end to answer over the protected channel before "
                                 + "sending anything else.");
             }
+        }
+        if (waiting == 0) {
             return;
         }
         if (EncryptionGate.handlerAtHandoverSlotProtects(pipeline, encryptionHandoverSlot, frameDecoderSlot)) {

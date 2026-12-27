@@ -115,10 +115,19 @@
     </chapter>
     <chapter title="AC4013: the packets of a phase are not handled fast enough" id="ac4013">
         <p>The peer sent packets of an offloaded phase faster than your listener handled them, and the connection closed.
+            The message says whether the packets or their bytes were too many.
             If this happens to honest peers, let the peer wait for an answer before it sends the next part. The page about
             <a href="when-packets-arrive-too-fast.topic">packets that arrive too fast</a> has an example.</p>
         <p>If it happens suddenly, look at what the listener waits for. A slow database appears here first.
             If the peer is a stranger, nothing is wrong: the limit has done its work.</p>
+    </chapter>
+    <chapter title="AC4014: the peer does not read what is sent to it" id="ac4014">
+        <p>More bytes waited for the peer than the connection allows, and the connection closed. The peer reads more slowly than
+            your application sends to it, or it has stopped reading. Only this connection closed.</p>
+        <p>If the application sends to many connections, as a chat room or a feed does, ask <code>isWritable()</code> before each
+            send. Skip or delay what goes to a connection that answers <code>false</code>. If honest peers receive large bursts,
+            name a larger <code>maxPendingWriteBytes</code> for <code>Connex.server</code>, <code>Connex.client</code> or
+            <code>ConnexChannel.forProtocol</code>.</p>
     </chapter>
     <chapter title="the listener supplied for that phase ... does not implement it" id="listener-does-not-implement">
         <p>The factory returned a listener that lacks an interface of this phase. On a server, the log begins with

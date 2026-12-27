@@ -8,7 +8,9 @@ an answer to *"what does the user gain that justifies the rework"*, and *"it rea
 one. Breaks are collected into a single minor release rather than spread across several, and each
 is documented below with the migration path it needs.
 
-## [0.1.1] - Unreleased
+## Unreleased
+
+## [0.1.1] - 2026-12-27
 
 ### Added
 
@@ -25,6 +27,20 @@ is documented below with the migration path it needs.
   answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
   refused with `AC4010` (#30).
 - `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
+- `PhaseAttributes.withOffloadQueueLimit(bytes)`: how many bytes of frames one connection may have waiting for the listener of an
+  offloaded phase, 1 MiB by default (`PhaseAttributes.DEFAULT_OFFLOAD_QUEUE_LIMIT`). A packet that would take the connection past it is
+  refused with `AC4013`, like a packet past the 8,192 packets that may wait. A packet that arrives while nothing waits is always taken.
+- `PhaseAttributes.withDeliveryAfterClose(true)` for an offloaded phase whose waiting packets are to be handed to the listener also
+  after the connection has ended, as in 0.1.0.
+- A limit for the bytes that wait to be written to one connection, because its peer reads more slowly than it is written to or not
+  at all. A connection whose waiting bytes exceed the limit is closed at once with the new code `AC4014`, and what waited is discarded.
+  The limit is 4 MiB (`ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES`) unless the application names its own with the new overloads
+  `ConnexChannel.forProtocol(protocol, reads, maxFrameLength, maxPendingWriteBytes)`, `Connex.server(..., maxPendingWriteBytes,
+  listeners)` and `Connex.client(..., maxPendingWriteBytes, listeners)`; it must be at least the frame limit. Before, the bytes for
+  such a peer were kept without a bound.
+- `Connection.isWritable()` tells whether the peer keeps up with what is sent to it. It answers `false` once more waits than Netty's
+  write buffer high water mark or half the limit above, and once the connection has ended, so an application that sends to many
+  connections can skip or delay what goes to one that has fallen behind. The default method answers `true`.
 
 ### Changed
 
@@ -45,6 +61,11 @@ is documented below with the migration path it needs.
 
 ### Fixed
 
+- The queue of a connection in an offloaded phase is limited in bytes as well as in packets. Before, only the number of packets was
+  limited, so one connection could hold 8,192 times the frame limit.
+- Packets of an offloaded phase that still wait for the listener when the connection ends are skipped: the listener is not called for
+  them. This holds after `close()`, from any thread, after a refusal such as `AC4013`, and when the peer closes. A call already running
+  finishes. Before, every waiting packet was handed to the listener after the end, one by one, and kept its memory until then.
 - The class documentation of `Connex` said that a refused connection is not logged at all without an SLF4J provider.
   Netty then logs it through `java.util.logging` to standard error; only the lines of Connex itself need a provider.
 - The class documentation of `Connex` said that both calls run on Java's own non-blocking transport. They run on the
@@ -72,6 +93,14 @@ is documented below with the migration path it needs.
   entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
 - The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
   test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
+- Every write that fails closes the connection: a write whose promise fails at once or later, for example with an `IOException` from a
+  handler nearer the socket, and an `OutOfMemoryError` while a packet is encoded, on the event loop or from another thread. A failure
+  no caller is handed is reported through the pipeline first. A packet that a listener sends on the event loop and that is not
+  registered or too long for one frame is still thrown at the caller, as documented. Before, a failed write was ignored unless its
+  cause was an `IllegalArgumentException`: the packet was lost, nothing was logged, and the connection stayed open.
+- A read that fails while the framing layer takes it in, for example because the buffer that collects a frame cannot be grown, ends the
+  connection and is reported through the pipeline. Before, the bytes of that read were lost, the connection stayed open, and the
+  following bytes were read as the continuation of the interrupted frame.
 - A packet whose `write` or codec throws anything other than `IllegalArgumentException`, sent from a thread other than the event loop, now closes
   the connection and is reported through the pipeline. Before, the packet was lost, the connection stayed open, and Netty logged a warning that
   named neither the packet nor the connection (#13).
@@ -92,7 +121,7 @@ is documented below with the migration path it needs.
 - A connection that is protected by TLS from its first byte no longer hashes every packet for its whole life:
   `ConnexChannel.prologueDigest` returns an empty array for it, as for any connection without a plaintext part. The JavaDoc says that
   reading the digest closes the record (#25).
-- The README states the number of diagnostic codes, 76, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
+- The README states the number of diagnostic codes, 77, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
   JavaDoc of `AC1010` and `AC1011` names the highest id that can be registered, 2097150, and a table of 2097151 slots; the list of codes
   in the JavaDoc of `Diagnostics` names `AC1020` and `AC5023` to `AC5028`; the JavaDoc of `Packet` no longer says that the framing layer
   does not exist yet (#15).
@@ -106,6 +135,30 @@ is documented below with the migration path it needs.
 - In a phase on the event loop, no packet reaches a listener after `Connection.close()`. Before, the packets that came in the same read
   as the one whose listener closed were still decoded and handed to the listener, and so were packets read while the close waited for an
   answer to leave.
+- An encryption handover made after the read that carried its switch packet, for example through `channel.eventLoop().execute(...)`
+  from the listener of an offloaded phase, now refuses the connection with `AC3006` whenever that read produced more than one frame,
+  also when the first bytes of the peer's TLS record were still waiting behind them. Before, waiting bytes and a TLS handler in the
+  handover slot skipped that check. A handover made during the read no longer counts frames that came ahead of the switch packet in
+  the same read, so such a switch packet is not refused.
+- A phase with `DispatchMode.ORDERED_OFFLOAD` that is `PLAINTEXT` and has a declared transition into an `ENCRYPTED` phase stops
+  reading from the socket while one of its packets is with the listener, and reads again once the event loop has run what that listener
+  queued before it returned. A handover queued through `channel.eventLoop().execute(...)` has therefore run before anything the peer
+  sent after the switch packet is read, and those bytes go to the handler the handover installed. Before, they were read meanwhile and
+  handled as packets of the plaintext phase, and a ClientHello sent right after the switch packet was read as a frame of that phase.
+  A listener that does not switch lets the connection read on; one that throws ends it as before.
+
+### Security
+
+- [GHSA-9v8q-67vc-rhw2](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-9v8q-67vc-rhw2) (high): a peer
+  that does not read could make the server keep every answer in memory, after which other connections could read misframed data.
+  Each connection now has a limit for bytes waiting to be written (`AC4014`), `Connection.isWritable()` tells whether it keeps up,
+  and failed writes and failures while bytes are taken in close the connection.
+- [GHSA-2mjh-j78x-j9pp](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-2mjh-j78x-j9pp) (high): one
+  connection could fill the heap through the queue of an offloaded phase, and the queue outlived the connection. The queue is now
+  limited in bytes as well, and packets of a connection that has ended are skipped.
+- [GHSA-qfm4-g3v2-hqjj](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-qfm4-g3v2-hqjj) (medium):
+  plaintext injected before a deferred TLS handover could be processed instead of refused with `AC3006`. The check now holds
+  whatever else is waiting, and reading pauses until a deferred handover has run.
 
 ## [0.1.0] - 2026-12-18
 
@@ -149,4 +202,5 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0

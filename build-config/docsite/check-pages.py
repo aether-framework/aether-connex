@@ -2261,6 +2261,16 @@ def self_test() -> int:
         if rule in GLOBAL_RULE_IDS:
             continue
         fail_path = fixture_root / rule / "fail.topic"
+        fail_text = fail_path.read_text(encoding="utf-8")
+        if "@version@" in fail_text:
+            # The fixture names the current release, which changes with every release; it is filled in here.
+            current = {
+                element.attrib.get("name", ""): element.attrib.get("value", "")
+                for element in ET.parse(root / "docs/v.list").getroot().findall("var")
+            }.get("version", "")
+            filled = tempfile.TemporaryDirectory(prefix="docsite-pages-fixture-")
+            fail_path = Path(filled.name) / "fail.topic"
+            fail_path.write_text(fail_text.replace("@version@", current), encoding="utf-8")
         failed_root, failed_comments, failed_entities = parser.parse(fail_path)
         failed_page = Page(
             "GS-install" if rule == "closing-next" else f"SELF-{rule}", "reference", "-", 1, "fail.topic", kind,

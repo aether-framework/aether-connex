@@ -322,12 +322,19 @@ connection to enter another phase, and the connection is left in "{phase}".</cod
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4012">Find the cause of AC4012</a>.</p>
         </chapter>
         <chapter title="AC4013: offload backlog too long" id="ac4013">
-            <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many wait. Reported by the end that receives the packet.</p>
+            <p>Packets of an offloaded phase arrive faster than the listener handles them, and too many packets or bytes wait. Reported by the end that receives the packet.</p>
             <code-block lang="plain text">This connection has handed {maximum} packets of phase {phase} to the thread
 that handles them that are still waiting to be handled, so packet id {id} is
 refused</code-block>
             <p>Make the listener faster, or let the peer wait for an answer before it sends more.</p>
             <p><a href="runtime-problems-and-fixes.topic" anchor="ac4013">Find the cause of AC4013</a>.</p>
+        </chapter>
+        <chapter title="AC4014: pending writes above limit" id="ac4014">
+            <p>The peer does not read what is sent to it fast enough, and too many bytes wait for it. Reported by the end that receives the packet.</p>
+            <code-block lang="plain text">{waiting} bytes wait to be written to the peer, more than the {limit} this
+connection allows, because the peer reads more slowly than it is written to</code-block>
+            <p>Send less to a connection whose <code>isWritable</code> answers false, or name a larger limit.</p>
+            <p><a href="runtime-problems-and-fixes.topic" anchor="ac4014">Find the cause of AC4014</a>.</p>
         </chapter>
     </chapter>
     <chapter title="Annotations and schema files" id="ac5xxx">
