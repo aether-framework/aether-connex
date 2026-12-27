@@ -147,6 +147,19 @@ is documented below with the migration path it needs.
   handled as packets of the plaintext phase, and a ClientHello sent right after the switch packet was read as a frame of that phase.
   A listener that does not switch lets the connection read on; one that throws ends it as before.
 
+### Security
+
+- [GHSA-9v8q-67vc-rhw2](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-9v8q-67vc-rhw2) (high): a peer
+  that does not read could make the server keep every answer in memory, after which other connections could read misframed data.
+  Each connection now has a limit for bytes waiting to be written (`AC4014`), `Connection.isWritable()` tells whether it keeps up,
+  and failed writes and failures while bytes are taken in close the connection.
+- [GHSA-2mjh-j78x-j9pp](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-2mjh-j78x-j9pp) (high): one
+  connection could fill the heap through the queue of an offloaded phase, and the queue outlived the connection. The queue is now
+  limited in bytes as well, and packets of a connection that has ended are skipped.
+- [GHSA-qfm4-g3v2-hqjj](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-qfm4-g3v2-hqjj) (medium):
+  plaintext injected before a deferred TLS handover could be processed instead of refused with `AC3006`. The check now holds
+  whatever else is waiting, and reading pauses until a deferred handover has run.
+
 ## [0.1.0] - 2026-12-18
 
 **The first release.** The entries under *Changed* describe changes made while the API was being
