@@ -800,14 +800,51 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
-     * Releases the frames still held back when this dispatcher leaves the pipeline, the channel's
-     * teardown included.
+     * Passes the frames still held back on to the next handler when this dispatcher leaves the
+     * pipeline of an open channel, and gives reading back.
+     *
+     * <p>A dispatcher leaves an open channel through {@code ConnexChannel.uninstall}, which hands
+     * the channel to whatever the application installed behind the framework's handlers - another
+     * protocol, typically, from the listener of the packet that ends this one. The frames held back
+     * then are what the peer sent after that packet, so they belong to whatever reads the channel
+     * next, exactly as the bytes the frame decoder gives up on its way out do. They are passed on
+     * in arrival order as one read of raw bytes, each with its length prefix written back in front of
+     * it, so the stream the next handler sees is the stream the peer wrote; the frame decoder, removed
+     * after this dispatcher, passes on whatever followed them. Reading is turned back on if this
+     * dispatcher turned it off, because nothing of this framework is left to turn it on again.
+     *
+     * <p>A dispatcher that ended the connection, one whose connection is being closed by its own
+     * side, and one removed from a channel that is no longer open - the channel's teardown - pass
+     * nothing on and release the held frames instead.
      *
      * @param ctx the context of this dispatcher's own connection
      */
     @Override
     public void handlerRemoved(final @NotNull ChannelHandlerContext ctx) {
-        releaseHeldFrames();
+        final boolean ending = this.refused || this.stopped || !ctx.channel().isOpen();
+        if (ending || this.held.isEmpty()) {
+            releaseHeldFrames();
+        } else {
+            final ByteBuf stream = ctx.alloc().buffer();
+            ByteBuf frame;
+            try {
+                while ((frame = this.held.poll()) != null) {
+                    try {
+                        PacketBuffer.wrapping(stream).writeVarInt(frame.readableBytes());
+                        stream.writeBytes(frame);
+                    } finally {
+                        frame.release();
+                    }
+                }
+            } catch (final RuntimeException failure) {
+                stream.release();
+                releaseHeldFrames();
+                throw failure;
+            }
+            ctx.fireChannelRead(stream);
+            ctx.fireChannelReadComplete();
+        }
+        this.readPause.giveUp(ctx.channel(), ending);
     }
 
     /**

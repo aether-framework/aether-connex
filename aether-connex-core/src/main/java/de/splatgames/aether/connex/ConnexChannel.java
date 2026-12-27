@@ -142,6 +142,14 @@ import java.util.regex.Pattern;
  * the pipeline's tail, where Netty releases it. Neither is an argument for uninstalling mid-frame;
  * it is what happens when something else already decided the moment.
  *
+ * <p>A plaintext phase with a declared transition into an encrypted phase holds back the frames
+ * that arrive while one of its packets is with its listener. An uninstall made while frames are held
+ * back - one queued on the event loop by a listener, or one made by the listener of a packet that
+ * was itself held back - passes them on ahead of the decoder's leftover bytes, as one raw read with
+ * each length prefix written back in front of its frame, so the next handler sees the bytes the peer
+ * wrote, in the order it wrote them. Reading, which such a phase turns off while it holds frames
+ * back, is turned back on.
+ *
  * <p>The {@link Connection} handed out by the matching install stops sending once the channel has
  * been uninstalled. A payload written after the frame encoder has gone would reach the wire with no
  * length prefix on it and desynchronise the peer for good, so such a send is discarded exactly as a
@@ -1025,6 +1033,10 @@ public final class ConnexChannel {
      * - would leave a channel with some of the three handlers still installed, an attribute already
      * gone, and a connection already discarding every send, recoverable by nothing including a second
      * call to this method, which would find no installation to report.
+     *
+     * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
+     * behind it, before the decoder's leftover bytes, as the class documentation describes under
+     * "Uninstalling, and the frame that was half-way through".
      *
      * <p>The share of the loop watch this connection's install took is given back here too, after the
      * three removals. A channel that closes without ever being uninstalled gives the same share back

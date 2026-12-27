@@ -169,6 +169,24 @@ final class ReadPause {
     }
 
     /**
+     * Turns reading on again at once, on the event loop, if this class turned it off, whether or not
+     * a pause is still outstanding - for a dispatcher that is leaving the pipeline and will hold
+     * nothing back any more. A pause released afterwards finds nothing left to restore.
+     *
+     * @param channel the connection's channel
+     * @param ending  whether the connection is being ended, in which case reading stays off
+     */
+    void giveUp(final @NotNull Channel channel, final boolean ending) {
+        if (!this.turnedOff) {
+            return;
+        }
+        this.turnedOff = false;
+        if (!ending && channel.isActive()) {
+            channel.config().setAutoRead(true);
+        }
+    }
+
+    /**
      * Turns reading on again, on the event loop, once no pause is outstanding and nothing is held
      * back - but only if this class turned it off, and not for a connection that is ending.
      *
