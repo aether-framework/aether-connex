@@ -70,7 +70,7 @@
             <code>NotSslRecordException</code>.</p>
         <p>A listener that defers the switch queues it with <code>channel.eventLoop().execute</code> before it returns. Until the
             switch has run, the connection holds back what the peer sent after the switch packet. Held packets end the connection with
-            <code>AC3006</code> and reach no listener.</p>
+            <code>AC3006</code> and reach no listener. This needs the next phase declared <code>ENCRYPTED</code>.</p>
         <p>A switch queued later, from a callback, is not covered. In an offloaded phase, wait for the result inside the listener
             instead.</p>
     </chapter>

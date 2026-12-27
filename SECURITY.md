@@ -64,9 +64,11 @@ holds when the listener of the switch packet makes the handover itself or queues
 loop with `channel.eventLoop().execute(...)` before it returns, in either dispatch mode. A handover
 queued later, from a callback or another thread after that listener returned, is not covered:
 packets read in between are handled in the plaintext phase. In an offloaded phase, wait for the
-asynchronous result inside the listener and queue the handover before returning. Where the phase
-after the switch is not declared `ENCRYPTED`, a handover made after the read refuses the connection
-with `AC3006` when that read carried further packets, but only after they were delivered. This is
+asynchronous result inside the listener and queue the handover before returning. The guarantee
+requires the `ENCRYPTED` declaration: where the phase after the switch is not declared `ENCRYPTED`,
+a handover made after the read refuses the connection with `AC3006` when that read carried further
+packets, but only after they were delivered. The framework logs a warning with the code `AC3006`
+the first time a handover is made out of such a phase, once per phase name. This is
 the family of attacks in which a third party appends its own commands ahead of the switch and has
 them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
 family, and CVE-2011-0411 before it.

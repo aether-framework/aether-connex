@@ -7,8 +7,12 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Decides what happens to the bytes a framing layer was still holding when encryption was switched
@@ -169,6 +173,14 @@ public final class CumulationCheck {
      * <p>The check is one question asked of a pipeline; an instance would hold nothing, and per
      * connection there is nothing to remember - the answer is only ever wanted once.
      */
+    private static final Logger LOGGER = LoggerFactory.getLogger(CumulationCheck.class);
+
+    /**
+     * The phases a handover out of an undeclared clear phase has already been reported for, by name,
+     * so that each is reported once per virtual machine rather than once per connection.
+     */
+    private static final Set<String> REPORTED_PHASES = ConcurrentHashMap.newKeySet();
+
     private CumulationCheck() {
     }
 
@@ -282,6 +294,31 @@ public final class CumulationCheck {
                 pipeline.get(packetDispatcherSlot) instanceof final PacketDispatcher dispatcher ? dispatcher : null);
     }
 
+    /**
+     * Warns, once per phase name and virtual machine, that an encryption handover was made out of a
+     * plaintext phase none of whose declared transitions leads into an encrypted phase.
+     *
+     * <p>Such a handover is allowed: the framework cannot tell from the protocol alone whether the
+     * phase that follows is meant to be protected. But only a declared transition into an encrypted
+     * phase makes the dispatcher hold back the frames behind the packet a handover is bound to, so
+     * here a frame the peer sent too early still reaches the listener before this check refuses the
+     * connection. The warning names the phase so that the declaration can be added.
+     *
+     * @param dispatcher the dispatcher of the connection being handed over
+     */
+    private static void reportAnUndeclaredHandoverOnce(final @NotNull PacketDispatcher dispatcher) {
+        final String phase = dispatcher.phase().toString();
+        if (REPORTED_PHASES.add(phase)) {
+            LOGGER.warn("[{}] An encryption handover was made in the plaintext phase '{}', but none of "
+                    + "that phase's declared transitions leads into a phase declared ENCRYPTED. Frames the "
+                    + "peer sends behind the packet the handover is bound to are then delivered to the "
+                    + "listener before the connection is refused. Declare the phase that follows with "
+                    + "SecurityLevel.ENCRYPTED and the transition into it, so that they are held back and "
+                    + "refused undelivered. Reported once per phase.",
+                    Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id(), phase);
+        }
+    }
+
     private static void check(final @NotNull ChannelPipeline pipeline,
                               final @NotNull String frameDecoderSlot,
                               final @NotNull String encryptionHandoverSlot,
@@ -292,6 +329,9 @@ public final class CumulationCheck {
         }
         final int waiting = decoder.cumulatedBytes();
         final boolean holdsBack = dispatcher != null && dispatcher.holdsFramesBackForAHandover();
+        if (dispatcher != null && dispatcher.isAClearPhaseWithoutAnEncryptedNextPhase()) {
+            reportAnUndeclaredHandoverOnce(dispatcher);
+        }
         if (dispatcher != null && holdsBack && dispatcher.heldFrames() > 0) {
             final int heldBack = dispatcher.heldFrames();
             dispatcher.refuseHeldFrames();

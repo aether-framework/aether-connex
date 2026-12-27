@@ -24,6 +24,10 @@ is documented below with the migration path it needs.
 - The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
   late TLS now says when the check applies, that the handover must be queued by the listener of the switch packet before it
   returns, and that a handover queued later, from a callback or another thread, is not covered.
+- `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
+  channel to another protocol, now passes those frames on to the handlers behind the framework's own, in arrival order and with
+  their length prefixes, ahead of the bytes the frame decoder gives up. Reading is turned back on. Before, the held frames were
+  discarded and reading could stay off.
 
 ### Changed
 
@@ -35,6 +39,12 @@ is documented below with the migration path it needs.
   handover is made after the read, as in 0.1.0. 0.1.1 refused it with `AC3006`. A phase whose successor is not declared
   `ENCRYPTED` keeps the 0.1.1 rule: a handover made after the read refuses the connection when that read produced more than one
   frame.
+
+### Added
+
+- An encryption handover made out of a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`
+  logs a warning with the code `AC3006`, once per phase name. Packets behind the switch packet are only held back when the next
+  phase is declared `ENCRYPTED`.
 
 ## [0.1.1] - 2026-12-27
 

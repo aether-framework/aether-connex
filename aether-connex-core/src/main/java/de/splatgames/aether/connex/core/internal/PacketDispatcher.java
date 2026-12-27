@@ -12,6 +12,7 @@ import de.splatgames.aether.connex.api.protocol.PacketContext;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
+import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.protocol.UnexpectedPacketPolicy;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.core.internal.jfr.PacketRejectedEvent;
@@ -736,6 +737,20 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     public boolean holdsFramesBackForAHandover() {
         return this.pausesReads;
+    }
+
+    /**
+     * Answers whether the phase this connection is in is a plaintext phase with no declared
+     * transition into an encrypted phase - one in which an encryption handover is made without the
+     * frames behind its packet being held back. Asked on the event loop by the check a late
+     * encryption handover makes, which reports such a phase once.
+     *
+     * @return {@code true} for a plaintext phase none of whose declared transitions leads into an
+     *         encrypted phase
+     * @since 0.1.2
+     */
+    public boolean isAClearPhaseWithoutAnEncryptedNextPhase() {
+        return !this.pausesReads && this.protocol.securityLevel(this.phase) == SecurityLevel.PLAINTEXT;
     }
 
     /**
