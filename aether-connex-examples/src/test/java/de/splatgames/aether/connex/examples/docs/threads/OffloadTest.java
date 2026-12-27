@@ -122,8 +122,10 @@ class OffloadTest {
             final Connection station = connect(server, new LinkedBlockingQueue<>());
             station.send(new Reading(1, 0));
             station.send(new Reading(2, 0));
-            station.close();
+            // Only a call that is already running when the connection ends finishes; a reading that
+            // still waits then is skipped. So the station leaves once reading 1 is being stored.
             assertThat(database.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            station.close();
             assertThat(gone.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(database.inserted).isEmpty();
             database.release.countDown();
@@ -131,7 +133,8 @@ class OffloadTest {
             while (database.inserted.isEmpty() && System.nanoTime() < limit) {
                 Thread.onSpinWait();
             }
-            assertThat(database.inserted).startsWith(1);
+            assertThat(database.inserted).as("reading 1 is stored, reading 2 waited and is skipped")
+                    .containsExactly(1);
         }
     }
 
