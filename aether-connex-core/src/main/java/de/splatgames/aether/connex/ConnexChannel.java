@@ -1656,6 +1656,13 @@ public final class ConnexChannel {
         private boolean announcingAFailure;
 
         /**
+         * Whether {@link #carryOutWhatWasHandedOver()} is running an action another thread handed
+         * over, so that a write failing inside it is announced before the connection closes rather
+         * than after. Event loop only.
+         */
+        private boolean carryingOutAHandedOverCall;
+
+        /**
          * The promise of the most recent write, which a close waits on because the writes before it
          * on one channel are done by the time it is. Event loop only.
          */
@@ -1921,6 +1928,8 @@ public final class ConnexChannel {
             }
             Runnable action;
             while ((action = this.handedOver.poll()) != null) {
+                final boolean wasCarryingOut = this.carryingOutAHandedOverCall;
+                this.carryingOutAHandedOverCall = true;
                 try {
                     action.run();
                 } catch (final Throwable mistake) {
@@ -1930,7 +1939,15 @@ public final class ConnexChannel {
                     } finally {
                         this.announcingAFailure = false;
                     }
-                    closeNow();
+                    if (mistake instanceof Error) {
+                        // An error while a packet was encoded: the connection does not carry on past
+                        // it, and nothing waits for writes before it.
+                        closeAtOnce();
+                    } else {
+                        closeNow();
+                    }
+                } finally {
+                    this.carryingOutAHandedOverCall = wasCarryingOut;
                 }
             }
         }
@@ -1981,7 +1998,11 @@ public final class ConnexChannel {
                 // A packet this phase does not register, or one whose own write throws, is the
                 // calling code's mistake and leaves here as it is, nothing written for it yet. An
                 // error is not a mistake of the caller's, and the connection does not carry on past it.
-                closeBecauseAWriteFailed(failure, false);
+                // Handed over by another thread, it is announced first and the connection closed
+                // then, by carryOutWhatWasHandedOver; called on the event loop, the caller gets it.
+                if (!this.carryingOutAHandedOverCall) {
+                    closeBecauseAWriteFailed(failure, false);
+                }
                 throw failure;
             }
             final ChannelFuture write = this.channel.writeAndFlush(payload);
