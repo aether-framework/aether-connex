@@ -79,7 +79,7 @@ package de.splatgames.aether.connex.api.diagnostic;
  * {@code aether-connex-core}, {@code AC3005} by the transcript binding in
  * {@code aether-connex-crypto} and
  * {@code AC4010} through {@code AC4011} and {@code AC4013} by the packet dispatcher and
- * {@code AC4012} by the connection a channel install hands out, all four in
+ * {@code AC4012} and {@code AC4014} by the connection a channel install hands out, all five in
  * {@code aether-connex-core},
  * {@code AC5000} through {@code AC5006} and {@code AC5025} through {@code AC5028} by the packet processor
  * and {@code AC5007} through {@code AC5024} by the schema parser, both in {@code aether-connex-apt},
@@ -1114,6 +1114,31 @@ public final class Diagnostics {
      * own operations may be dropped than in a framework that can only end the connection.
      */
     public static final DiagnosticCode OFFLOAD_BACKLOG_TOO_LONG = new DiagnosticCode(4013);
+
+    /**
+     * {@code AC4014} - more bytes waited to be written to a peer than its connection allows, because
+     * the peer reads more slowly than it is written to, or not at all.
+     *
+     * <p>{@link #OFFLOAD_BACKLOG_TOO_LONG} on the way out. A packet handed to
+     * {@link de.splatgames.aether.connex.api.connection.Connection#send} is written as soon as the
+     * peer's socket takes it, and until then its bytes wait in this end's memory. Every connection
+     * has a limit for them - four mebibytes unless the application named its own when it built the
+     * installer or the server - and a write that leaves more than that waiting closes the connection
+     * at once, discarding what waited, instead of keeping every further packet for a peer that does
+     * not take it. It is raised by the connection a channel install hands out, in
+     * {@code aether-connex-core}, on the event loop, right after the write that passed the limit.
+     *
+     * <p>The limit is the connection's own, so this ends the connection whose peer fell behind and
+     * no other. It is a violation rather than a definition error because it is a peer's doing and a
+     * normal operating condition: a client on a slow link, a client whose program has stopped
+     * reading, and a member of a busy room that cannot keep up all reach it.
+     *
+     * <p>Ask {@link de.splatgames.aether.connex.api.connection.Connection#isWritable()} before
+     * sending to a connection whose answer can wait or be dropped, and send less to one that answers
+     * {@code false}. An application that writes larger bursts to peers that do keep up names a
+     * larger limit.
+     */
+    public static final DiagnosticCode PENDING_WRITES_ABOVE_LIMIT = new DiagnosticCode(4014);
 
     /**
      * {@code AC5000} - the read an annotation names cannot produce the type of the field it is
