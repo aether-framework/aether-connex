@@ -112,6 +112,12 @@ import java.util.Objects;
  * offloaded phase is for: a connection whose listener waits is a connection that reads on rather
  * than one that stops.
  *
+ * <p>One kind of phase is the exception: an offloaded plaintext phase with a declared transition into
+ * an encrypted one. There the connection stops reading from the socket when it hands a packet over,
+ * and reads again once the listener has returned and the event loop has run what it queued - a
+ * handover made through {@code channel.eventLoop().execute(...)} among it. Frames of the same read
+ * are still delivered. {@link ReadPause} has the reason and the rules.
+ *
  * <p>That is sound only because the phase cannot change underneath it. Which table decodes the next
  * frame is settled while the previous packet is being handled, so a listener that moved the
  * connection on would be asking for frames already decoded against the phase it is leaving to have
@@ -386,6 +392,18 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * on entry so that dispatch reads a field rather than an array.
      */
     private PacketListener listener;
+
+    /**
+     * Whether {@link #phase} stops this connection from reading while one of its packets is handled
+     * off the event loop, resolved on entry through {@link ReadPause#pausesReads}.
+     */
+    private boolean pausesReads;
+
+    /**
+     * Turns reading off and on again around the packets of a phase that {@link #pausesReads}; one
+     * object per connection, touched on the event loop only.
+     */
+    private final ReadPause readPause = new ReadPause();
 
     /**
      * Whether something terminal has already ended this connection.
@@ -666,6 +684,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.policy = declared.policy();
         this.dispatchMode = declared.dispatchMode();
         this.listener = target;
+        this.pausesReads = ReadPause.pausesReads(this.protocol, phase, declared);
     }
 
     /**
@@ -730,6 +749,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final UnexpectedPacketPolicy dispatchPolicy = this.policy;
         final PacketListener dispatchListener = this.listener;
         final DispatchMode dispatchModeOfThisFrame = this.dispatchMode;
+        final boolean pausesReadsForThisFrame = this.pausesReads;
         try {
             final PacketBuffer buffer = PacketBuffer.wrapping(frame);
             final int packetId = buffer.readVarInt();
@@ -755,7 +775,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             if (dispatchModeOfThisFrame == DispatchMode.ORDERED_OFFLOAD && offloadTo != null
                     && connectionBacklog != null) {
                 handOver(ctx, packet, dispatchListener, offloadTo, connectionBacklog, dispatchPhase,
-                        packetId);
+                        packetId, pausesReadsForThisFrame);
             } else {
                 deliver(packet, dispatchListener);
             }
@@ -838,6 +858,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *                          handled, which is what the place is taken on
      * @param dispatchPhase     the phase this frame's dispatch was resolved against
      * @param packetId          the id the frame carried, named in the refusal
+     * @param pauseReads        whether the phase stops this connection from reading until the
+     *                          listener has returned and the event loop has run what it queued, see
+     *                          {@link ReadPause}
      * @throws ProtocolViolationException {@code AC4013} if this connection already holds
      *                                    {@link OrderedOffloadDispatcher#MAX_PENDING_PACKETS_PER_CONNECTION}
      *                                    packets that have been handed over and not yet handled
@@ -848,7 +871,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                           final @NotNull EventExecutor offloadTo,
                           final OrderedOffloadDispatcher.@NotNull Backlog connectionBacklog,
                           final @NotNull PhaseId dispatchPhase,
-                          final int packetId) {
+                          final int packetId,
+                          final boolean pauseReads) {
         if (!connectionBacklog.reserve()) {
             throw new ProtocolViolationException(
                     Diagnostics.OFFLOAD_BACKLOG_TOO_LONG,
@@ -861,10 +885,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                     dispatchPhase, this.direction, packetId);
         }
         try {
-            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener));
+            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener, pauseReads));
         } catch (final Throwable theExecutorWouldNotTakeIt) {
             connectionBacklog.release();
             throw theExecutorWouldNotTakeIt;
+        }
+        if (pauseReads) {
+            // After the hand-off succeeded and still on the event loop, so the resume the offload
+            // thread queues once the listener returns always finds the pause it undoes.
+            this.readPause.pause(ctx.channel());
         }
     }
 
@@ -909,10 +938,13 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *                 onto its event loop and never handed outside the framework
      * @param packet   the packet the codec produced, decoded on the event loop before the handover
      * @param listener the listener the phase this packet arrived in dispatches to
+     * @param pausedReads whether handing this packet over stopped the connection from reading, in
+     *                 which case the resume is queued on the event loop once the listener returned
      */
     private void deliverOffLoop(final @NotNull ChannelHandlerContext ctx,
                                 final @NotNull Packet<?> packet,
-                                final @NotNull PacketListener listener) {
+                                final @NotNull PacketListener listener,
+                                final boolean pausedReads) {
         try {
             deliver(packet, listener);
         } catch (final Throwable failure) {
@@ -921,6 +953,12 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
             if (connectionBacklog != null) {
                 connectionBacklog.release();
+            }
+            if (pausedReads) {
+                // Queued behind whatever the listener queued before it returned - a deferred
+                // handover among it - and behind the end a failure above queued, which the resume
+                // reads through the refused flag rather than turning reading back on.
+                this.readPause.resumeLater(ctx, () -> this.refused);
             }
         }
     }

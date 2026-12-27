@@ -106,6 +106,17 @@ is documented below with the migration path it needs.
 - In a phase on the event loop, no packet reaches a listener after `Connection.close()`. Before, the packets that came in the same read
   as the one whose listener closed were still decoded and handed to the listener, and so were packets read while the close waited for an
   answer to leave.
+- An encryption handover made after the read that carried its switch packet, for example through `channel.eventLoop().execute(...)`
+  from the listener of an offloaded phase, now refuses the connection with `AC3006` whenever that read produced more than one frame,
+  also when the first bytes of the peer's TLS record were still waiting behind them. Before, waiting bytes and a TLS handler in the
+  handover slot skipped that check. A handover made during the read no longer counts frames that came ahead of the switch packet in
+  the same read, so such a switch packet is not refused.
+- A phase with `DispatchMode.ORDERED_OFFLOAD` that is `PLAINTEXT` and has a declared transition into an `ENCRYPTED` phase stops
+  reading from the socket while one of its packets is with the listener, and reads again once the event loop has run what that listener
+  queued before it returned. A handover queued through `channel.eventLoop().execute(...)` has therefore run before anything the peer
+  sent after the switch packet is read, and those bytes go to the handler the handover installed. Before, they were read meanwhile and
+  handled as packets of the plaintext phase, and a ClientHello sent right after the switch packet was read as a frame of that phase.
+  A listener that does not switch lets the connection read on; one that throws ends it as before.
 
 ## [0.1.0] - 2026-12-18
 

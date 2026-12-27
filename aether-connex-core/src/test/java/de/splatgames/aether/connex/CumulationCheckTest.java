@@ -650,6 +650,71 @@ class CumulationCheckTest {
     }
 
     @Test
+    void aSecondFrameOutOfTheHandoversOwnReadIsRefusedAfterTheReadEvenWithRecordBytesWaitingForATlsHandler()
+            throws Exception {
+        // The switch frame, a frame behind it, and the first bytes of a TLS record, all in one read.
+        // The record bytes stay waiting; a TLS handler takes the channel over after the read. The
+        // frame behind the switch frame has already been passed on in the clear, and the waiting
+        // record bytes do not change that.
+        final EmbeddedChannel channel = framing();
+        channel.writeInbound(Unpooled.wrappedBuffer(bytes(channel, 2, 1, 2), bytes(channel, 3, 7, 8, 9),
+                coalescedFirstRecord(channel)));
+        channel.pipeline().addFirst(PipelineSlots.ENCRYPTION_HANDOVER, tlsHandler());
+        final List<Integer> handedOn = new ArrayList<>();
+        channel.pipeline().addFirst(PipelineSlots.userSlot("ahead-of-tls"), new Counting(handedOn));
+
+        assertThatThrownBy(() -> CumulationCheck.requireAnEmptyCumulation(channel.pipeline(),
+                PipelineSlots.FRAME_DECODER, PipelineSlots.ENCRYPTION_HANDOVER))
+                .as("the count of frames in that read is asked before the branch for a TLS handler")
+                .isInstanceOf(ProtocolViolationException.class)
+                .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                .hasMessageContaining("1 further packet");
+        assertThat(handedOn)
+                .as("the waiting record bytes are discarded rather than handed on")
+                .isEmpty();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aReadThatFormsNoFrameDoesNotWipeTheCountOfTheReadBeforeIt() throws Exception {
+        final EmbeddedChannel channel = framing();
+        channel.writeInbound(Unpooled.wrappedBuffer(bytes(channel, 2, 1, 2), bytes(channel, 3, 7, 8, 9)));
+        // A second read, before the handover, that only starts a frame.
+        channel.writeInbound(coalescedFirstRecord(channel));
+        channel.pipeline().addFirst(PipelineSlots.ENCRYPTION_HANDOVER, tlsHandler());
+
+        assertThatThrownBy(() -> CumulationCheck.requireAnEmptyCumulation(channel.pipeline(),
+                PipelineSlots.FRAME_DECODER, PipelineSlots.ENCRYPTION_HANDOVER))
+                .as("the read that carried the switch frame produced two frames, and a later read of "
+                        + "a few record bytes is not the read the handover is asking about")
+                .isInstanceOf(ProtocolViolationException.class)
+                .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aSwitchFrameBehindAnEarlierFrameOfTheSameReadIsNotRefusedByAHandoverDuringThatRead() {
+        // Asked from the listener of the second frame, while the read is being delivered: the count is
+        // then two, the earlier frame among them, and nothing came behind the switch frame.
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        final List<String> delivered = new ArrayList<>();
+        acceptorSide().install(channel, (phase, connection) -> (SwitchListener) packet -> {
+            delivered.add(packet.name());
+            if ("switch".equals(packet.name())) {
+                ConnexChannel.refusePlaintextPiggyBackedOnAHandover(channel);
+            }
+        });
+
+        assertThatCode(() -> channel.writeInbound(Unpooled.wrappedBuffer(framed(SWITCH_ID, "earlier"),
+                framed(SWITCH_ID, "switch"))))
+                .as("frames ahead of the switch frame in the same read are ordinary")
+                .doesNotThrowAnyException();
+        assertThat(delivered).containsExactly("earlier", "switch");
+        assertThat(channel.isOpen()).isTrue();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     void aTlsHandlerInstalledBehindTheFrameDecoderDoesNotExemptTheWaitingBytes() throws Exception {
         final EmbeddedChannel channel = framing();
         channel.writeInbound(Unpooled.wrappedBuffer(bytes(channel, 2, 1, 2), coalescedFirstRecord(channel)));

@@ -194,10 +194,16 @@ public final class FrameDecoder extends ByteToMessageDecoder {
     private boolean delivering;
 
     // How many frames this decoder handed on out of the read it is delivering, or out of the last
-    // one it delivered. A handover made after that read has ended can no longer see what the peer
-    // coalesced behind its own packet - the loop has already passed those frames on - and this is
-    // what is left to see it by.
+    // read that formed a frame at all. A handover made after that read has ended can no longer see
+    // what the peer coalesced behind its own packet - the loop has already passed those frames on -
+    // and this is what is left to see it by.
     private int framesInTheRead;
+
+    // Set when a read begins and cleared by the first frame decoded out of it, which is when the
+    // count above starts over. A read that forms no frame - a few bytes of a record still on its
+    // way - leaves the count of the read before it standing, so a handover made after both still
+    // asks about the read that carried its own packet.
+    private boolean countStartsOver;
 
     // Set while keepWaitingBytesInABufferOfTheirOwnSize hands Netty the empty read that makes the
     // cumulator copy the waiting bytes rather than add to them.
@@ -283,7 +289,7 @@ public final class FrameDecoder extends ByteToMessageDecoder {
                             + "its own read; hand it on from the event loop instead.");
         }
         this.delivering = true;
-        this.framesInTheRead = 0;
+        this.countStartsOver = true;
         try {
             super.channelRead(ctx, message);
             keepWaitingBytesInABufferOfTheirOwnSize(ctx);
@@ -427,6 +433,10 @@ public final class FrameDecoder extends ByteToMessageDecoder {
             return;
         }
 
+        if (this.countStartsOver) {
+            this.countStartsOver = false;
+            this.framesInTheRead = 0;
+        }
         this.framesInTheRead++;
         final ByteBuf frame = length == 0 ? Unpooled.EMPTY_BUFFER : in.readRetainedSlice(length);
         this.prologue.add(frame);
@@ -435,7 +445,7 @@ public final class FrameDecoder extends ByteToMessageDecoder {
 
     /**
      * Returns how many frames this decoder handed on out of the read it is delivering, or out of the
-     * last one it delivered if no read is in progress.
+     * last read that formed at least one frame if no read is in progress.
      *
      * <p>What this answers is a question a handover cannot answer for itself. A handover reads the
      * cumulation to find what the peer coalesced behind the packet the handover is bound to, and
@@ -445,16 +455,44 @@ public final class FrameDecoder extends ByteToMessageDecoder {
      * from "the peer's plaintext was passed on several steps ago". The count can: one frame out of
      * that read is a peer that sent one packet, and more than one is a peer that coalesced.
      *
-     * <p>This is why the count is per read rather than cumulative. It is reset when a read begins,
-     * so it describes the read a handover is asking about and not the connection's history.
+     * <p>This is why the count is per read rather than cumulative. It starts over with the first
+     * frame of a read, so it describes the read a handover is asking about and not the connection's
+     * history. A read that forms no frame at all does not start it over: the first bytes of a TLS
+     * record, or of any frame whose length has not arrived in full, can reach this decoder in a read
+     * of their own between the read that carried the switch packet and a handover made after it, and
+     * a count wiped by those bytes would answer "one packet, or none" about a read that carried more.
+     *
+     * <p>While a read is still being delivered the count says only how many frames have been handed
+     * on so far, the switch packet among them, and it is no measure of what followed it - that is
+     * still waiting in the cumulation. {@link #isDeliveringARead()} tells the two moments apart.
      *
      * <p>Package-private and read on the connection's own event loop, exactly as
      * {@link #cumulatedBytes()} is.
      *
-     * @return the number of frames handed on out of the current or most recent read
+     * @return the number of frames handed on out of the current read, or out of the most recent read
+     *         that formed one
      */
     int framesInTheRead() {
         return this.framesInTheRead;
+    }
+
+    /**
+     * Returns whether this decoder is delivering a read at this moment, that is, whether the caller
+     * is reached from inside this decoder's own {@code channelRead}.
+     *
+     * <p>A handover asks this to know which of its two measures applies. Made during the read that
+     * carried its packet, everything behind that packet is still in the cumulation and
+     * {@link #cumulatedBytes()} is the measure; a switch packet that came behind other frames of
+     * the same read is ordinary and {@link #framesInTheRead()} counts those frames too, so the count
+     * must not be read. Made after the read, the cumulation no longer shows what the loop has passed
+     * on, and the count is the measure.
+     *
+     * <p>Package-private and read on the connection's own event loop.
+     *
+     * @return {@code true} while this decoder's {@code channelRead} is on the call stack
+     */
+    boolean isDeliveringARead() {
+        return this.delivering;
     }
 
     /**
