@@ -108,10 +108,9 @@
             count bytes instead of packets. In your own client,
             look for a <code>send</code> between that packet and the answer to it. If your client has none, treat the peer as hostile and
             leave the connection closed.</p>
-        <p>In your own code, <a href="start-tls-after-a-first-packet.topic" anchor="switch">switch in the listener</a> of the last clear packet. Clear bytes
-            behind it then end in a <code>NotSslRecordException</code>. A switch made later, through
-            <code>channel.eventLoop().execute</code>, ends in <code>AC3006</code> whenever the read with the switch packet held
-            further packets. Bytes of the TLS handshake behind them do not change that.</p>
+        <p>In your own code, <a href="start-tls-after-a-first-packet.topic" anchor="switch">switch in the listener</a> of the last clear packet.
+            If the next phase is declared <code>ENCRYPTED</code>, no listener has seen the packets behind it. If it is not, your listener
+            already received them, so declare it <code>ENCRYPTED</code>.</p>
     </chapter>
     <chapter title="AC3005 The peer's confirmation of the plaintext prologue is not the one" id="ac3005">
         <p>Both ends compared what they said before the encryption, and it differs. Somebody on the way changed it, or one end

@@ -56,11 +56,20 @@ forget.
 
 **Plaintext coalesced onto an encryption handover is refused.** A late handover binds its switch
 point to a packet. A peer that sends that packet and keeps sending puts the rest on the wire before
-anything is protecting the channel, and both arrive in one read. Those bytes are refused with
-`AC3006` and the framing layer is latched into its refused state, whether the handover is made
-during that read or after it. This is the family of attacks in which a third party appends its own
-commands ahead of the switch and has them treated as though they had arrived inside the protected
-channel — the 2021 *NO STARTTLS* family, and CVE-2011-0411 before it.
+anything is protecting the channel. In a plaintext phase with a declared transition into a phase
+declared `ENCRYPTED`, no packet the peer sent after the switch packet reaches a listener before the
+handover has run: those bytes go to the handler the handover installed, or the handover refuses them
+with `AC3006`, discards them undelivered and latches the framing layer into its refused state. This
+holds when the listener of the switch packet makes the handover itself or queues it on the event
+loop with `channel.eventLoop().execute(...)` before it returns, in either dispatch mode. A handover
+queued later, from a callback or another thread after that listener returned, is not covered:
+packets read in between are handled in the plaintext phase. In an offloaded phase, wait for the
+asynchronous result inside the listener and queue the handover before returning. Where the phase
+after the switch is not declared `ENCRYPTED`, a handover made after the read refuses the connection
+with `AC3006` when that read carried further packets, but only after they were delivered. This is
+the family of attacks in which a third party appends its own commands ahead of the switch and has
+them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
+family, and CVE-2011-0411 before it.
 
 **The trust manager is checked, not assumed.** The API requires an `X509ExtendedTrustManager` and
 rejects a plain `X509TrustManager`. On Java 25 the OpenSSL path lost hostname verification for the
