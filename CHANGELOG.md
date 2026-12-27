@@ -31,10 +31,10 @@ is documented below with the migration path it needs.
 
 ### Changed
 
-- A plaintext phase that has a declared transition into an encrypted phase hands its listener one packet at a time, in either
-  dispatch mode: further frames are held back until the event loop has run what the listener of the previous packet queued, and
-  reading from the socket stops meanwhile. In 0.1.1 this applied only to offloaded phases, and the frames of one read were
-  delivered together.
+- A plaintext phase that has a declared transition into an encrypted phase holds further frames back after a packet whose
+  listener queued a task on the event loop, until that task has run, and stops reading from the socket meanwhile. A listener on
+  the event loop that queued nothing costs no pause: the next frame is passed on at once. An offloaded phase pauses after every
+  packet, as in 0.1.1; in 0.1.1 the frames of one read of a phase on the event loop were always delivered together.
 - In such a phase, a peer that sends other packets ahead of the switch packet in the same write is accepted again when the
   handover is made after the read, as in 0.1.0. 0.1.1 refused it with `AC3006`. A phase whose successor is not declared
   `ENCRYPTED` keeps the 0.1.1 rule: a handover made after the read refuses the connection when that read produced more than one

@@ -7,6 +7,8 @@ import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.concurrent.EventExecutor;
+import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
@@ -35,7 +37,8 @@ import java.util.Objects;
  * as plaintext first.
  *
  * <p>So for such a phase this connection stops reading from the socket when it hands a packet to
- * the offload thread, or once its listener on the event loop has returned, and the dispatcher holds
+ * the offload thread, or once its listener on the event loop has returned having queued a task (see
+ * below), and the dispatcher holds
  * back every further frame - those already cut out of the same read included - instead of passing
  * it on. Reading starts again, and the held frames are passed on in order, once no packet of the
  * phase is outstanding and the event loop has run every task the listener queued before it returned
@@ -52,9 +55,16 @@ import java.util.Objects;
  * made from without the next phase refusing the channel. An offloaded phase pauses when it hands a
  * packet to the offload thread; a phase handled on the event loop pauses once its listener has
  * returned, so the read loop stops after the read in progress. Every other phase reads on while its
- * listener works, as before. In a pausing phase a connection therefore hands one packet at a time
- * to its listener, one task of the event loop after the other; such phases carry the few packets
- * before encryption, where that costs nothing worth having.
+ * listener works, as before.
+ *
+ * <p>A listener on the event loop that queued nothing costs no pause. The number of tasks waiting on
+ * the event loop is read before the packet is handed to the listener and again after it returned;
+ * only if it changed - the listener queued a task, or another thread did meanwhile - does the
+ * connection pause and pass further frames on one task later. A packet whose listener queued nothing
+ * cannot have deferred a handover through {@code execute}, so the next frame is passed on at once, in
+ * the same read. An event loop that does not report its waiting tasks - the one of an
+ * {@code EmbeddedChannel} - pauses after every packet. An offloaded phase pauses after every packet,
+ * as in 0.1.1, because its listener runs on another thread.
  *
  * <h2>When the handover does not happen</h2>
  *
@@ -114,6 +124,33 @@ final class ReadPause {
             }
         }
         return false;
+    }
+
+    /**
+     * Answers how many tasks are waiting on the given event loop, or {@code -1} if it does not say.
+     * Read on the event loop before a packet of a pausing phase is handed to its listener there.
+     *
+     * @param executor the connection's event loop
+     * @return the number of waiting tasks, or {@code -1} for an executor that does not report them
+     * @since 0.1.2
+     */
+    static int waitingTasks(final @NotNull EventExecutor executor) {
+        return executor instanceof final SingleThreadEventExecutor loop ? loop.pendingTasks() : -1;
+    }
+
+    /**
+     * Answers whether a listener on the event loop may have queued a task there while it had a packet
+     * of a pausing phase, which is when the connection must pause before passing the next frame on.
+     * Only the event loop itself takes tasks off its queue, and it was busy with the listener, so an
+     * unchanged count means nothing was queued.
+     *
+     * @param executor the connection's event loop
+     * @param before   what {@link #waitingTasks(EventExecutor)} answered before the listener ran
+     * @return {@code true} unless the event loop reports exactly as many waiting tasks as before
+     * @since 0.1.2
+     */
+    static boolean mayHaveQueued(final @NotNull EventExecutor executor, final int before) {
+        return before < 0 || waitingTasks(executor) != before;
     }
 
     /**

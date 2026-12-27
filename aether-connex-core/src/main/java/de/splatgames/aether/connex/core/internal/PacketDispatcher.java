@@ -116,7 +116,7 @@ import java.util.Objects;
  *
  * <p>One kind of phase is the exception: a plaintext phase with a declared transition into an
  * encrypted one. There the connection stops reading from the socket when it hands a packet over, or
- * once a listener on the loop has returned, and holds back every further frame - those of the same
+ * once a listener on the loop has returned having queued a task, and holds back every further frame - those of the same
  * read included - until the event loop has run what the listener queued, a handover made through
  * {@code channel.eventLoop().execute(...)} among it. A handover that finds frames held back refuses
  * them undelivered. {@link ReadPause} has the reason and the rules.
@@ -1022,10 +1022,11 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                         packetId, frameBytes, queueLimitOfThisFrame, deliverAfterCloseOfThisFrame,
                         pausesReadsForThisFrame);
             } else {
+                final int waitingBefore = pausesReadsForThisFrame ? ReadPause.waitingTasks(ctx.executor()) : 0;
                 try {
                     deliver(packet, dispatchListener);
                 } finally {
-                    if (pausesReadsForThisFrame) {
+                    if (pausesReadsForThisFrame && ReadPause.mayHaveQueued(ctx.executor(), waitingBefore)) {
                         // After the listener returned, so reading it turned off itself stays off, and
                         // with the resume queued behind whatever it queued: a handover deferred
                         // through channel.eventLoop().execute(...) runs before any further frame is
