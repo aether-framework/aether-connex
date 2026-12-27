@@ -1119,14 +1119,24 @@ public final class ConnexChannel {
      * this call's own handover installed, would let a connection that was handed over to TLS once
      * exempt the leftover bytes of an unrelated, later handover that protects nothing.
      *
-     * <p>A call made after the read that carried the switch packet has ended - through
-     * {@code channel.eventLoop().execute(...)}, which a listener of an offloaded phase has no
-     * alternative to - is refused as above, TLS handler or not, when that read produced more than
-     * one frame. The frames behind the switch packet have then already been passed on in the clear,
-     * and bytes waiting behind them, such as the first part of the peer's first TLS record, do not
-     * make that read any less of a coalesced one. A call made during that read is not: frames ahead
-     * of the switch packet in the same read are ordinary, and whatever came behind it is still
-     * waiting and judged as described above.
+     * <p>Where the phase being left is plaintext and declares a transition into a phase declared
+     * {@link de.splatgames.aether.connex.api.protocol.SecurityLevel#ENCRYPTED}, the packet dispatcher
+     * holds back every frame that arrives while a packet of that phase is with its listener, until
+     * the event loop has run what the listener queued. Every frame the peer sent after the switch
+     * packet is then still held back when this method runs - whether it is called during the read,
+     * from the listener of the switch packet, or from a task that listener queued through
+     * {@code channel.eventLoop().execute(...)} before it returned. Any such frame refuses the channel
+     * as above, TLS handler or not, and the held frames are discarded undelivered. Frames ahead of
+     * the switch packet were delivered before it and are no reason to refuse. A call queued later
+     * than the listener's return - from a callback or another thread - is not covered: the frames
+     * read in between have been passed on as plaintext by then.
+     *
+     * <p>Where the phase being left holds nothing back, a call made after the read that carried the
+     * switch packet is refused, TLS handler or not, when that read produced more than one frame. The
+     * frames behind the switch packet have then already been delivered in the clear, so this refusal
+     * comes after the fact, and it also refuses a peer that bundled packets ahead of the switch
+     * packet. A call made during that read is not: frames ahead of the switch packet in the same read
+     * are ordinary, and whatever came behind it is still waiting and judged as described above.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
@@ -1149,12 +1159,14 @@ public final class ConnexChannel {
      * @throws de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException {@code AC3006}
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
-     *                               the channel, or if this call is made after the read that carried
-     *                               the switch packet and that read produced more than one frame, in
-     *                               which case those bytes have already been
-     *                               discarded, the decoder refused, the violation fired into the
-     *                               pipeline and the channel closed before this method throws it - no
-     *                               packet made out of them is ever delivered
+     *                               the channel, if the packet dispatcher held back frames the peer sent
+     *                               after the switch packet, or if the phase being left holds nothing
+     *                               back, this call is made after the read that carried the switch
+     *                               packet and that read produced more than one frame; the waiting
+     *                               bytes and held frames have then been discarded undelivered, the
+     *                               decoder refused, the violation fired into the pipeline and the
+     *                               channel closed before this method throws it - only in the last
+     *                               case were the frames behind the switch packet delivered before
      */
     public static void refusePlaintextPiggyBackedOnAHandover(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -1169,7 +1181,7 @@ public final class ConnexChannel {
         }
         try {
             CumulationCheck.requireAnEmptyCumulation(channel.pipeline(), PipelineSlots.FRAME_DECODER,
-                    PipelineSlots.ENCRYPTION_HANDOVER);
+                    PipelineSlots.ENCRYPTION_HANDOVER, PipelineSlots.PACKET_DISPATCHER);
         } catch (final ProtocolViolationException violation) {
             // Closed here rather than by the check, which holds no channel by design, and closed
             // before the violation leaves this method so that no caller can carry on with a

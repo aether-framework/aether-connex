@@ -10,7 +10,6 @@ import io.netty.channel.ChannelHandlerContext;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
 
 /**
  * Stops a connection from reading while a packet of a phase that can lead into encryption is with its
@@ -36,11 +35,15 @@ import java.util.function.BooleanSupplier;
  * as plaintext first.
  *
  * <p>So for such a phase this connection stops reading from the socket when it hands a packet to
- * the offload thread. Frames already cut out of the same read are still passed on; they are what
- * the handover's own check counts. Reading starts again once no packet of the phase is outstanding
- * and the event loop has run every task the listener queued before it returned - the handover among
- * them, if this packet was the one the switch is bound to. Whatever the peer sent next is then read
- * by whatever handler that handover put ahead of the framing layer, never as plaintext.
+ * the offload thread, or once its listener on the event loop has returned, and the dispatcher holds
+ * back every further frame - those already cut out of the same read included - instead of passing
+ * it on. Reading starts again, and the held frames are passed on in order, once no packet of the
+ * phase is outstanding and the event loop has run every task the listener queued before it returned
+ * - the handover among them, if this packet was the one the switch is bound to. A handover that finds
+ * frames held back refuses the connection with {@code AC3006} and discards them undelivered; whatever
+ * the peer sent after them is read by whatever handler that handover put ahead of the framing layer,
+ * never as plaintext. Frames the peer sent ahead of the switch packet are passed on before it, as
+ * always, so a peer that bundles them with the switch packet is not refused.
  *
  * <h2>Which phases</h2>
  *
@@ -49,9 +52,9 @@ import java.util.function.BooleanSupplier;
  * made from without the next phase refusing the channel. An offloaded phase pauses when it hands a
  * packet to the offload thread; a phase handled on the event loop pauses once its listener has
  * returned, so the read loop stops after the read in progress. Every other phase reads on while its
- * listener works, as before. In a pausing phase a connection therefore reads one
- * packet, or the frames of one read, at a time; such phases carry the few packets before encryption,
- * where that costs nothing worth having.
+ * listener works, as before. In a pausing phase a connection therefore hands one packet at a time
+ * to its listener, one task of the event loop after the other; such phases carry the few packets
+ * before encryption, where that costs nothing worth having.
  *
  * <h2>When the handover does not happen</h2>
  *
@@ -63,13 +66,13 @@ import java.util.function.BooleanSupplier;
  * turned it off, so an application that turned reading off itself is not overruled.
  *
  * <p>A handover queued later than the listener's own return - from yet another thread, after the
- * listener has finished - is not covered: the resume would run first. The documented route queues
- * it from the listener itself.
+ * listener has finished - is not covered: the resume would run first and pass the held frames on as
+ * plaintext. The documented route queues it from the listener itself, before it returns.
  *
  * <h2>Thread safety</h2>
  *
  * <p>{@link #pause(Channel)} and the resume run on the connection's event loop only;
- * {@link #resumeLater(ChannelHandlerContext, BooleanSupplier)} is called from the
+ * {@link #resumeLater(ChannelHandlerContext, Runnable)} is called from the
  * offload thread or the event loop and does nothing but queue the resume, which on the event loop
  * runs as a task of its own, never inline. The fields are therefore only ever
  * touched by the event loop and need no coordination.
@@ -79,7 +82,7 @@ import java.util.function.BooleanSupplier;
  */
 final class ReadPause {
 
-    // Packets of a pausing phase handed to the offload thread whose resume has not run yet.
+    // Packets of a pausing phase whose listener has not returned, or whose resume has not run yet.
     private int outstanding;
 
     // Whether reading was on when this connection paused it, and so is this class's to restore.
@@ -115,7 +118,8 @@ final class ReadPause {
 
     /**
      * Stops the channel from reading, on the event loop, after a packet of a pausing phase has been
-     * handed to the offload thread or its listener on the event loop has returned.
+     * handed to the offload thread or its listener on the event loop has returned. Until the matching
+     * {@link #release()} the dispatcher holds back every further frame.
      *
      * @param channel the connection's channel
      */
@@ -128,25 +132,50 @@ final class ReadPause {
     }
 
     /**
-     * Queues the resume on the event loop, from the offload thread or from the event loop itself,
-     * once the listener of a packet that paused has returned. Queued after whatever that listener
-     * queued itself, so a handover it queued has run by the time the resume does.
+     * Answers whether a packet of a pausing phase is still with its listener, or the event loop has
+     * not yet run what that listener queued.
      *
-     * @param ctx    the dispatcher's context
-     * @param ending answers, on the event loop, whether the connection is being ended by a failure,
-     *               in which case reading stays off
+     * @return {@code true} while a pause has not been released
      */
-    void resumeLater(final @NotNull ChannelHandlerContext ctx,
-                     final @NotNull BooleanSupplier ending) {
+    boolean isHolding() {
+        return this.outstanding > 0;
+    }
+
+    /**
+     * Queues the given step on the event loop, from the offload thread or from the event loop itself,
+     * once the listener of a packet that paused has returned. Queued after whatever that listener
+     * queued itself, so a handover it queued has run by the time the step does; on the event loop it
+     * runs as a task of its own, never inline.
+     *
+     * @param ctx  the dispatcher's context
+     * @param step what to run on the event loop, which calls {@link #release()} first
+     */
+    void resumeLater(final @NotNull ChannelHandlerContext ctx, final @NotNull Runnable step) {
         try {
-            ctx.executor().execute(() -> resume(ctx.channel(), ending.getAsBoolean()));
+            ctx.executor().execute(step);
         } catch (final RuntimeException theLoopIsGone) {
             // The event loop has stopped, and the channel with it: there is nothing left to resume.
         }
     }
 
-    private void resume(final @NotNull Channel channel, final boolean ending) {
+    /**
+     * Releases one pause, on the event loop.
+     *
+     * @return {@code true} once no pause is outstanding any more
+     */
+    boolean release() {
         this.outstanding--;
+        return this.outstanding == 0;
+    }
+
+    /**
+     * Turns reading on again, on the event loop, once no pause is outstanding and nothing is held
+     * back - but only if this class turned it off, and not for a connection that is ending.
+     *
+     * @param channel the connection's channel
+     * @param ending  whether the connection is being ended, in which case reading stays off
+     */
+    void restore(final @NotNull Channel channel, final boolean ending) {
         if (this.outstanding > 0 || !this.turnedOff) {
             return;
         }

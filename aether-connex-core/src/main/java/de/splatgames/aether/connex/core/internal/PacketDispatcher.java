@@ -23,6 +23,7 @@ import io.netty.util.concurrent.EventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Objects;
 
@@ -114,9 +115,10 @@ import java.util.Objects;
  *
  * <p>One kind of phase is the exception: a plaintext phase with a declared transition into an
  * encrypted one. There the connection stops reading from the socket when it hands a packet over, or
- * once a listener on the loop has returned, and reads again once the event loop has run what the
- * listener queued - a handover made through {@code channel.eventLoop().execute(...)} among it. Frames
- * of the same read are still delivered. {@link ReadPause} has the reason and the rules.
+ * once a listener on the loop has returned, and holds back every further frame - those of the same
+ * read included - until the event loop has run what the listener queued, a handover made through
+ * {@code channel.eventLoop().execute(...)} among it. A handover that finds frames held back refuses
+ * them undelivered. {@link ReadPause} has the reason and the rules.
  *
  * <p>That is sound only because the phase cannot change underneath it. Which table decodes the next
  * frame is settled while the previous packet is being handled, so a listener that moved the
@@ -428,6 +430,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private final ReadPause readPause = new ReadPause();
 
     /**
+     * Frames that arrived while a packet of a phase that {@link #pausesReads} was with its listener,
+     * or before the event loop had run what that listener queued, in arrival order. They are passed
+     * on once the pause is released, or discarded undelivered when a handover finds them here; see
+     * {@link ReadPause}. Touched on the event loop only. Bounded by what one socket read can carry,
+     * because reading is off while anything is held back.
+     */
+    private final ArrayDeque<ByteBuf> held = new ArrayDeque<>();
+
+    /**
      * Whether something terminal has already ended this connection.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -713,6 +724,90 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     public void stopDelivering() {
         this.stopped = true;
         endBacklog();
+        releaseHeldFrames();
+    }
+
+    /**
+     * Answers whether the phase this connection is in holds back frames while one of its packets is
+     * with its listener, as {@link ReadPause} describes. Asked on the event loop by the check a late
+     * encryption handover makes.
+     *
+     * @return {@code true} for a plaintext phase with a declared transition into an encrypted phase
+     */
+    public boolean holdsFramesBackForAHandover() {
+        return this.pausesReads;
+    }
+
+    /**
+     * Answers how many frames are being held back, on the event loop. At a handover these are frames
+     * the peer sent after the packet the handover is bound to.
+     *
+     * @return the number of frames held back
+     */
+    public int heldFrames() {
+        return this.held.size();
+    }
+
+    /**
+     * Discards the frames held back without passing any of them on, and stops this dispatcher from
+     * passing on anything that arrives later, because a handover found them: they were read in the
+     * clear after the packet the handover is bound to. Called on the event loop; closing the
+     * connection is the caller's.
+     */
+    public void refuseHeldFrames() {
+        this.refused = true;
+        endBacklog();
+        releaseHeldFrames();
+    }
+
+    /**
+     * Releases every frame held back, undelivered.
+     */
+    private void releaseHeldFrames() {
+        ByteBuf frame;
+        while ((frame = this.held.poll()) != null) {
+            frame.release();
+        }
+    }
+
+    /**
+     * Releases a pause once the listener of a packet that paused has returned and the event loop has
+     * run what it queued, passes on the frames held back meanwhile in order until one of them pauses
+     * again, and turns reading on once nothing is outstanding and nothing is held back.
+     *
+     * @param ctx the context of this dispatcher's own connection
+     */
+    private void afterListener(final @NotNull ChannelHandlerContext ctx) {
+        if (!this.readPause.release()) {
+            return;
+        }
+        ByteBuf frame;
+        while (!this.readPause.isHolding() && (frame = this.held.poll()) != null) {
+            try {
+                if (!this.refused && !this.stopped) {
+                    dispatch(ctx, frame);
+                }
+            } finally {
+                frame.release();
+            }
+        }
+        if (this.refused || this.stopped) {
+            releaseHeldFrames();
+        }
+        if (this.held.isEmpty()) {
+            this.readPause.restore(ctx.channel(), this.refused || this.stopped);
+        }
+    }
+
+    /**
+     * Releases the frames still held back when this dispatcher leaves the pipeline, the channel's
+     * teardown included.
+     *
+     * @param ctx the context of this dispatcher's own connection
+     */
+    @Override
+    public void handlerRemoved(final @NotNull ChannelHandlerContext ctx) {
+        releaseHeldFrames();
     }
 
     /**
@@ -796,6 +891,13 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             ctx.fireChannelRead(message);
             return;
         }
+        if (!this.refused && !this.stopped && (this.readPause.isHolding() || !this.held.isEmpty())) {
+            // Held back, not dispatched: a packet of a phase that can lead into encryption is still
+            // with its listener, and a handover it queued has not run yet. Kept in arrival order
+            // behind what is already held, and owned here until passed on or discarded.
+            this.held.add(frame);
+            return;
+        }
         try {
             if (!this.refused && !this.stopped) {
                 dispatch(ctx, frame);
@@ -874,10 +976,10 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                     if (pausesReadsForThisFrame) {
                         // After the listener returned, so reading it turned off itself stays off, and
                         // with the resume queued behind whatever it queued: a handover deferred
-                        // through channel.eventLoop().execute(...) runs before the next socket read
-                        // of Netty's read loop, not after it.
+                        // through channel.eventLoop().execute(...) runs before any further frame is
+                        // passed on, and before the next socket read of Netty's read loop.
                         this.readPause.pause(ctx.channel());
-                        this.readPause.resumeLater(ctx, () -> this.refused);
+                        this.readPause.resumeLater(ctx, () -> afterListener(ctx));
                     }
                 }
             }
@@ -1098,7 +1200,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 // Queued behind whatever the listener queued before it returned - a deferred
                 // handover among it - and behind the end a failure above queued, which the resume
                 // reads through the refused flag rather than turning reading back on.
-                this.readPause.resumeLater(ctx, () -> this.refused);
+                this.readPause.resumeLater(ctx, () -> afterListener(ctx));
             }
         }
     }
@@ -1380,6 +1482,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             return;
         }
         endBacklog();
+        releaseHeldFrames();
         ctx.channel().config().setAutoRead(false);
         announce(ctx, cause);
         ctx.close();

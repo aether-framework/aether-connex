@@ -6,6 +6,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -146,8 +147,9 @@ import java.util.Objects;
  *
  * // Refused with AC3006 when the peer sent more in the clear than the packet the switch was bound
  * // to. What was waiting is discarded rather than decoded, and the caller closes the connection.
- * // Made after the read that carried the switch packet, it is refused as well when that read
- * // produced more than one frame, whatever is still waiting.
+ * // Frames the packet dispatcher held back after the switch packet refuse it too, undelivered
+ * // (the four-argument form). In a phase that holds nothing back, a call made after the read that
+ * // carried the switch packet is refused when that read produced more than one frame.
  *
  * // Handed to the SslHandler instead, and nothing is thrown, when that handler is what this
  * // handover installed at PipelineSlots.ENCRYPTION_HANDOVER: the waiting bytes are the peer's
@@ -237,12 +239,71 @@ public final class CumulationCheck {
         Objects.requireNonNull(pipeline, "pipeline");
         Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
         Objects.requireNonNull(encryptionHandoverSlot, "encryptionHandoverSlot");
+        check(pipeline, frameDecoderSlot, encryptionHandoverSlot, null);
+    }
+
+    /**
+     * Makes the same check as {@link #requireAnEmptyCumulation(ChannelPipeline, String, String)}, and
+     * first asks the packet dispatcher installed under the given slot for frames it held back.
+     *
+     * <p>Where the phase the connection is leaving holds frames back while one of its packets is with
+     * its listener - a plaintext phase with a declared transition into an encrypted one, see
+     * {@code ReadPause} - every frame the peer sent after the packet the handover is bound to is
+     * still with the dispatcher, undelivered, whenever the handover runs: during the read, from a
+     * task the listener queued before it returned, or later. Any such frame refuses the connection
+     * with {@code AC3006}, and the frames are discarded without reaching a listener. The count of
+     * frames in the read is not asked in such a phase: frames ahead of the switch packet in the same
+     * read were passed on before it, as they would have been in separate reads, and a peer that
+     * bundles them is not refused.
+     *
+     * <p>Where the phase does not hold frames back, or no dispatcher is installed under the slot,
+     * this is exactly the check of the three-argument method.
+     *
+     * @param pipeline               the pipeline of the channel encryption has just been switched on for
+     * @param frameDecoderSlot       the name of the pipeline slot the frame decoder is installed under
+     * @param encryptionHandoverSlot the name of the pipeline slot this handover installed its handler under
+     * @param packetDispatcherSlot   the name of the pipeline slot the packet dispatcher is installed
+     *                               under, which is {@code PipelineSlots.PACKET_DISPATCHER} at every real
+     *                               call site
+     * @throws NullPointerException       if any argument is {@code null}
+     * @throws ProtocolViolationException {@code AC3006}, if the dispatcher held back a frame, or for any
+     *                                    reason the three-argument method gives
+     * @since 0.1.2
+     */
+    public static void requireAnEmptyCumulation(final @NotNull ChannelPipeline pipeline,
+                                                final @NotNull String frameDecoderSlot,
+                                                final @NotNull String encryptionHandoverSlot,
+                                                final @NotNull String packetDispatcherSlot) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
+        Objects.requireNonNull(encryptionHandoverSlot, "encryptionHandoverSlot");
+        Objects.requireNonNull(packetDispatcherSlot, "packetDispatcherSlot");
+        check(pipeline, frameDecoderSlot, encryptionHandoverSlot,
+                pipeline.get(packetDispatcherSlot) instanceof final PacketDispatcher dispatcher ? dispatcher : null);
+    }
+
+    private static void check(final @NotNull ChannelPipeline pipeline,
+                              final @NotNull String frameDecoderSlot,
+                              final @NotNull String encryptionHandoverSlot,
+                              final @Nullable PacketDispatcher dispatcher) {
         final ChannelHandler handler = pipeline.get(frameDecoderSlot);
         if (!(handler instanceof final FrameDecoder decoder)) {
             return;
         }
         final int waiting = decoder.cumulatedBytes();
-        if (!decoder.isDeliveringARead()) {
+        final boolean holdsBack = dispatcher != null && dispatcher.holdsFramesBackForAHandover();
+        if (dispatcher != null && holdsBack && dispatcher.heldFrames() > 0) {
+            final int heldBack = dispatcher.heldFrames();
+            dispatcher.refuseHeldFrames();
+            decoder.discardCumulationAndRefuse();
+            throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
+                    "The peer sent " + heldBack + " further packet(s) after the packet this connection's "
+                            + "encryption handover was bound to, before the channel was taken over. They "
+                            + "were held back and are discarded without being delivered. Send the packet "
+                            + "the handover is bound to, then wait for this end to answer over the "
+                            + "protected channel before sending anything else.");
+        }
+        if (!holdsBack && !decoder.isDeliveringARead()) {
             // A handover deferred to the event loop, which this method's own documentation endorses
             // and which a listener of an offloaded phase has no alternative to, runs after the read
             // that carried its own packet has ended, and by then the framing layer's loop has handed
