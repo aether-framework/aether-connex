@@ -6,15 +6,23 @@ import de.splatgames.aether.connex.api.diagnostic.DiagnosticCode;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -23,7 +31,8 @@ import java.util.function.Function;
  * of fixed fields.
  *
  * <p>Everything here takes the codecs for its parts as arguments and gives back one codec for the
- * whole. Nothing is re-encoded on the way through and no exception is caught and rethrown, so a
+ * whole. Nothing is re-encoded on the way through - apart from the keys of some maps, see
+ * {@link #map(Codec, Codec, int)} - and no exception is caught and rethrown, so a
  * composed codec fails exactly where one of its parts failed and in the same family.
  *
  * <h2>The arithmetic happens before a connection exists</h2>
@@ -50,7 +59,7 @@ import java.util.function.Function;
  * <p>The ceiling counts decoded values only: the boxed numbers, strings, records and other objects a
  * decode hands back, one count per element as {@link #declaring(Codec, int)} and the shapes below it
  * state. It does not count what sits on top of a decoded value to hold it - the {@link ArrayList} a
- * list allocates, the {@link LinkedHashMap} and its entry nodes a map allocates, one node per entry in
+ * list allocates, the map and its entry nodes a map allocates, one node per entry in
  * addition to the key and the value it holds. A map at the ceiling therefore costs two to three times
  * {@link #MAX_COMPOSED_ELEMENTS} in live objects once its entries and their nodes are counted, and
  * {@code list(optional(x), 65_536)} costs up to twice its declared count, one object for the element
@@ -423,6 +432,18 @@ public final class CodecCombinators {
      * from. A key that arrives twice is refused with {@code AC2008} rather than resolved: whichever
      * of the two entries won, one run of bytes would have collapsed into a map that re-encodes as a
      * different, shorter run, and the peer and this side would no longer agree about what was sent.
+     *
+     * <p>Decoding takes time linear in the size of the map, whatever the hash codes of its keys. Keys
+     * that are strings, boxed primitives, {@link java.util.UUID}s, {@link java.math.BigInteger}s or
+     * enum constants, all of one class, are read into a {@link LinkedHashMap}. Any other key - a
+     * record, a list, a type of the application's own - is written once more with the key codec, two
+     * keys count as the same key when they write the same bytes, and the entries are read into a map
+     * of this module's own that keeps their order and is built without comparing the keys with one
+     * another. A {@code LinkedHashMap} would compare each such key with every earlier key of the same
+     * hash code, which for keys that share one hash code is time quadratic in the size of the map. For
+     * a key codec whose encoding is canonical, which is one of the properties every codec is held to,
+     * the same bytes and {@code equals} are the same answer. The map handed back is mutable either
+     * way, and looks keys up by {@code hashCode} and {@code equals} like any other.
      *
      * <p>The budget counts a key and a value separately, because a decode allocates both: a map of at
      * most 100 entries over a key that yields one element and a value that yields four yields 500.
@@ -1256,6 +1277,10 @@ public final class CodecCombinators {
          * lost, and the map would then re-encode as a shorter run of bytes than the one it was read
          * from.
          *
+         * <p>The work grows linearly with the number of entries: keys {@link OrderedKeys} lets through
+         * go into a {@link LinkedHashMap}, and every other key is told apart from the earlier ones by
+         * its encoding in {@link KeysByEncoding}, which needs no {@code equals} between keys.
+         *
          * @param buffer the buffer to read from
          * @return a fresh mutable map the caller owns, iterating in the order the entries arrived
          * @throws NullPointerException       if the buffer is {@code null}
@@ -1266,6 +1291,8 @@ public final class CodecCombinators {
          *                                    the count is itself malformed ({@code AC2000},
          *                                    {@code AC2001}, {@code AC2004}), or the key or value codec
          *                                    refuses what it read
+         * @throws IllegalArgumentException   if the key codec cannot write a key it has just read, which
+         *                                    breaks the round trip every codec owes
          */
         @Override
         public @NotNull Map<K, V> decode(final @NotNull PacketBuffer buffer) {
@@ -1274,24 +1301,271 @@ public final class CodecCombinators {
                 final int count = buffer.readVarInt();
                 requireCountWithinMaximum(count, this.maxEntries, "map");
 
-                final Map<K, V> entries = LinkedHashMap.newLinkedHashMap(cappedInitialCapacity(count, buffer));
-                for (int index = 0; index < count; index++) {
-                    final int readableBeforeKey = buffer.readableBytes();
-                    final K decodedKey = this.key.decode(buffer);
-                    final int keyEncodedBytes = readableBeforeKey - buffer.readableBytes();
-                    final V decodedValue = this.value.decode(buffer);
-                    if (entries.containsKey(decodedKey)) {
-                        throw new ProtocolViolationException(Diagnostics.DUPLICATE_MAP_KEY,
-                                "A map carries a duplicate key in entry " + (index + 1) + " of " + count
-                                        + ", " + keyEncodedBytes + " bytes long, so one of the two entries "
-                                        + "would be lost.");
+                final int capacity = cappedInitialCapacity(count, buffer);
+                final Map<K, V> entries = LinkedHashMap.newLinkedHashMap(capacity);
+                KeysByEncoding<K, V> byEncoding = null;
+                Class<?> orderedType = null;
+                try {
+                    for (int index = 0; index < count; index++) {
+                        final int readableBeforeKey = buffer.readableBytes();
+                        final K decodedKey = this.key.decode(buffer);
+                        final int keyEncodedBytes = readableBeforeKey - buffer.readableBytes();
+                        final V decodedValue = this.value.decode(buffer);
+                        final boolean added;
+                        if (byEncoding == null && OrderedKeys.holdsFor(decodedKey, orderedType)) {
+                            orderedType = decodedKey.getClass();
+                            added = !entries.containsKey(decodedKey);
+                            if (added) {
+                                entries.put(decodedKey, decodedValue);
+                            }
+                        } else {
+                            if (byEncoding == null) {
+                                byEncoding = new KeysByEncoding<>(this.key, entries, capacity);
+                            }
+                            added = byEncoding.add(decodedKey, decodedValue);
+                        }
+                        if (!added) {
+                            throw new ProtocolViolationException(Diagnostics.DUPLICATE_MAP_KEY,
+                                    "A map carries a duplicate key in entry " + (index + 1) + " of " + count
+                                            + ", " + keyEncodedBytes + " bytes long, so one of the two entries "
+                                            + "would be lost.");
+                        }
                     }
-                    entries.put(decodedKey, decodedValue);
+                    return byEncoding == null ? entries : byEncoding.map();
+                } finally {
+                    if (byEncoding != null) {
+                        byEncoding.release();
+                    }
                 }
-                return entries;
             } finally {
                 depth.level--;
             }
+        }
+    }
+
+    /**
+     * Decides whether a map's keys can go into a {@link LinkedHashMap} without making a decode slow.
+     *
+     * <p>A {@link java.util.HashMap} finds a key among keys of the same hash code in logarithmic time
+     * when the keys are of one class that orders itself consistently with {@code equals}, and in time
+     * linear in their number otherwise - so a map of a few thousand keys of the second kind that all
+     * share one hash code takes a quadratic number of {@code equals} calls to build. The types named
+     * here are the ones known to be of the first kind: the JDK's strings, boxed primitives,
+     * {@link java.util.UUID} and {@link java.math.BigInteger}, all final and ordered consistently with
+     * {@code equals}. An enum is let through as well, because its hash code is its identity and no
+     * byte on the wire chooses it. A type of the application's own, even one that implements
+     * {@link Comparable}, is not trusted to order itself consistently with {@code equals}, and its keys
+     * go to {@link KeysByEncoding} instead.
+     *
+     * @author Erik Pförtner
+     * @since 0.1.1
+     */
+    private static final class OrderedKeys {
+
+        /**
+         * The final JDK types whose order agrees with {@code equals}.
+         */
+        private static final Set<Class<?>> ORDERED = Set.of(String.class, Integer.class, Long.class,
+                Short.class, Byte.class, Character.class, Boolean.class, Float.class, Double.class,
+                UUID.class, BigInteger.class);
+
+        /**
+         * Not instantiated.
+         */
+        private OrderedKeys() {
+        }
+
+        /**
+         * Answers whether a key may go into a {@link LinkedHashMap} that holds only keys this method
+         * let through, without making the decode slow.
+         *
+         * @param key        the key just decoded
+         * @param typeSoFar  the class of the keys let through so far, or {@code null} for the first
+         * @return {@code true} if the key is of an ordered type and of the same class as the keys
+         *         let through before it, {@code false} otherwise
+         */
+        static boolean holdsFor(final @Nullable Object key, final @Nullable Class<?> typeSoFar) {
+            if (key == null) {
+                return false;
+            }
+            final Class<?> type = key.getClass();
+            if (!ORDERED.contains(type) && !(key instanceof Enum<?>)) {
+                return false;
+            }
+            return typeSoFar == null || typeSoFar == type;
+        }
+    }
+
+    /**
+     * Tells a map's keys apart by their encodings, and collects the entries into a map that is built
+     * without comparing the keys with one another.
+     *
+     * <p>Used for keys {@link OrderedKeys} does not let into a {@link LinkedHashMap}. Each key is
+     * written once more with its own codec, and two keys are the same key when they write the same
+     * bytes. For a codec whose encoding is canonical - one value, one run of bytes, which is one of the
+     * properties every codec in this module is held to - that is the same answer {@code equals} gives,
+     * and it is found in time that does not depend on the keys' hash codes: the encodings order
+     * themselves, so a set of them finds one among others of the same hash in logarithmic time. The
+     * entries go into an {@link ArrivalOrderMap}, which takes them on that answer without asking
+     * {@code equals} again.
+     *
+     * @param <K> the type of key
+     * @param <V> the type of value
+     * @author Erik Pförtner
+     * @since 0.1.1
+     */
+    private static final class KeysByEncoding<K, V> {
+
+        /**
+         * The codec the keys are written with.
+         */
+        private final Codec<K> keyCodec;
+
+        /**
+         * The encodings of the keys added so far.
+         */
+        private final Set<Encoding> seen;
+
+        /**
+         * The entries added so far, in the order they arrived.
+         */
+        private final ArrivalOrderMap<K, V> entries;
+
+        /**
+         * Where a key is written before its bytes are taken, reused for every key.
+         */
+        private final ByteBuf scratch = Unpooled.buffer();
+
+        /**
+         * Whether a {@code null} key has been added, which has no encoding to compare.
+         */
+        private boolean sawNull;
+
+        /**
+         * Takes over the entries decoded so far, which are distinct already.
+         *
+         * @param keyCodec the codec the keys are written with
+         * @param earlier  the entries decoded before this was needed
+         * @param capacity how many entries are expected in all
+         */
+        KeysByEncoding(final @NotNull Codec<K> keyCodec, final @NotNull Map<K, V> earlier, final int capacity) {
+            this.keyCodec = keyCodec;
+            this.seen = HashSet.newHashSet(capacity);
+            this.entries = new ArrivalOrderMap<>(capacity);
+            try {
+                for (final Map.Entry<K, V> entry : earlier.entrySet()) {
+                    add(entry.getKey(), entry.getValue());
+                }
+            } catch (final RuntimeException failure) {
+                release();
+                throw failure;
+            }
+        }
+
+        /**
+         * Adds an entry unless a key with the same encoding has been added before.
+         *
+         * @param key   the key just decoded
+         * @param value its value
+         * @return {@code true} if the entry was added, {@code false} if its key was there already
+         */
+        boolean add(final @Nullable K key, final @Nullable V value) {
+            if (key == null) {
+                if (this.sawNull) {
+                    return false;
+                }
+                this.sawNull = true;
+            } else {
+                this.scratch.clear();
+                this.keyCodec.encode(PacketBuffer.wrapping(this.scratch), key);
+                final byte[] bytes = new byte[this.scratch.readableBytes()];
+                this.scratch.readBytes(bytes);
+                if (!this.seen.add(new Encoding(bytes))) {
+                    return false;
+                }
+            }
+            this.entries.appendDistinct(key, value);
+            return true;
+        }
+
+        /**
+         * Returns the map the entries were collected into.
+         *
+         * @return the map, which the caller owns from now on
+         */
+        @NotNull Map<K, V> map() {
+            return this.entries;
+        }
+
+        /**
+         * Gives back the buffer keys were written into.
+         */
+        void release() {
+            if (this.scratch.refCnt() > 0) {
+                this.scratch.release();
+            }
+        }
+    }
+
+    /**
+     * The encoding of one key, compared byte for byte and ordered the same way, so that a hash set of
+     * encodings finds one among many of the same hash code in logarithmic time.
+     *
+     * @author Erik Pförtner
+     * @since 0.1.1
+     */
+    private static final class Encoding implements Comparable<Encoding> {
+
+        /**
+         * The bytes, owned by this object.
+         */
+        private final byte[] bytes;
+
+        /**
+         * The hash code of the bytes, worked out once.
+         */
+        private final int hash;
+
+        /**
+         * Wraps bytes nothing else holds.
+         *
+         * @param bytes the encoding
+         */
+        Encoding(final byte @NotNull [] bytes) {
+            this.bytes = bytes;
+            this.hash = Arrays.hashCode(bytes);
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * @param other the encoding to compare with
+         * @return the order of the two byte runs, compared as unsigned bytes
+         */
+        @Override
+        public int compareTo(final @NotNull Encoding other) {
+            return Arrays.compareUnsigned(this.bytes, other.bytes);
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * @param other the object to compare with
+         * @return whether it is an encoding of the same bytes
+         */
+        @Override
+        public boolean equals(final @Nullable Object other) {
+            return other instanceof final Encoding encoding && Arrays.equals(this.bytes, encoding.bytes);
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * @return the hash code of the bytes
+         */
+        @Override
+        public int hashCode() {
+            return this.hash;
         }
     }
 

@@ -1,0 +1,11 @@
+boolean                    02                              AC2010
+VarInt                     81 00                           AC2001
+VarInt                     80 80 80 01                     AC2000
+VarInt                     80                              AC2004
+VarLong                    ff ff ff ff ff ff ff ff ff 02   AC2002
+string, at most 2 bytes    03 61 62 63                     AC2003
+string                     02 c3 28                        AC2005
+string                     03 61 62                        AC2004
+enum of 7 constants        07                              AC2006
+list, at most 2 elements   03 01 02 03                     AC2007
+map, key 5 twice           02 05 01 05 02                  AC2008

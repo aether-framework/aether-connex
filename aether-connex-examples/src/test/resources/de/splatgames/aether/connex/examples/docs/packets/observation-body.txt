@@ -1,0 +1,7 @@
+03                       sensor.number 3
+04 6d 61 73 74           sensor.name "mast"
+03 3a ac e8              sensor.position.latitude 54177000
+00 78 70 08              sensor.position.longitude 7893000
+01                       kind of the measurement: WIND
+7d                       speed 125
+8e 02                    degrees 270

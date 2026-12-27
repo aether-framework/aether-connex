@@ -1,0 +1,4 @@
+Connection[peer=embedded, phase=login]
+  in phase "login", which declares PhaseAttributes[policy=close, securityLevel=PLAINTEXT, dispatchMode=EVENT_LOOP]
+    the security level, PLAINTEXT, is what this phase requires of the channel it speaks over rather than a reading of this one: nothing here observes whether this connection is encrypted
+    the dispatch mode, EVENT_LOOP, is where this phase declares its packets are handled once they have been decoded

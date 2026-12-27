@@ -7,7 +7,7 @@
     <parent>
         <groupId>de.splatgames.aether.connex</groupId>
         <artifactId>aether-connex</artifactId>
-        <version>0.1.0</version>
+        <version>0.1.1</version>
     </parent>
 
     <artifactId>aether-connex-core</artifactId>
@@ -38,6 +38,17 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <!--
+          Jazzer drives the fuzz target over the packet dispatch. The version is managed in the root
+          pom. Without JAZZER_FUZZ the @FuzzTest replays only the committed inputs under
+          src/test/resources/.../PacketDispatchFuzzTestInputs/<method>/, as in aether-connex-codec.
+        -->
+        <dependency>
+            <groupId>com.code-intelligence</groupId>
+            <artifactId>jazzer-junit</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

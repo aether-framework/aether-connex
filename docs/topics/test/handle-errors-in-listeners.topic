@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="handle-errors-in-listeners" title="Handle errors in listeners">
+    <link-summary id="summary">An exception in a listener closes its connection: catch what you expect, and add a Netty handler that reports every other failure.</link-summary>
+    <web-summary rel="summary"/>
+    <p>An exception that leaves a <tooltip term="listener">listener</tooltip> closes the connection, and other connections go on.
+        Catch the failures that you expect inside the listener.</p>
+    <p>A weather station (client) sends readings, and this collector (server) confirms one only when it is stored:</p>
+    <code-block lang="java" src="regions/handle-errors-careful-readings.java"/>
+    <p>The storage reports a full disk with an <code>UncheckedIOException</code>. Without the <code>catch</code>, the station loses its
+        connection at that reading, and packets that it has already sent are lost with it. With it, the next reading is handled. The
+        station gets no <code>ReadingStored</code> for the failed one, so it knows which one to send again.</p>
+    <p>The storage in this example is fast. If yours waits for a disk or a database,
+        <a href="run-slow-work-off-the-event-loop.topic">run the phase off the event loop</a>. At this end, the listeners
+        of that phase then change it with <code>requestPhase</code>.</p>
+    <p>The packets and the other listeners are in <a href="station-example.topic">the station example</a>.
+        The imports are in <a href="packages-for-imports.topic">Packages for imports</a>.</p>
+    <chapter title="What the peer sees" id="what-the-peer-sees">
+        <p>The peer sees that the connection closed, and no reason. Your exception and its message stay in your program. If the peer
+            must know why, declare a packet for it, send it in the <code>catch</code> block, and then call
+            <a href="close-and-notice-a-close.topic"><code>close</code></a>.</p>
+        <p>Your own <code>onClose</code> gets no reason either. It runs in the same way after an exception, a refused packet, and
+            an ordinary goodbye. By default the reason is only <a href="log-refusals-and-blocked-threads.topic">in the log</a>.</p>
+    </chapter>
+    <chapter title="React to every failure of a connection" id="react-to-every-failure">
+        <p><code>Connex.server</code> and <code>Connex.client</code> have no callback for failures. To count them, or to raise an alarm,
+            <a href="use-your-own-netty-bootstrap.topic">use your own Netty bootstrap</a> and put a handler behind those of
+            Connex. This one sorts the failures by who has to act:</p>
+        <code-block lang="java" src="regions/handle-errors-failure-log.java" collapsible="true" collapsed-title="FailureLog.java" default-state="expanded"/>
+        <p>With TLS, this class says only that TLS was refused. Take
+            <a href="encrypt-a-server-with-tls.topic" anchor="report-failures"><code>ConnectionFailures</code></a> instead if you want the reason in one
+            line, without stack traces.</p>
+        <p>Add it after <code>install</code> in the initializer of your <code>ServerBootstrap</code>. <code>connex</code> is your
+            <code>ConnexChannel</code>, and <code>log</code> can be <code>LOGGER::warn</code> of SLF4J:</p>
+        <code-block lang="java" src="regions/handle-errors-initializer.java"/>
+        <p>The order matters, because exceptions travel to the handlers that come later. The method always runs on the event loop, also
+            for a listener of an offloaded phase, so it must not block.</p>
+        <p>The last line closes the connection. Connex and Netty have already closed it after most failures, and a second
+            <code>close</code> does no harm. A failure in a handler of your own does not close it, and a frame can be missing after it. A move that
+            an offloaded listener makes with <code>enterPhase</code> does not close it either
+            (<a href="diagnostic-codes.topic" anchor="ac4012"><code>AC4012</code></a>).</p>
+    </chapter>
+    <chapter title="Tell the failures apart" id="tell-the-failures-apart">
+        <p>The type of the exception says whose mistake it is:</p>
+        <table>
+            <tr><td>Exception</td><td>Who has to act</td><td>What it means</td></tr>
+            <tr><td><code>ProtocolViolationException</code></td><td>usually the peer</td>
+                <td>Bytes or a packet were refused, and <code>code()</code> says why.</td></tr>
+            <tr><td><code>PhaseBoundaryRefusedException</code></td><td>you</td>
+                <td>The connection cannot enter this phase, and <code>code()</code> says why.</td></tr>
+            <tr><td><code>IllegalArgumentException</code></td><td>you</td>
+                <td>You sent a packet that does not fit, or used a transition that is not declared.</td></tr>
+            <tr><td><code>IOException</code></td><td>nobody</td>
+                <td>The network failed or the peer ended, often as <code>Connection reset</code>.</td></tr>
+            <tr><td><code>DecoderException</code> with an <code>SSLException</code> as cause</td><td>usually the peer</td>
+                <td>TLS failed: no TLS at the other end, or a refused certificate.</td></tr>
+            <tr><td>anything else</td><td>you</td><td>Your listener, codec, or policy threw it.</td></tr>
+        </table>
+        <warning><p>Never log the exception of a failed TLS connection as it is. If the peer sent no TLS, its text contains the bytes that arrived, and these can be a
+            login with its token.</p></warning>
+        <p><code>FailureLog</code> leaves this text out. To see why a handshake failed, log its reason without those bytes, as
+            <code>ConnectionFailures</code> does. Keep the content of packets out of
+            the messages of your own exceptions, too, because this handler logs them.</p>
+        <p>Log a <code>ProtocolViolationException</code> and a failure of TLS in one line without a stack trace. On a public port they are part of every day, and a
+            stranger must not be able to fill your disk. If your own two programs cause it, one of them has a mistake: the codes are
+            in <a href="runtime-problems-and-fixes.topic">refused packets and log messages</a>.</p>
+        <p>A <code>PhaseBoundaryRefusedException</code> is also an <code>IllegalArgumentException</code>. If you treat both, check for the
+            <code>PhaseBoundaryRefusedException</code> first.</p>
+    </chapter>
+    <chapter title="Check it" id="check-it">
+        <p>Let the storage fail for the second of three readings. The station must get the confirmations 1 and 3 on the same
+            connection. Then throw an exception that you do not catch: the connection closes, and your handler reports it with the
+            address of the peer. In a test, let the listener collect and
+            <a href="test-over-a-real-connection.topic">assert in the test itself</a>.</p>
+    </chapter>
+</topic>

@@ -1,0 +1,98 @@
+id	section	group	order	file	kind	title	stage	state	commit	min_words	max_words	label	sources	depends
+GS-home	get-started	-	0	get-started/home.topic	hub	Aether Connex	A01	todo	-	0	150	Get started	-	-
+GS-what	get-started	-	10	get-started/what-connex-does.topic	concept	What Connex does	A01	todo	-	400	1400	-	-	-
+GS-when	get-started	-	20	get-started/when-to-use-connex.topic	concept	When to use Connex	A01	todo	-	400	1400	-	-	GS-what
+GS-install	get-started	-	30	get-started/install.topic	howto	Add Connex to a project	A01	todo	-	200	900	-	-	-
+GS-quickstart	get-started	-	40	get-started/exchange-your-first-packet.topic	quickstart	Exchange your first packet	A01	todo	-	250	600	-	-	GS-install
+GS-tut-1	get-started	Tutorial	50	get-started/tutorial-connect-a-station.topic	tutorial	Connect a station to a collector	A01	todo	-	300	1300	-	-	GS-quickstart
+GS-tut-2	get-started	Tutorial	60	get-started/tutorial-log-in-first.topic	tutorial	Let a station log in first	A01	todo	-	300	1300	-	-	GS-tut-1
+GS-tut-3	get-started	Tutorial	70	get-started/tutorial-send-readings.topic	tutorial	Send a list of readings	A01	todo	-	300	1300	-	-	GS-tut-2
+GS-tut-4	get-started	Tutorial	80	get-started/tutorial-test-the-conversation.topic	tutorial	Test the conversation	A01	todo	-	300	1300	-	-	GS-tut-3
+GS-tut-5	get-started	Tutorial	90	get-started/tutorial-store-readings.topic	tutorial	Store readings without blocking	A01	todo	-	300	1300	-	-	GS-tut-4
+GS-paths	get-started	-	100	get-started/choose-your-path.topic	hub	Choose your path	A01	todo	-	0	150	-	-	-
+PR-hub	protocol	-	0	protocol/protocol.topic	hub	Define a protocol	A02	todo	-	0	150	-	-	-
+PR-phases	protocol	Phases	10	protocol/phases-and-directions.topic	concept	Phases and directions	A02	todo	-	400	1400	-	-	-
+PR-design	protocol	Phases	20	protocol/split-a-protocol-into-phases.topic	howto	Split a protocol into phases	A02	todo	-	200	900	-	-	-
+PR-table	protocol	Phases	30	protocol/build-the-protocol-table.topic	howto	Build the protocol table	A02	todo	-	200	900	-	-	-
+PR-move	protocol	Phases	40	protocol/move-to-the-next-phase.topic	howto	Move to the next phase	A02	todo	-	200	900	-	-	-
+PR-unexpected	protocol	Phases	50	protocol/packets-that-do-not-belong.topic	concept	What happens to a packet that does not belong	A02	todo	-	400	1400	-	-	-
+PR-authenticate	protocol	Phases	60	protocol/let-only-known-peers-in.topic	howto	Let only known peers in	A02	todo	-	200	900	-	-	-
+PR-wire	protocol	Packets and codecs	70	protocol/what-goes-over-the-wire.topic	concept	What goes over the wire	A03	todo	-	400	1400	-	-	-
+PR-packet	protocol	Packets and codecs	80	protocol/write-a-packet-and-its-codec.topic	howto	Write a packet and its codec	A03	todo	-	200	900	-	-	-
+PR-choose	protocol	Packets and codecs	90	protocol/choose-how-to-declare-packets.topic	concept	Choose how to declare packets	A03	todo	-	400	1400	-	-	-
+PR-numbers	protocol	Packets and codecs	100	protocol/choose-an-encoding-for-numbers.topic	concept	Choose an encoding for numbers	A03	todo	-	400	1400	-	-	-
+PR-text	protocol	Packets and codecs	110	protocol/send-text-bytes-and-enums.topic	howto	Send text, bytes, and enum values	A03	todo	-	200	900	-	-	-
+PR-lists	protocol	Packets and codecs	120	protocol/send-lists-maps-and-optional-values.topic	howto	Send lists, maps, and optional values	A03	todo	-	200	900	-	-	-
+PR-nested	protocol	Packets and codecs	130	protocol/send-nested-and-alternative-values.topic	howto	Send nested objects and alternatives	A03	todo	-	200	900	-	-	-
+PR-limits	protocol	Packets and codecs	140	protocol/choose-limits.topic	concept	Choose limits for your data	A03	todo	-	400	1400	-	-	-
+PR-large	protocol	Packets and codecs	150	protocol/send-data-larger-than-a-frame.topic	howto	Send data larger than a frame	A03	todo	-	200	900	-	-	-
+PR-generated	protocol	Generated codecs	160	protocol/how-generated-codecs-work.topic	concept	What the annotation processor writes	A04	todo	-	400	1400	-	-	-
+PR-setup	protocol	Generated codecs	170	protocol/set-up-the-annotation-processor.topic	howto	Set up the annotation processor	A04	todo	-	200	900	-	-	-
+PR-annotate	protocol	Generated codecs	180	protocol/generate-a-codec-from-a-record.topic	howto	Generate a codec from a record	A04	todo	-	200	900	-	-	-
+PR-annotate-lists	protocol	Generated codecs	190	protocol/generate-lists-with-limits.topic	howto	Generate a codec for lists	A04	todo	-	200	900	-	-	-
+PR-adapter	protocol	Generated codecs	200	protocol/handle-only-some-packets.topic	howto	Handle only some packets of a phase	A04	todo	-	200	900	-	-	-
+PR-schema-write	protocol	Schema files	210	protocol/write-a-schema-file.topic	howto	Write a schema file	A04	todo	-	200	900	-	-	-
+PR-schema-build	protocol	Schema files	220	protocol/generate-code-from-a-schema-file.topic	howto	Generate code from a schema file	A04	todo	-	200	900	-	-	-
+PR-problems	protocol	-	230	protocol/protocol-definition-problems.topic	troubleshooting	Protocol and code generation problems	A04	todo	-	-	-	-	-	-
+CO-hub	connections	-	0	connections/connections.topic	hub	Run servers and clients	A05	todo	-	0	150	-	-	-
+CO-server	connections	Servers and clients	10	connections/start-and-stop-a-server.topic	howto	Start and stop a server	A05	todo	-	200	900	-	-	-
+CO-client	connections	Servers and clients	20	connections/connect-a-client.topic	howto	Connect a client	A05	todo	-	200	900	-	-	-
+CO-listeners	connections	Servers and clients	30	connections/write-listeners-with-state.topic	howto	Keep state for each connection	A05	todo	-	200	900	-	-	-
+CO-send	connections	Sending and closing	40	connections/send-packets.topic	concept	Send packets	A05	todo	-	400	1400	-	-	-
+CO-answer	connections	Sending and closing	50	connections/wait-for-an-answer.topic	howto	Wait for an answer	A05	todo	-	200	900	-	-	-
+CO-broadcast	connections	Sending and closing	60	connections/send-to-many-connections.topic	howto	Send to many connections	A05	todo	-	200	900	-	-	-
+CO-close	connections	Sending and closing	70	connections/close-and-notice-a-close.topic	howto	Close a connection and notice a close	A05	todo	-	200	900	-	-	-
+CO-alive	connections	Sending and closing	80	connections/detect-a-silent-peer.topic	howto	Detect a silent peer	A05	todo	-	200	900	-	-	-
+CO-reconnect	connections	Sending and closing	90	connections/reconnect-after-a-lost-connection.topic	howto	Reconnect after a lost connection	A05	todo	-	200	900	-	-	-
+CO-threads	connections	Threads	100	connections/which-thread-runs-your-code.topic	concept	Which thread runs your code	A06	todo	-	400	1400	-	-	-
+CO-offload	connections	Threads	110	connections/run-slow-work-off-the-event-loop.topic	howto	Run slow work off the event loop	A06	todo	-	200	900	-	-	-
+CO-backlog	connections	Threads	120	connections/when-packets-arrive-too-fast.topic	concept	When packets arrive faster than you handle them	A06	todo	-	400	1400	-	-	-
+CO-own-bootstrap	connections	Netty	130	connections/use-your-own-netty-bootstrap.topic	howto	Use your own Netty bootstrap	A06	todo	-	200	900	-	-	-
+CO-handler	connections	Netty	140	connections/add-your-own-netty-handler.topic	howto	Add your own Netty handler	A06	todo	-	200	900	-	-	-
+CO-uninstall	connections	Netty	150	connections/hand-a-connection-to-another-protocol.topic	howto	Hand a connection to another protocol	A06	todo	-	200	900	-	-	-
+CO-transport	connections	Transports	160	connections/use-a-native-transport.topic	howto	Use a native transport	A06	todo	-	200	900	-	-	-
+CO-transport-own	connections	Transports	170	connections/write-a-transport-driver.topic	howto	Add a transport of your own	A06	todo	-	200	900	-	-	-
+CO-problems	connections	-	180	connections/connection-problems.topic	troubleshooting	Connection problems and fixes	A05	todo	-	-	-	-	-	-
+SE-hub	secure	-	0	secure/secure.topic	hub	Secure and change a protocol	A07	todo	-	0	150	-	-	-
+SE-tls	secure	Encryption and compression	10	secure/how-encryption-fits-in.topic	concept	How encryption fits into a connection	A07	todo	-	400	1400	-	-	-
+SE-tls-server	secure	Encryption and compression	20	secure/encrypt-a-server-with-tls.topic	howto	Encrypt a server with TLS	A07	todo	-	200	900	-	-	-
+SE-tls-client	secure	Encryption and compression	30	secure/connect-a-client-with-tls.topic	howto	Connect a client with TLS	A07	todo	-	200	900	-	-	-
+SE-tls-test	secure	Encryption and compression	40	secure/create-certificates-for-tests.topic	howto	Create certificates for development	A07	todo	-	200	900	-	-	-
+SE-tls-custom	secure	Encryption and compression	50	secure/start-tls-after-a-first-packet.topic	howto	Start TLS later or with client certificates	A07	todo	-	200	900	-	-	-
+SE-compress	secure	Encryption and compression	60	secure/compress-packets.topic	howto	Compress packets	A07	todo	-	200	900	-	-	-
+SE-hostile	secure	Hostile peers	70	secure/what-a-hostile-peer-can-try.topic	concept	What a hostile peer can try	A08	todo	-	400	1400	-	-	-
+SE-exposed	secure	Hostile peers	80	secure/put-a-server-on-the-internet.topic	howto	Put a server on the internet	A08	todo	-	200	900	-	-	-
+SE-proxy	secure	Hostile peers	85	secure/run-behind-a-load-balancer.topic	howto	Run behind a load balancer or in a container	A08	todo	-	200	900	-	-	-
+SE-bounded	secure	Hostile peers	90	secure/read-untrusted-data-in-a-codec.topic	howto	Read untrusted data in your own codec	A08	todo	-	200	900	-	-	-
+SE-change	secure	Versions	100	secure/change-a-protocol-safely.topic	concept	Change a protocol that is in use	A08	todo	-	400	1400	-	-	-
+SE-negotiate	secure	Versions	110	secure/let-both-ends-agree-on-a-version.topic	howto	Let both ends agree on a version	A08	todo	-	200	900	-	-	-
+SE-old	secure	Versions	120	secure/accept-packets-of-an-older-version.topic	howto	Accept packets of an older version	A08	todo	-	200	900	-	-	-
+SE-datafixers	secure	Versions	130	secure/migrate-packets-with-datafixers.topic	howto	Migrate packets with Aether Datafixers	A08	todo	-	200	900	-	-	-
+SE-rollout	secure	Versions	140	secure/roll-out-a-new-protocol-version.topic	howto	Roll out a new protocol version	A08	todo	-	200	900	-	-	-
+SE-problems	secure	-	150	secure/encryption-problems.topic	troubleshooting	Encryption and compression problems	A07	todo	-	-	-	-	-	-
+TE-hub	test	-	0	test/test.topic	hub	Test and diagnose	A09	todo	-	0	150	-	-	-
+TE-what	test	Test	10	test/what-to-test-in-a-protocol.topic	concept	What to test in a protocol	A09	todo	-	400	1400	-	-	-
+TE-embedded	test	Test	20	test/test-a-conversation-without-a-socket.topic	howto	Test a conversation without a socket	A09	todo	-	200	900	-	-	-
+TE-socket	test	Test	30	test/test-over-a-real-connection.topic	howto	Test over a real connection	A09	todo	-	200	900	-	-	-
+TE-refusal	test	Test	40	test/test-that-a-packet-is-refused.topic	howto	Test that a packet is refused	A09	todo	-	200	900	-	-	-
+TE-codec	test	Test	50	test/test-a-codec-with-generated-values.topic	howto	Test a codec with generated values	A09	todo	-	200	900	-	-	-
+TE-leaks	test	Test	60	test/find-a-buffer-leak.topic	howto	Find a buffer leak	A09	todo	-	200	900	-	-	-
+TE-why	test	Diagnose	70	test/find-out-why-a-packet-did-not-arrive.topic	howto	Find out why a packet did not arrive	A10	todo	-	200	900	-	-	-
+TE-describe	test	Diagnose	80	test/print-a-protocol-and-a-connection.topic	howto	Print a protocol and a connection	A10	todo	-	200	900	-	-	-
+TE-log	test	Diagnose	90	test/log-refusals-and-blocked-threads.topic	howto	Log refusals and blocked threads	A10	todo	-	200	900	-	-	-
+TE-errors	test	Diagnose	100	test/handle-errors-in-listeners.topic	howto	Handle errors in listeners	A10	todo	-	200	900	-	-	-
+TE-measure	test	Diagnose	110	test/measure-a-server.topic	howto	Measure a server	A10	todo	-	200	900	-	-	-
+TE-problems	test	-	120	test/runtime-problems-and-fixes.topic	troubleshooting	Refused packets and log messages	A10	todo	-	-	-	-	-	-
+RF-reference	reference	-	0	reference/reference.topic	hub	Reference	A11	todo	-	0	150	-	-	-
+RF-codes	reference	Library	10	reference/diagnostic-codes.topic	reference	Diagnostic codes	A00	generated	-	-	-	-	-	-
+RF-buffer	reference	Library	20	reference/buffer-reads-and-writes.topic	reference	Reads and writes of the packet buffer	A11	todo	-	-	-	-	-	-
+RF-codecs	reference	Library	30	reference/built-in-codecs.topic	reference	Built-in codecs and combinators	A11	todo	-	-	-	-	-	-
+RF-annotations	reference	Library	40	reference/annotations.topic	reference	Annotations	A11	todo	-	-	-	-	-	-
+RF-schema	reference	Library	50	reference/schema-file-format.topic	reference	Schema file format	A11	todo	-	-	-	-	-	-
+RF-limits	reference	Library	60	reference/limits-and-defaults.topic	reference	Limits and defaults	A11	todo	-	-	-	-	-	-
+RF-wire	reference	Library	70	reference/wire-format.topic	reference	Wire format	A11	todo	-	-	-	-	-	-
+RF-properties	reference	Library	80	reference/system-properties-and-loggers.topic	reference	System properties and loggers	A11	todo	-	-	-	-	-	-
+RF-modules	reference	Project	90	reference/modules-and-versions.topic	reference	Modules and supported versions	A11	todo	-	-	-	-	-	-
+RF-packages	reference	Project	95	reference/packages-for-imports.topic	reference	Packages for imports	A00	generated	-	-	-	-	-	-
+RF-example	reference	Project	100	reference/station-example.topic	example	The station example	A11	todo	-	400	1000	-	-	-
+RF-glossary	reference	Project	110	reference/glossary.topic	reference	Glossary	A00	generated	-	-	-	-	-	-

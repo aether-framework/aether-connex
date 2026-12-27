@@ -1,0 +1,43 @@
+# Acronym, optionally followed by its spelled-out form.
+AC	the prefix of a diagnostic code
+ALPN	Application-Layer Protocol Negotiation
+API	application programming interface
+ASCII	American Standard Code for Information Interchange
+BOM	bill of materials
+CA	certificate authority
+CI	continuous integration
+CLI	command-line interface
+CPU	central processing unit
+DNS	Domain Name System
+HTML	Hypertext Markup Language
+HTTP	Hypertext Transfer Protocol
+I/O	input/output
+ID	identifier
+IDE	integrated development environment
+IDEA	the second word of the product name IntelliJ IDEA
+IO	input and output
+IP	Internet Protocol
+JAR	Java archive
+JDK	Java Development Kit
+JNI	Java Native Interface
+JSON	JavaScript Object Notation
+JVM	Java virtual machine
+NIO	the name of the Java package for channels and buffers
+OK	the common word
+PEM	privacy-enhanced mail, a text form for keys and certificates
+PKCS	Public Key Cryptography Standards
+PR	pull request
+RFC	request for comments
+SHA	Secure Hash Algorithm
+SNI	Server Name Indication
+SPI	service provider interface
+SSL	Secure Sockets Layer
+TCP	Transmission Control Protocol
+TLS	Transport Layer Security
+UI	user interface
+URI	uniform resource identifier
+URL	uniform resource locator
+UTF	Unicode Transformation Format
+UUID	universally unique identifier
+XML	Extensible Markup Language
+YAML	YAML Ain't Markup Language

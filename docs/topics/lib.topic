@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="lib" title="Library" is-library="true">
+    <snippet id="add-dependencies">
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <p>These blocks belong into the element <code>project</code> of your <path>pom.xml</path>. The first property makes Maven
+                    compile for Java %java%, which the library needs:</p>
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<properties>
+    <maven.compiler.release>%java%</maven.compiler.release>
+    <connex.version>%version%</connex.version>
+</properties>
+
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>%group%</groupId>
+            <artifactId>%bom%</artifactId>
+            <version>${connex.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>]]></code-block>
+                <p>The BOM sets the version of all artifacts, so the dependencies have none:</p>
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependencies>
+    <dependency>
+        <groupId>%group%</groupId>
+        <artifactId>%core%</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>%group%</groupId>
+        <artifactId>%testkit%</artifactId>
+        <scope>test</scope>
+    </dependency>
+</dependencies>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <p>This is a complete <path>build.gradle.kts</path> for Java %java%. If you have one already, add the dependencies to it:</p>
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[plugins {
+    java
+}
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(%java%)
+    }
+}
+
+dependencies {
+    implementation(
+        platform("%group%:%bom%:%version%")
+    )
+    implementation("%group%:%core%")
+    testImplementation(
+        "%group%:%testkit%"
+    )
+}]]></code-block>
+            </tab>
+        </tabs>
+    </snippet>
+    <snippet id="add-processor">
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <p>This block belongs into the element <code>project</code> of your <path>pom.xml</path>. If your file
+                    already has some of these elements, add only the missing ones to them:</p>
+                <code-block lang="xml" src="regions/set-up-the-annotation-processor-maven.xml"/>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <p>Add this block to your <path>build.gradle.kts</path>. The processor path needs the BOM a second time:</p>
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
+    annotationProcessor(
+        platform("%group%:%bom%:%version%")
+    )
+    annotationProcessor(
+        "%group%:%apt%"
+    )
+    annotationProcessor(
+        "%group%:%api-module%"
+    )
+}]]></code-block>
+            </tab>
+        </tabs>
+    </snippet>
+    <snippet id="add-log-provider">
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
+    <groupId>org.slf4j</groupId>
+    <artifactId>slf4j-simple</artifactId>
+    <version>%slf4j%</version>
+    <scope>runtime</scope>
+</dependency>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
+    runtimeOnly("org.slf4j:slf4j-simple:%slf4j%")
+}]]></code-block>
+            </tab>
+        </tabs>
+    </snippet>
+    <snippet id="add-test-engine">
+        <code-block lang="kotlin" ignore-vars="false"><![CDATA[dependencies {
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:%junit%")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:%junit%")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}]]></code-block>
+    </snippet>
+</topic>

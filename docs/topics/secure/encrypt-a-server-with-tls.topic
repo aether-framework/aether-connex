@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="encrypt-a-server-with-tls" title="Encrypt a server with TLS">
+    <link-summary id="summary">Give a server a key and a certificate, start TLS on every accepted connection, and check from outside that nothing travels in the clear.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Start TLS on every accepted connection, and install the protocol after it. <code>Connex.server</code> has no parameter for TLS, so
+        you write a Netty bootstrap, the builder that opens a port, yourself.</p>
+    <p>You replace one call and keep the rest:</p>
+    <table>
+        <tr><td>Your server without TLS</td><td>With TLS</td></tr>
+        <tr><td><code>Connex.server</code></td><td><code>SecureCollector</code>, a class that you write</td></tr>
+        <tr><td><code>StationProtocol.create()</code></td><td>the same table, with every phase marked <code>ENCRYPTED</code></td></tr>
+        <tr><td>packets, codecs, listeners, listener factory</td><td>unchanged</td></tr>
+    </table>
+    <p>This class prepares each connection of a collector (server) that receives readings from weather stations (clients). Netty
+        calls <code>initChannel</code> once for each accepted connection:</p>
+    <code-block lang="java" src="regions/encrypt-a-server-with-tls-channel.java"/>
+    <p>The order matters: <code>install</code> looks for the encryption and refuses the connection if it comes later. The stage
+        <code>tls</code> decides where encryption begins, here with the first byte. The <tooltip term="acceptor">acceptor</tooltip> is the end that accepts
+        connections, and <code>TO_ACCEPTOR</code> is the direction to it.</p>
+    <chapter title="Change all clients at the same time" id="change-all-clients">
+        <p>A client without TLS cannot connect any more. If you cannot update all clients together, open a second port for TLS, and close the
+            old one when nobody uses it.</p>
+    </chapter>
+    <chapter title="Add the module for encryption" id="add-the-module">
+        <p>The classes for TLS are in an artifact of their own. Netty's TLS handler comes with it. The version comes
+            from the BOM that <a href="install.topic">your build imports</a>:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
+    <groupId>%group%</groupId>
+    <artifactId>%crypto%</artifactId>
+</dependency>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[implementation(
+    "%group%:%crypto%"
+)]]></code-block>
+            </tab>
+        </tabs>
+    </chapter>
+    <chapter title="Load the key and the certificate" id="load-the-key">
+        <p>The server proves its name with a private key and a certificate chain: its own certificate first, then that of each issuer.
+            Java reads both from a PKCS12 file. It holds them under a name, the alias, behind one password:</p>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-key.java"/>
+        <p>Read the password from the environment or a secret store, not from the source code. Which file you need depends on
+            <a href="create-certificates-for-tests.topic" anchor="development-and-production">where the server runs</a>:</p>
+        <list>
+            <li><p>On your own machine, create <path>server.p12</path> with the tools of the JDK.</p></li>
+            <li><p>In production, convert the certificate that your authority delivers.</p></li>
+        </list>
+        <p>Authorities often deliver two text files in PEM format. This command turns them into one PKCS12 file with the alias
+            <code>server</code> and asks for a password:</p>
+        <code-block lang="shell">openssl pkcs12 -export -name server \
+  -in fullchain.pem -inkey privkey.pem -out server.p12</code-block>
+        <p>The stage keeps the key that it was created with. After a renewal, restart the server, or create a new stage and use it for
+            new connections.</p>
+    </chapter>
+    <chapter title="Require encryption in every phase" id="require-encryption">
+        <p>Write a class <code>SecureProtocol</code> that marks all phases with a security level. Your programs pass <code>ENCRYPTED</code>. If TLS is missing on one end, that end then refuses the
+            connection with <a href="diagnostic-codes.topic" anchor="ac3004"><code>AC3004</code></a> instead of sending tokens in the clear:</p>
+        <code-block lang="java" src="regions/how-encryption-fits-in-phases.java"/>
+        <p>The method <code>create</code> of the same class registers the packets as before:</p>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-protocol.java" collapsible="true" collapsed-title="SecureProtocol.create(level)"/>
+        <p>Your tests pass <code>PLAINTEXT</code>, because <a href="what-to-test-in-a-protocol.topic" anchor="encrypted-phases">the testkit
+            has no TLS</a>.</p>
+        <p><a href="how-encryption-fits-in.topic" anchor="security-level">The security level</a> checks the connection and does not encrypt it.</p>
+    </chapter>
+    <chapter title="Report failures in one line" id="report-failures">
+        <p>A failed handshake, in which both ends agree on keys, never reaches a listener. The last handler of the pipeline, the row of handlers
+            that Netty runs for each connection, reports it:</p>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-failures.java" collapsible="true" collapsed-title="ConnectionFailures.java" default-state="expanded"/>
+        <p>Take this class if you want one line with the reason, also for TLS. Take
+            <a href="handle-errors-in-listeners.topic" anchor="react-to-every-failure"><code>FailureLog</code></a> if you want your own mistakes with a stack
+            trace and only the words "TLS refused" for TLS.</p>
+        <warning><p>Write this line to your log, never the exception itself. If a station forgets TLS, the text of the exception contains the bytes
+            that it sent, and these are its login with the token.</p></warning>
+        <p>For an exception of your own code, for example from a codec, the line names only the class and the place in the code. The text of such
+            an exception can quote the packet, too.</p>
+        <p>Strangers can cause as many of these reports as they like, so limit their number too.</p>
+    </chapter>
+    <chapter title="Open the port" id="open-the-port">
+        <p>The class <code>SecureCollector</code> takes a <code>CollectorChannel</code> as <code>connections</code>:</p>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-server.java" collapsible="true" collapsed-title="SecureCollector.java" default-state="expanded"/>
+        <p><code>Transports.select()</code> picks the network transport that <code>Connex.server</code> would use.</p>
+    </chapter>
+    <chapter title="Start the server" id="start-the-server">
+        <p>This program puts the parts together. The packets and the listener <code>Collector</code> come from
+            <a href="station-example.topic">the station example</a>. For the imports, see
+            <a href="packages-for-imports.topic">packages for imports</a>:</p>
+        <code-block lang="java" src="regions/encrypt-a-server-with-tls-program.java"/>
+        <p>Set the environment variable <code>STOREPASS</code> to the password of the file, and pass the arguments <code>server.p12 4100</code>. The
+            program prints <code>Listening on port 4100</code>. Then let
+            <a href="connect-a-client-with-tls.topic" anchor="start-the-client">the station with TLS</a> report a reading.</p>
+        <p>The one known token stands in the code only to keep the example short. <a href="let-only-known-peers-in.topic" anchor="compare">Compare tokens safely</a> in
+            a real collector.</p>
+    </chapter>
+    <chapter title="Check it from outside" id="check-from-outside">
+        <p>Ask the running server for its certificate with <code>openssl</code>. The file <path>authority.crt</path> is the certificate of
+            the authority that signed yours:</p>
+        <code-block lang="shell">openssl s_client -connect localhost:4100 \
+  -CAfile authority.crt -verify_hostname localhost &lt;/dev/null</code-block>
+        <p>Among the lines that it prints, look for these two:</p>
+        <code-block lang="plain text">Verification: OK
+Verified peername: localhost</code-block>
+        <p>Then start the station without TLS from the station example. Its login reaches no listener, the connection closes, and the server
+            prints this line:</p>
+        <code-block lang="plain text">Refused: The peer did not send TLS</code-block>
+    </chapter>
+    <chapter title="Clients that do not finish the handshake" id="unfinished-handshakes">
+        <p>A client can connect and then send nothing. Netty closes such a connection after ten seconds, because the handshake
+            did not finish.</p>
+        <p>After the handshake no time limit applies. A client that is silent then stays connected until you close it. Give the login
+            <a href="put-a-server-on-the-internet.topic">a time limit of its own</a> before strangers can reach the port.</p>
+        <p>Only TLS 1.3 is accepted. A client that offers at most TLS 1.2 is refused during the handshake.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="start-tls-after-a-first-packet.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="encryption-problems.topic"/>
+        </category>
+    </seealso>
+</topic>

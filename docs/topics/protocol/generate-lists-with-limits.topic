@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="generate-lists-with-limits" title="Generate a codec for lists">
+    <link-summary id="summary">Annotate a list in a record with its largest number of elements, write the count before the elements, and refuse longer lists.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Put an <code>@Element</code> annotation on a <code>List</code> component. It states how many elements a peer can send and how each
+        one travels. This packet carries several readings of a weather station at once:</p>
+    <code-block lang="java" src="regions/generate-lists-with-limits-packet.java"/>
+    <p>One packet holds up to 60 temperatures and up to five warnings of at most 100 bytes each. The end that receives refuses more.</p>
+    <chapter title="Choose the annotation for the elements" id="choose-the-annotation">
+        <p>The type of the elements decides which of three annotations fits. Every one needs <code>maxElements</code>, and two of
+            them limit each element as well:</p>
+        <table>
+            <tr><td>Component</td><td>Annotation</td><td>Second value</td></tr>
+            <tr><td>list of numbers, <code>Boolean</code>, or enum constants</td><td><code>@Element</code></td>
+                <td><code>of</code>, the encoding of one element</td></tr>
+            <tr><td>list of <code>String</code></td><td><code>@Element.Texts</code></td>
+                <td><code>maxBytes</code>, for one text</td></tr>
+            <tr><td>list of <code>byte[]</code></td><td><code>@Element.ByteArrays</code></td>
+                <td><code>maxLength</code>, for one array</td></tr>
+        </table>
+        <p>The two limits multiply. Five warnings of 100 bytes make up to 500 bytes, and the whole packet has to fit into the
+            <a href="choose-limits.topic">maximum frame length</a>.</p>
+    </chapter>
+    <chapter title="Write the count, then the elements" id="write-the-count">
+        <p>On the wire, a list is its number of elements followed by the elements. The generated codec reads the number with
+            <code>readVarInt</code>, so write it with <code>writeVarInt</code>:</p>
+        <code-block lang="java" src="regions/generate-lists-with-limits-write.java"/>
+        <p>An empty list is a single 0. A list cannot hold <code>null</code>, and the constructor of the record already refuses it
+            through <code>List.copyOf</code>.</p>
+    </chapter>
+    <chapter title="Stop long lists at both ends" id="stop-long-lists">
+        <p>The receiving end checks the number before it reads an element or takes memory for one. A peer that announces
+            six warnings gets no further, and the connection closes with this violation:</p>
+        <code-block lang="plain text">AC2007 Component warnings of com.example.station.ReadingBatch
+accepts at most 5 elements, but 6 were announced.</code-block>
+        <p>Your own <code>write</code> method does not know the limit. That is why the constructor of <code>ReadingBatch</code> checks both
+            sizes and the length of each warning. A list that is too long then fails in the line that builds it, and not at the peer. If you
+            have more elements, send several packets.</p>
+        <p>Without the check, a warning of 101 bytes is sent, and the peer closes the connection with
+            <a href="diagnostic-codes.topic" anchor="ac2003">AC2003</a>.</p>
+    </chapter>
+    <chapter title="Check the codec" id="check-the-codec">
+        <p>Test with lists of every length, from empty to full:</p>
+        <code-block lang="java" src="regions/generate-lists-with-limits-test.java"/>
+        <p>A forgotten count, a wrong element encoding, and two lists in the wrong order all fail here. The full list also shows
+            that the annotation allows as many elements as you want to send.</p>
+    </chapter>
+    <chapter title="Know which collections need a codec by hand" id="by-hand">
+        <p>Declare the component as <code>java.util.List</code> itself. An array, a <code>Set</code>, an <code>ArrayList</code>, or a list of
+            lists stops the build with <a href="diagnostic-codes.topic" anchor="ac5003">AC5003</a>. For the first three, a list in
+            the record and a conversion in your own code are often enough.</p>
+        <p>Maps and lists of records have no annotation at all, and lists in lists are refused. For such a packet, leave out
+            <code>@PacketType</code> and <a href="send-lists-maps-and-optional-values.topic">combine codecs by hand</a>. All other packets of the protocol can
+            stay generated.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="generate-a-codec-from-a-record.topic"/>
+            <a href="send-data-larger-than-a-frame.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="annotations.topic"/>
+        </category>
+    </seealso>
+</topic>

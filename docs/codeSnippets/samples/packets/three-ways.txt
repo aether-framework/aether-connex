@@ -1,0 +1,5 @@
+0a              frame length 10
+05              packet id 5
+ac 02           number 300
+f9 01           tenthsOfDegree -125
+04 72 6f 6f 66  sensor "roof"

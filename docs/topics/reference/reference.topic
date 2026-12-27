@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="reference" title="Reference">
+    <link-summary id="summary">Look things up: diagnostic codes, encodings, limits, the wire format, annotations, modules, and the complete weather station example.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Reference</title>
+        <description>Look up a code, a limit, an encoding, or the package of a class.</description>
+        <spotlight>
+            <a href="diagnostic-codes.topic" type="search"
+               summary="Every AC number with its message, its meaning, and the cure.">Diagnostic codes</a>
+            <a href="station-example.topic" type="start"
+               summary="The complete protocol, both programs, and what they print.">The station example</a>
+        </spotlight>
+        <primary>
+            <title>Data in a packet</title>
+            <a href="buffer-reads-and-writes.topic" summary="Every read and write with its bytes, range, and codes.">Reads and writes</a>
+            <a href="built-in-codecs.topic" summary="Ready codecs for values, lists, maps, and records.">Built-in codecs</a>
+            <a href="annotations.topic" summary="Which annotation fits which Java type.">Annotations</a>
+            <a href="schema-file-format.topic" summary="Every declaration of a schema file and its mistakes.">Schema files</a>
+        </primary>
+        <misc>
+            <links narrow="true">
+                <group>
+                    <title>Numbers, bytes, and switches</title>
+                    <a href="limits-and-defaults.topic" summary="All limits, threads, and waiting times.">Limits and defaults</a>
+                    <a href="wire-format.topic" summary="The exact bytes, for a client in another language.">Wire format</a>
+                    <a href="system-properties-and-loggers.topic" summary="Switches of the JVM and names for your log.">Properties and loggers</a>
+                </group>
+                <group>
+                    <title>Names and versions</title>
+                    <a href="modules-and-versions.topic" summary="Which artifact you need, and which Java and Netty.">Modules and versions</a>
+                    <a href="packages-for-imports.topic" summary="The import of every class in the samples.">Packages for imports</a>
+                    <a href="glossary.topic" summary="The words of this documentation, each with one definition.">Glossary</a>
+                </group>
+            </links>
+        </misc>
+    </section-starting-page>
+</topic>

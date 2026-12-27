@@ -1,0 +1,3 @@
+02                 severity: STORM is constant number 2
+05 42 c3 b6 65 6e  text: 5 bytes for the 4 characters of "Böen"
+02 5a 17           signature: 2 bytes

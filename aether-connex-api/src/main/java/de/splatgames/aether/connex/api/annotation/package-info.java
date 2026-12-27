@@ -14,6 +14,18 @@
  * runtime: every type in this package is retained in source only, so it is a statement a
  * compilation round reads and a compiled packet carries no trace of.
  *
+ * <h2>Who reads it</h2>
+ *
+ * <p>The annotation processor in {@code aether-connex-apt} reads every annotation here. Put it on the
+ * processor path of the compilation (for Maven, under {@code annotationProcessorPaths} of the
+ * {@code maven-compiler-plugin}). For each packet it generates the read half of the codec, and for
+ * each {@link de.splatgames.aether.connex.api.annotation.ListenerAdapter} an adapter class; it
+ * refuses what these annotations cannot say by themselves - a maximum out of range, a read that
+ * cannot produce the field's type, a packet the generated class cannot see - with an {@code AC5xxx}
+ * number at the declaration. The packet's own {@code write} and its line in the
+ * {@code PacketRegistry} stay handwritten, and nothing compares that {@code write} with the
+ * annotations: a round-trip test is what catches two fields written in the wrong order.
+ *
  * <h2>The maximum is what this package is for</h2>
  *
  * <p>Every element bounding a variable-length read is mandatory and has no default, so a field that

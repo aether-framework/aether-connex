@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="connections" title="Run servers and clients">
+    <link-summary id="summary">Open and close connections, send packets and wait for answers, notice lost peers, and fit Connex into your threads and Netty setup.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Run servers and clients</title>
+        <description>Open connections, exchange packets, and handle peers that are slow, silent, or gone.</description>
+        <spotlight>
+            <a href="start-and-stop-a-server.topic" type="start"
+               summary="Open a port, and stop so that the last packets still leave.">Start and stop a server</a>
+            <a href="which-thread-runs-your-code.topic" type="learn"
+               summary="Where you can wait, and where all connections would wait with you.">Which thread runs your code</a>
+        </spotlight>
+        <primary>
+            <title>What do you want to do?</title>
+            <a href="connect-a-client.topic" summary="Log in with a time limit, and see what happens if nobody answers."/>
+            <a href="write-listeners-with-state.topic" summary="Remember who is at the other end."/>
+            <a href="wait-for-an-answer.topic" summary="Get the reply back to the code that asked."/>
+            <a href="send-to-many-connections.topic" summary="Reach all peers, or one by its name."/>
+            <a href="close-and-notice-a-close.topic" summary="Say goodbye, and learn that the peer is gone."/>
+            <a href="detect-a-silent-peer.topic" summary="Notice a peer that lost its power or its network."/>
+            <a href="reconnect-after-a-lost-connection.topic" summary="Come back after a loss, and send what was missed."/>
+            <a href="connection-problems.topic" summary="It closes, it hangs, or nothing arrives."/>
+        </primary>
+        <misc>
+            <links narrow="true">
+                <group>
+                    <title>Packets and load</title>
+                    <a href="send-packets.topic" summary="Order, threads, and packets that cannot be sent."/>
+                    <a href="run-slow-work-off-the-event-loop.topic" summary="Call a database from a listener."/>
+                    <a href="when-packets-arrive-too-fast.topic" summary="What happens when one end cannot keep up."/>
+                </group>
+                <group>
+                    <title>Netty</title>
+                    <a href="use-your-own-netty-bootstrap.topic" summary="Socket options, shared threads, and TLS."/>
+                    <a href="add-your-own-netty-handler.topic" summary="Where your handler goes in the pipeline."/>
+                    <a href="hand-a-connection-to-another-protocol.topic" summary="Log in with Connex, then speak something else."/>
+                    <a href="use-a-native-transport.topic" summary="Run on epoll or another native transport."/>
+                    <a href="write-a-transport-driver.topic" summary="Add a transport that Connex does not know."/>
+                </group>
+            </links>
+        </misc>
+    </section-starting-page>
+</topic>

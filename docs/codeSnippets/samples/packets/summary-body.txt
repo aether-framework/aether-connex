@@ -1,0 +1,8 @@
+02            readings: 2 elements
+01 f9 01      reading 1, -12.5 degrees
+02 50         reading 2, 4.0 degrees
+02            batteryPercent: 2 entries
+00 50         AIR, 80
+02 37         WIND, 55
+01            remark: present
+03 69 63 65   "ice", 3 bytes

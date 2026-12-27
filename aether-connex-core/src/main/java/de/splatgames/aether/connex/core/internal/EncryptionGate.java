@@ -13,6 +13,7 @@ import io.netty.handler.ssl.SslHandler;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -185,6 +186,32 @@ public final class EncryptionGate {
         }
         final List<String> names = pipeline.names();
         return names.indexOf(ssl.name()) < names.indexOf(frameDecoder.name());
+    }
+
+    /**
+     * Returns whether the pipeline, before a protocol is installed into it, already holds a handler
+     * that refuses anything which is not a TLS record - an {@link SslHandler}, or the
+     * {@code SslClientHelloHandler} a {@code SniHandler} is built on.
+     *
+     * <p>Asked by the install, which adds the framing layer behind everything the pipeline already
+     * holds, so any such handler is ahead of it and every frame the connection will ever exchange
+     * travels protected. That is a connection encrypted from its first byte, and it has no
+     * plaintext prologue to record. {@code OptionalSslHandler} does not count, for the reason given
+     * under {@link #handlerAtHandoverSlotProtects}: it lets a peer that starts no TLS go on in the
+     * clear.
+     *
+     * @param pipeline the pipeline of a channel no protocol has been installed into yet
+     * @return whether a handler in it refuses anything that is not a TLS record
+     * @throws NullPointerException if the pipeline is {@code null}
+     */
+    public static boolean protectedBeforeInstall(final @NotNull ChannelPipeline pipeline) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        for (final Map.Entry<String, ChannelHandler> entry : pipeline) {
+            if (refusesAnythingThatIsNotATlsRecord(entry.getValue())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

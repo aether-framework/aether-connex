@@ -1,0 +1,5 @@
+north-pier, reading 1: -9.8 degrees
+north-pier, reading 2: -10.4 degrees
+north-pier, reading 3: -11.1 degrees
+north-pier, reading 4: -11.9 degrees
+north-pier, reading 5: -12.5 degrees

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="compress-packets" title="Compress packets">
+    <link-summary id="summary">Make long packets smaller with a Netty handler around CompressionStage, with the same threshold and limits on both ends.</link-summary>
+    <web-summary rel="summary"/>
+    <p>If single packets are long, such as the report of a whole day, put a handler around <code>CompressionStage</code> into the pipeline of both ends.
+        Connex does not install it. This first half of the handler compresses what one end sends:</p>
+    <code-block lang="java" src="regions/compress-packets-write.java" collapsible="true" collapsed-title="CompressionHandler.java" default-state="expanded"/>
+    <p>In this example, a weather station (client) sends reports to its collector (server). Many short packets do not get smaller, because each one
+        is compressed alone. The algorithm is Zstandard.</p>
+    <chapter title="Add the module for compression" id="add-the-module">
+        <p>The class <code>CompressionStage</code> is in an artifact of its own, which brings the Zstandard library for the common systems:</p>
+        <tabs group="build-tool">
+            <tab title="Maven" group-key="maven">
+                <code-block lang="xml" ignore-vars="false"><![CDATA[<dependency>
+    <groupId>%group%</groupId>
+    <artifactId>%compression%</artifactId>
+</dependency>]]></code-block>
+            </tab>
+            <tab title="Gradle" group-key="gradle">
+                <code-block lang="kotlin" ignore-vars="false"><![CDATA[implementation(
+    "%group%:%compression%"
+)]]></code-block>
+            </tab>
+        </tabs>
+    </chapter>
+    <chapter title="Read compressed packets" id="read-compressed-packets">
+        <p>The second half belongs to the same class and decompresses what arrives. A peer can send broken data on purpose, and the stage then only
+            throws. Closing the connection is the job of the handler:</p>
+        <code-block lang="java" src="regions/compress-packets-read.java"/>
+        <p>Keep all three parts of the refusal. One read from the network can contain several packets, and without the field
+            <code>refused</code> those behind the broken one would still reach your listener.</p>
+    </chapter>
+    <chapter title="Choose the threshold and the limits" id="choose-the-limits">
+        <p>Three numbers belong together:</p>
+        <code-block lang="java" src="regions/compress-packets-limits.java"/>
+        <p>The first must be equal on both ends. The other two protect the end that receives:</p>
+        <deflist type="medium">
+            <def title="THRESHOLD" id="threshold"><p>Packets with fewer bytes travel uncompressed. If the ends differ, a packet
+                with a length between the two values closes the connection with
+                <a href="diagnostic-codes.topic" anchor="ac3002"><code>AC3002</code></a>.</p></def>
+            <def title="MAX_PACKET_LENGTH" id="max-packet-length"><p>The largest packet after decompression. A few bytes from a peer can make
+                your program reserve this much memory, so set it to the size of your largest real packet.</p></def>
+            <def title="MAX_FRAME_LENGTH" id="max-frame-length"><p>The largest packet on the wire, which you pass to
+                <code>ConnexChannel</code>. Data that cannot be compressed gets a little longer, so this limit must be higher.</p></def>
+        </deflist>
+        <p>A packet beyond the second limit is refused with <code>AC3000</code>, before any memory is reserved for it. The highest value
+            that the stage takes is 2,088,988 bytes. Your own end refuses to send a longer packet and closes the connection. For more data, <a href="send-data-larger-than-a-frame.topic">send several packets</a>.</p>
+    </chapter>
+    <chapter title="Install the handler" id="install-the-handler">
+        <p>Compression needs a bootstrap of your own, because <code>Connex.server</code> and <code>Connex.client</code> have no parameter for
+            it. Install the protocol, and put the handler at the place that Connex keeps free for your own handlers,
+            <code>PipelineSlots.USER_HANDLER</code>:</p>
+        <code-block lang="java" src="regions/compress-packets-install.java"/>
+        <p>Call it on both ends where <a href="use-your-own-netty-bootstrap.topic">your bootstrap</a> would call
+            <code>install</code>. The class <code>ConnectionFailures</code> reports a refusal and comes from
+            <a href="encrypt-a-server-with-tls.topic" anchor="report-failures">the server with TLS</a>.</p>
+        <p>With TLS, hand the connection over first, as always. This slot lies inside the encryption, so packets are compressed first and
+            encrypted afterwards.</p>
+    </chapter>
+    <chapter title="Begin at the same packet" id="begin-at-the-same-packet">
+        <p>Both ends must begin behind the same packet, and a phase change marks such a place. The collector (server) begins after its
+            last uncompressed packet, and the station begins when it receives it:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/compress-packets-collector.java" collapsible="true" collapsed-title="ReportCollector.java" default-state="expanded"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/compress-packets-station.java"/>
+            </tab>
+        </tabs>
+        <p><code>beginAfter</code> sends <code>LoginAccepted</code> uncompressed and begins in the same task of the event loop. No packet of the
+            station can arrive between the two. The field <code>decided</code> allows one login for each connection.</p>
+        <p>Begin after the login, not before it. Suppose one packet contains a secret and also text that a stranger chose. Its compressed
+            length then tells something about the secret, even under TLS.</p>
+    </chapter>
+    <chapter title="If the login runs off the event loop" id="offloaded-login">
+        <p>A login that waits for a database belongs into <a href="run-slow-work-off-the-event-loop.topic" anchor="leave-an-offloaded-phase">an offloaded phase</a>. The
+            collector then moves first and answers in the new phase. The station moves when the answer arrives:</p>
+        <tabs group="end">
+            <tab title="Server" group-key="server">
+                <code-block lang="java" src="regions/compress-packets-offloaded.java"/>
+            </tab>
+            <tab title="Client" group-key="client">
+                <code-block lang="java" src="regions/compress-packets-offloaded-station.java"/>
+            </tab>
+        </tabs>
+        <p>The station keeps its <code>login</code> on the event loop, so both of its calls take effect before the next packet is read. The method for
+            the table takes the mode as a parameter: the collector passes <code>ORDERED_OFFLOAD</code>, the station <code>EVENT_LOOP</code>.</p>
+        <p>Register <code>LoginAccepted</code> in both phases with the same id, because the station is still in <code>login</code> when it reads
+            the answer:</p>
+        <code-block lang="java" src="regions/compress-packets-offloaded-table.java" collapsible="true" collapsed-title="The table with an offloaded login"/>
+        <p>In the other order, a fast station can send its report before the collector has moved, and the connection closes. Such a mistake shows
+            only sometimes, so repeat the login a few hundred times in a test.</p>
+    </chapter>
+    <chapter title="Check that packets get smaller" id="check-the-size">
+        <p>This test sends 4,000 bytes through the handler and back. The assertions come from AssertJ, and <code>EmbeddedChannel</code> is
+            Netty's channel for tests:</p>
+        <code-block lang="java" src="regions/compress-packets-check.java"/>
+        <p>Create one <code>CompressionStage</code> when your program starts. The Zstandard library unpacks itself into the temporary
+            directory. In a container without a writable one, the first stage fails. You want to see that at the start, not at the
+            first client.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="add-your-own-netty-handler.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="choose-limits.topic"/>
+            <a href="encryption-problems.topic"/>
+        </category>
+    </seealso>
+</topic>

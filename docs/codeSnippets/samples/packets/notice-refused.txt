@@ -1,0 +1,2 @@
+AC2003 The peer declared a string of 201 bytes, and this read accepts 200 at most.
+AC2006 Ordinal 3 names no constant of Severity, which declares 3.

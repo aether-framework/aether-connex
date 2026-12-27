@@ -26,6 +26,13 @@ class DiagnosticsCatalogTest {
     }
 
     @Test
+    void theCatalogLeavesTheBandOfTheApplicationsFree() {
+        assertThat(codesDeclaredBy(Diagnostics.class))
+                .isNotEmpty()
+                .allSatisfy(code -> assertThat(code.number()).isLessThan(9000));
+    }
+
+    @Test
     void theCheckReportsACatalogThatSpendsOneNumberTwice() {
         assertThat(duplicatesIn(CatalogWithADuplicate.class))
                 .singleElement()

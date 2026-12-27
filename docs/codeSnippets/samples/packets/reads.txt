@@ -1,0 +1,8 @@
+bytes of one read               the listener gets
+04 01 01                        nothing yet
+f9 01                           reading 1
+04 01 01 f9 01 04 01 02 f7 01   reading 1, reading 2
+04                              nothing yet
+01                              nothing yet
+01 f9 01 04 01                  reading 1
+02 f7 01                        reading 2

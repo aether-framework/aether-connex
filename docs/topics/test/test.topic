@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="test" title="Test and diagnose">
+    <link-summary id="summary">Test both ends of your protocol in JUnit, and find out why a packet did not arrive or a connection closed.</link-summary>
+    <web-summary rel="summary"/>
+    <section-starting-page>
+        <title>Test and diagnose</title>
+        <description>Prove that your protocol works and that strangers get nowhere, and find out what happened when it does not.</description>
+        <spotlight>
+            <a href="test-a-conversation-without-a-socket.topic" type="start" summary="Run both ends in one JUnit test, without a port.">Test your first conversation</a>
+            <a href="find-out-why-a-packet-did-not-arrive.topic" type="search" summary="Your listener is not called: where to look, in which order.">A packet did not arrive</a>
+        </spotlight>
+        <primary>
+            <title>Test</title>
+            <a href="what-to-test-in-a-protocol.topic" summary="Which test finds which mistake."/>
+            <a href="test-that-a-packet-is-refused.topic" summary="Prove that a peer without a login is disconnected."/>
+            <a href="test-a-codec-with-generated-values.topic" summary="Find swapped or forgotten fields."/>
+            <a href="test-over-a-real-connection.topic" summary="When threads or the network matter."/>
+            <a href="find-a-buffer-leak.topic" summary="Check that your own Netty handler releases its memory."/>
+        </primary>
+        <secondary>
+            <title>Diagnose</title>
+            <a href="runtime-problems-and-fixes.topic" summary="Look up a message or an AC code from your log."/>
+            <a href="print-a-protocol-and-a-connection.topic" summary="See the packet table and the phase of a connection."/>
+            <a href="log-refusals-and-blocked-threads.topic" summary="See in production who was refused, and why."/>
+            <a href="handle-errors-in-listeners.topic" summary="What happens when your code throws."/>
+            <a href="measure-a-server.topic" summary="Count connections, packets, and refusals."/>
+        </secondary>
+    </section-starting-page>
+</topic>

@@ -1,0 +1,14 @@
+# Discouraged term, then the one word the site uses.
+discouraged	preferred
+packet handler	listener
+message handler	listener
+serializer	codec
+deserializer	codec
+connection state	phase
+protocol state	phase
+opcode	packet id
+message id	packet id
+error code	diagnostic code
+packet type id	packet id
+frame limit	maximum frame length
+IDL	schema file

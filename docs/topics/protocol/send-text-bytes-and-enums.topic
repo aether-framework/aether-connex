@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="send-text-bytes-and-enums" title="Send text, bytes, and enum values">
+    <link-summary id="summary">Send text, byte arrays, and enum values with a limit that counts bytes, and see what a longer or unknown value does on both ends.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Give every text and every byte array a maximum in bytes, because without one the code does not compile. Plan four bytes for each
+        character, so 64 for a name of 16. Here, a collector (server) sends a station (client) a notice with a signature of at most 64
+        bytes:</p>
+    <code-block lang="java" src="regions/send-text-bytes-and-enums-packet.java"/>
+    <p>An empty text or array is valid and takes one byte, its length of zero. <code>null</code> cannot be sent. Use an
+        <a href="send-lists-maps-and-optional-values.topic">optional value</a> for something that can be missing. The rest of the class, the listener, and the
+        registration look as in <a href="write-a-packet-and-its-codec.topic">Write a packet and its codec</a>.</p>
+    <chapter title="The maximum counts bytes" id="maximum-counts-bytes">
+        <p>Text travels as UTF-8, where a character takes one to four bytes. A name of 16 characters can therefore break a limit of
+            16. <code>String.length()</code> does not help: it counts <code>ö</code> as one, and <code>ö</code> takes two bytes.</p>
+        <p>These texts show the difference:</p>
+        <code-block lang="plain text" src="samples/packets/text-lengths.txt"/>
+        <p>If your form allows 50 characters, 200 bytes are enough for ordinary text of any language. Some characters, such as combined emojis,
+            consist of several and need more. So let the form check the bytes, too.</p>
+        <p>The maximum does not count characters: a peer can send 200 plain letters. If 50 is a rule, count with <code>codePointCount</code> after reading, and refuse with
+            <a href="read-untrusted-data-in-a-codec.topic" anchor="refuse-with-the-right-exception">a <code>ProtocolViolationException</code></a>.</p>
+    </chapter>
+    <chapter title="Refuse a longer value before you send it" id="check-before-sending">
+        <p>The maximum works only on the end that reads. <code>writeString</code> and <code>writeByteArray</code> have none, so a
+            notice that is too long would leave your program and be refused by the peer. Check it in the constructor
+            of the record:</p>
+        <code-block lang="java" src="regions/send-text-bytes-and-enums-check.java"/>
+        <p>The mistake then shows up in the line that creates the notice, before anything is sent.</p>
+        <p>Do not shorten a text with <code>substring</code> at an arbitrary place. It can cut an emoji in half, and <code>writeString</code> refuses
+            such a text with an <code>IllegalArgumentException</code>.</p>
+        <p>A record compares an array by identity. Two notices with the same signature are not equal, unless you write
+            <code>equals</code> yourself.</p>
+    </chapter>
+    <chapter title="What a peer can send you" id="what-a-peer-can-send">
+        <p>The announced length is compared with the maximum before any memory is reserved. These values close the connection,
+            and the listener is not called:</p>
+        <table>
+            <tr><td>The peer sends</td><td>Code</td></tr>
+            <tr><td>a text or an array over the maximum</td><td><a href="diagnostic-codes.topic" anchor="ac2003"><code>AC2003</code></a></td></tr>
+            <tr><td>a length, but fewer bytes than that</td><td><a href="diagnostic-codes.topic" anchor="ac2004"><code>AC2004</code></a></td></tr>
+            <tr><td>text that is not valid UTF-8</td><td><a href="diagnostic-codes.topic" anchor="ac2005"><code>AC2005</code></a></td></tr>
+            <tr><td>a number that no enum constant has</td><td><a href="diagnostic-codes.topic" anchor="ac2006"><code>AC2006</code></a></td></tr>
+        </table>
+        <p>The message names the length and the maximum. For a notice with one byte too many it says:</p>
+        <code-block lang="plain text">AC2003 The peer declared a string of 201 bytes, and this read
+accepts 200 at most.</code-block>
+        <p>A valid text can still hold line breaks or control characters. Check the content in your listener before you show it or
+            write it to a log.</p>
+    </chapter>
+    <chapter title="Enum values are positions" id="enum-values">
+        <p><code>writeEnum</code> sends the position of the constant in the source, counted from zero, and not its name:</p>
+        <code-block lang="java" src="regions/send-text-bytes-and-enums-severity.java"/>
+        <p>So the notice "Böen" with severity <code>STORM</code> starts with a 2:</p>
+        <code-block lang="plain text" src="samples/packets/notice-body.txt"/>
+        <warning><p>Never reorder or remove constants of an enum that is sent. An older peer can then read a different constant, and
+            no check notices it.</p></warning>
+        <p>Add new constants at the end. A peer that does not know them yet refuses them with <code>AC2006</code>, so update both ends
+            before you send one. <a href="change-a-protocol-safely.topic">Change a protocol that is in use</a> covers the order of such an
+            update.</p>
+    </chapter>
+    <chapter title="Check the limit" id="check-the-limit">
+        <p>The first half sends the longest text through the codec. The second shows that one byte more is refused before it is
+            sent. The letter <code>ö</code> takes two bytes:</p>
+        <code-block lang="java" src="regions/send-text-bytes-and-enums-test.java"/>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="choose-limits.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="generate-a-codec-from-a-record.topic"/>
+        </category>
+        <category ref="reference">
+            <a href="buffer-reads-and-writes.topic"/>
+        </category>
+    </seealso>
+</topic>

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="connection-problems" title="Connection problems and fixes">
+    <link-summary id="summary">A connection closes for no visible reason, nothing arrives, the port is in use, or the program does not end: causes, checks, and fixes.</link-summary>
+    <web-summary rel="summary"/>
+    <p>If the connection closes and you do not know why, start with the first entry. If you have a message, look for its text in the headings.</p>
+    <chapter title="The connection closes and I do not know why" id="closes-without-a-reason">
+        <p>The reason is in the log of the end that closed. The other end sees only the close. Look at the logs of both programs.</p>
+        <p>First make sure that there is a log. Connex writes to SLF4J and brings no logging library.
+            <a href="install.topic" anchor="logging">Add one</a> such as <code>slf4j-simple</code>, or the messages can be lost.</p>
+        <table>
+            <tr><td>The log contains</td><td>Cause</td><td>Fix</td></tr>
+            <tr><td><code>registers no id for</code>, at the sender</td><td>The sender is in another phase, or the packet is registered for the other direction</td>
+                <td>Wait for the login before you send, and call <code>enterPhase</code></td></tr>
+            <tr><td><code>A frame carries at most</code>, at the sender</td><td>The packet is longer than the maximum frame length</td>
+                <td>Send less, or raise the maximum on both ends</td></tr>
+            <tr><td><code>AC4010</code>, at the receiver</td><td>The receiver is in another phase, or its table has no such packet</td>
+                <td>Change the phase on both ends at the same packet, and use the same table</td></tr>
+            <tr><td><code>AC2011</code>, at the receiver</td><td>The receiver has a smaller maximum frame length than the sender</td>
+                <td>Use the same maximum on both ends</td></tr>
+            <tr><td><code>AC2003</code>, at the receiver</td><td>A text or byte array is longer than the codec allows</td>
+                <td>Check the length before you send</td></tr>
+            <tr><td><code>AC2004</code> or <code>AC4011</code>, at the receiver</td><td><code>write</code> and the codec do not match, or the two programs have
+                different versions of the packet</td><td>Compare them field by field</td></tr>
+            <tr><td>An exception of your own</td><td>Your listener or codec threw at the receiver, or <code>write</code> threw at the sender</td>
+                <td><a href="handle-errors-in-listeners.topic">Catch it in the listener</a>, or correct the packet</td></tr>
+            <tr><td><code>Connection reset</code></td><td>The other program ended or crashed, or the network failed</td>
+                <td>Look at the log of the other program</td></tr>
+        </table>
+        <p>If neither log has an entry, your code called <code>close()</code>, or a program ended normally. A wrong token is the usual case. A second login under
+            <a href="send-to-many-connections.topic" anchor="same-name">a name in use</a> can look the same.</p>
+        <p><a href="runtime-problems-and-fixes.topic">Refused packets and log messages</a> explains each of these messages.</p>
+        <p><a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> goes through the
+            steps in order.</p>
+    </chapter>
+    <chapter title="It connects, and then nothing happens" id="nothing-happens">
+        <p>An open connection only proves that something listens on the port. Check these causes in order:</p>
+        <list type="decimal">
+            <li><p>Nobody has sent anything, because each end waits for the other. Let the client speak first, and print a line
+                in the listener of the server.</p></li>
+            <li><p>The connection has already closed, and your packet was discarded without a message. Register
+                <code>onClose</code> on both ends and print a line there.</p></li>
+            <li><p>The packet arrives and the listener does not answer. Print a line in the listener method.</p></li>
+            <li><p>A listener blocks the thread that serves the connection. <a href="connection-problems.topic" anchor="waiting-in-a-listener">A wait in a
+                listener</a> has an entry of its own with the check.</p></li>
+            <li><p>Another program listens on this port. Compare the port with the <code>localAddress()</code> of your server.</p></li>
+        </list>
+        <p>If none of these fits, the phase can drop the packet without a word, or a frame is not complete.
+            <a href="find-out-why-a-packet-did-not-arrive.topic" anchor="the-connection-stayed-open">Find out where the packet is</a> shows how to see that.</p></chapter>
+    <chapter title="A TimeoutException, although the peer answers" id="waiting-in-a-listener">
+        <p>You wait for the answer in a listener, with <code>get()</code> or <code>join()</code>. The waiting thread is the one that receives the
+            answer, so the answer is handled only after the wait has failed.</p>
+        <p>To check this, print <code>Thread.currentThread().getName()</code> before the wait. If the name contains <code>EventLoop</code>, this
+            is the cause. Continue with <a href="wait-for-an-answer.topic" anchor="never-wait-in-a-listener"><code>thenAccept</code></a> instead of
+            waiting.</p>
+        <p>For slow work such as a database call, <a href="run-slow-work-off-the-event-loop.topic">use an offloaded
+            phase</a>. In its listeners, call
+            <code>requestPhase</code> instead of <code>enterPhase</code>.</p>
+    </chapter>
+    <chapter title="Connection refused" id="connection-refused">
+        <p>The machine answered, and no program listens on this address and port. The server is not running, uses another port, or listens on
+            another address. A server that was opened on <code>127.0.0.1</code> cannot be reached from another machine or from outside its
+            container.</p>
+        <p>To check this, print <code>localAddress()</code> of the server. For all addresses of the machine, open it with
+            <a href="start-and-stop-a-server.topic" anchor="choose-the-address"><code>new InetSocketAddress(port)</code></a>. If the server
+            is only restarting, let the client <a href="reconnect-after-a-lost-connection.topic">try again later</a>.</p>
+    </chapter>
+    <chapter title="connection timed out after 30000 ms: connecting hangs and then fails" id="connect-hangs">
+        <p>Nothing answers at that address. Usually, a firewall drops the packets, or the address belongs to no running machine. A wrong port
+            alone does not cause this, because it is refused at once.</p>
+        <p>To check this, connect from the server's own machine. If that works, the network between the two is the cause. The 30 seconds
+            can be changed only with <a href="use-your-own-netty-bootstrap.topic">your own bootstrap</a>.</p>
+    </chapter>
+    <chapter title="UnknownHostException" id="unknown-host">
+        <p>The name of the server has no address. The message contains the name, so look for a typing error first. If the name is right, the
+            machine cannot reach its name server, or the name is known only in another network.</p>
+    </chapter>
+    <chapter title="Address already in use" id="address-in-use">
+        <p>Another program has the port, often an earlier run of your own server that is still alive. On Linux, <code>ss -ltnp</code> lists
+            the ports with their programs. Stop the old program, or choose another port.</p>
+        <p>In tests, use port 0. Then the operating system picks a free port, and tests that run at the same time do not meet.</p>
+    </chapter>
+    <chapter title="Connection reset" id="connection-reset">
+        <p>The peer ended the connection without closing it in the normal way. Its program was stopped, or it closed while data was still on its way
+            to it. The text can be longer, for example <code>Connection reset by peer</code>.</p>
+        <p>For your program this is a close like any other: <code>onClose</code> runs, and other connections go on. On a public server, such
+            entries are normal, since phones lose their network and scanners try ports. If one of your own clients causes them, look at its log
+            for the reason why it ended.</p>
+    </chapter>
+    <chapter title="The peer is gone and onClose does not run" id="onclose-does-not-run">
+        <p>The peer lost its power or its network, so nobody closed the connection. Your end cannot tell this from a peer that has
+            nothing to say. To check this, stop the peer's program normally: then <code>onClose</code> runs at once.</p>
+        <p>The fix is <a href="detect-a-silent-peer.topic">a sign of life from both ends</a> and a limit for silence.</p>
+    </chapter>
+    <chapter title="This connection has nothing to send through" id="nothing-to-send-through">
+        <p>An <code>IllegalStateException</code> with this text means that <code>send</code> was called in the listener factory or in the constructor of a
+            listener. The connection is not ready there.</p>
+        <p>In a client, send after <code>Connex.client</code> has returned. In a server, answer in the first listener method. The
+            page on <a href="write-listeners-with-state.topic" anchor="traps">state for each connection</a> lists what is allowed
+            in the factory.</p>
+    </chapter>
+    <chapter title="The program does not end" id="does-not-end">
+        <p>An open server or an open client keeps the Java process alive. So does an <code>ExecutorService</code> of your own, for example the
+            timer of a heartbeat. To see which one it is, run <code>jstack</code> with the process id and look for threads without the
+            word <code>daemon</code>.</p>
+        <p>Close every client in a <code>finally</code> block, and close the server and your executors when the program stops. The threads then
+            end within a few seconds.</p>
+    </chapter>
+    <chapter title="The last packet never arrives" id="last-packet-lost">
+        <p>The program ended before the packet had left. Both <code>send</code> and <code>close()</code> return before their work is done, so
+            <code>System.exit</code> right after them cuts it off.</p>
+        <p>Wait for <code>onClose</code> with a time limit before the program ends, as in
+            <a href="start-and-stop-a-server.topic" anchor="stop">Stop without losing the last packets</a>. If the packet must not be lost at all,
+            let the peer confirm it.</p>
+    </chapter>
+    <seealso>
+        <category ref="reference">
+            <a href="diagnostic-codes.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="log-refusals-and-blocked-threads.topic"/>
+        </category>
+    </seealso>
+</topic>

@@ -4,6 +4,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.event.Level;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -116,6 +119,32 @@ public final class RecordedLogs implements AutoCloseable {
             active.kept.add(new Line(loggerName, level, message, thrown));
         }
         return true;
+    }
+
+    // What the provider printed for WARN and ERROR lines no capture covers - Netty's own among them -
+    // while the action ran. Printed to the real sink afterwards as well, so a leak report another
+    // thread wrote in that window is still seen in the build output.
+    public static @NotNull String uncoveredWarningsWhile(final @NotNull ThrowingAction action) throws Exception {
+        Objects.requireNonNull(action, "action");
+        final PrintStream original = RecordingLogger.sink;
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        final PrintStream diverted = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        RecordingLogger.sink = diverted;
+        try {
+            action.run();
+        } finally {
+            RecordingLogger.sink = original;
+            diverted.flush();
+        }
+        final String printed = bytes.toString(StandardCharsets.UTF_8);
+        original.print(printed);
+        return printed;
+    }
+
+    @FunctionalInterface
+    public interface ThrowingAction {
+
+        void run() throws Exception;
     }
 
     public @NotNull List<Line> lines() {

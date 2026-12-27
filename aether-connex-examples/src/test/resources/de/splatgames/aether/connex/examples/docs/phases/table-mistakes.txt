@@ -1,0 +1,3 @@
+AC1015: Phase "login" is declared to be followed by phase "reporting", but "reporting" is not a phase this definition declares.
+AC1001: Packet id 0 is already registered in phase "login" TO_ACCEPTOR by de.splatgames.aether.connex.examples.docs.station.Login.
+AC1019: Phase "service" is not the phase a connection starts in and no transition from another phase enters it, so no connection can ever be in it.

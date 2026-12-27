@@ -10,6 +10,105 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+## [0.1.1] - 2026-12-27
+
+### Added
+
+- The diagnostic codes `AC9000` to `AC9999` are reserved for applications. Connex never declares a code in this band.
+- `Transports.describe()` ends with a line `dropped: <error>` for every transport driver that is declared on the class path
+  but could not be loaded or created. Before, such a driver was left out without a word.
+- A Maven profile `fuzz` for contributors: `mvn -Pfuzz` runs a selected `@FuzzTest` as a fuzzer instead of replaying its
+  committed inputs, with coverage from the classes of Connex and Netty.
+- Two codes of the annotation processor: `AC5027` for a packet record or a `@ListenerAdapter` interface that is private, or nested
+  inside something private, so the class generated beside it cannot name it, and `AC5028` for a `@ListenerAdapter` interface with a
+  method that returns a value. Both are reported at the declaration; before, `javac` failed inside the generated file (#19, #20).
+- `Connection.sendAndRequestPhase(packet, phase)` sends the last packet of a phase and moves into the next one as one step of the event loop,
+  with no packet of the peer read in between. A listener of an offloaded phase or any other thread uses it to answer a peer that waits for the
+  answer and then sends in the next phase. With `send` and `requestPhase` as two calls, the peer's next packet could be read in the old phase and
+  refused with `AC4010` (#30).
+- `PipelineSlots.CLOSING`, the slot a closing connection discards what its peer still sends in, once its last packet has left (#28).
+
+### Changed
+
+- **`aether-connex-bom` no longer sets the versions of JUnit, AssertJ, ArchUnit, Jazzer, JMH, HdrHistogram and the
+  JetBrains annotations**, and no longer manages the unpublished modules `aether-connex-examples` and
+  `aether-connex-benchmarks`. It used to inherit them from its parent, so an import overruled the versions a project
+  chose for its own tests. The BOM now has no parent and manages the published modules of Connex and the libraries they
+  need at run time: Netty, SLF4J, zstd-jni and Aether Datafixers. *Migration:* a project that took the version of JUnit,
+  AssertJ or one of the other tools from the BOM of Connex names it itself, for example by importing `junit-bom`.
+- SLF4J 2.0.20 (was 2.0.18).
+- A `ProtocolViolationException` that no handler of the application takes is written as one line at `INFO` by the logger
+  `de.splatgames.aether.connex.core.internal.ViolationReporter`: the code, the address of the peer, the phase and the message, with the
+  stack trace only at `DEBUG`. Before, it reached the tail of the pipeline, and Netty logged a warning that the last handler did not
+  handle an exception, followed by the whole stack trace. At most 100 lines per second are written, like the other refusal lines.
+  A handler behind the dispatcher still gets every failure (#12).
+- The message of `AC4010` reads `is not registered in this phase and direction`, and the one of `AC4013` no longer says that none of the
+  waiting packets has been handled (#15).
+
+### Fixed
+
+- The class documentation of `Connex` said that a refused connection is not logged at all without an SLF4J provider.
+  Netty then logs it through `java.util.logging` to standard error; only the lines of Connex itself need a provider.
+- The class documentation of `Connex` said that both calls run on Java's own non-blocking transport. They run on the
+  transport `Transports.select()` chooses, which is epoll, kqueue or io_uring where `aether-connex-transport-platform`
+  and its native library are on the class path.
+- At the embedded test tier, a packet sent from the listener of an answer, while the other end is still inside the listener that sent
+  that answer, now arrives once that listener has returned, as at the local and the socket tier. Before, it was lost without a message
+  and its buffer leaked (#17).
+- A listener that throws, for example because an assertion inside it does not hold, now fails the test at all three tiers of the
+  testkit: `closeTheTier()` throws the first such failure as itself, and `awaitUntil` fails with it as its cause while its condition is
+  still false. Before, the test stayed green. A `ProtocolViolationException` stays quiet, because a test provokes it on purpose (#18).
+- `@ListenerAdapter` generates an adapter that compiles for an interface nested in another type (`Outer_InnerAdapter implements
+  Outer.Inner`, the naming of codecs) and for an interface that inherits abstract methods, which now get empty bodies too (#19).
+- `@PacketType` on a private record, or on one nested inside a private type, is refused with `AC5027` at the record. Before, the
+  compiler reported `has private access` in the generated codec (#20).
+- The annotation processor claims all annotations of `de.splatgames.aether.connex.api.annotation`, so a build with
+  `-Xlint:all -Werror` no longer fails on "No processor claimed any of these annotations" (#21).
+- The Javadoc of `Wire`, `Element`, `PacketType`, `ListenerAdapter` and their package names the annotation processor, its `AC5xxx`
+  codes, and that a packet's `write` and its registration stay handwritten. Before, it said that no processor existed yet (#22).
+- A second `javac` run into the same output folders finds the generated codec. Before, the processor skipped a generated file that
+  was already on the disk with the same text, so the compiler never saw it and every class using it failed with `cannot find
+  symbol`. The file is now written again with the same bytes and its old timestamp; it is skipped only when it is already a source of
+  the compilation (#23).
+- `aether-connex-apt` declares `aether-connex-api` as an ordinary dependency instead of `provided`, so the processor works with one
+  entry under `annotationProcessorPaths`. Before, that setup ended with `NoClassDefFoundError` for `PacketType` (#12).
+- The README shows the processor on the processor path, which Java 23 and later need, says that `write` stays handwritten and how a
+  test finds a mismatch, and points to the complete TLS and compression programs among the examples (#12).
+- A packet whose `write` or codec throws anything other than `IllegalArgumentException`, sent from a thread other than the event loop, now closes
+  the connection and is reported through the pipeline. Before, the packet was lost, the connection stayed open, and Netty logged a warning that
+  named neither the packet nor the connection (#13).
+- A `send`, `enterPhase`, `requestPhase` or `close` made on the event loop no longer overtakes a `send`, phase change or close that another thread
+  made before it, as `Connection` documents. Before, a packet sent before a phase change could be encoded in the next phase and close the
+  connection, and a close in a listener could discard a packet another thread had sent just before (#27).
+- `Connection.close()` shuts down the output once the last packet has left, and discards what the peer still sends until it closes, for at most
+  two seconds. Before, the socket was closed with the peer's bytes unread, and the reset that followed could make the peer's system throw away the
+  last packets although they had arrived (#28).
+- The framing layer releases a read it refuses because it arrived while the read before it was still being delivered. Before, the buffer was never
+  released (#31).
+- A client of `Connex.client` whose protocol has an offloaded phase runs that phase on a pool of one thread, and closing it stops that
+  thread without a quiet period. Before, the pool was sized at twice the processors, and the close started every other thread of it for
+  about two seconds, which also kept the program from ending. The pool of `Connex.server` is stopped without a quiet period, too (#14).
+- A violation that a codec raises without naming the packet, such as `AC2003` from `PacketBuffer` or `AC2007` from `CodecCombinators`,
+  now carries the phase, the direction and the id of the packet in `context()` and in its message, with the same code and the original
+  violation as the cause (#16).
+- A connection that is protected by TLS from its first byte no longer hashes every packet for its whole life:
+  `ConnexChannel.prologueDigest` returns an empty array for it, as for any connection without a plaintext part. The JavaDoc says that
+  reading the digest closes the record (#25).
+- The README states the number of diagnostic codes, 76, and a test compares it with `Diagnostics`; the CHANGELOG of 0.1.0 said 75. The
+  JavaDoc of `AC1010` and `AC1011` names the highest id that can be registered, 2097150, and a table of 2097151 slots; the list of codes
+  in the JavaDoc of `Diagnostics` names `AC1020` and `AC5023` to `AC5028`; the JavaDoc of `Packet` no longer says that the framing layer
+  does not exist yet (#15).
+- Decoding a map with `CodecCombinators.map` takes time linear in its size, also when many keys have the same hash code. Before, keys
+  that are not strings, numbers or enum constants, such as records, were each compared with every earlier key of the same hash code,
+  so a map of a few thousand such keys took seconds. These keys now go into a map that keeps the order of the sender and is built
+  without comparing them; two keys are the same key when their codec writes the same bytes for them.
+- A few bytes of a frame that wait for the rest of it keep a buffer of their own size. Before, the first bytes of a frame at the end
+  of a large read kept the whole read buffer, up to 256 KiB with a frame limit of 1 KiB, for as long as the rest of the frame did not
+  come. The frame limit now bounds what such a connection keeps to about twice the limit.
+- In a phase on the event loop, no packet reaches a listener after `Connection.close()`. Before, the packets that came in the same read
+  as the one whose listener closed were still decoded and handed to the listener, and so were packets read while the close waited for an
+  answer to leave.
+
 ## [0.1.0] - 2026-12-18
 
 **The first release.** The entries under *Changed* describe changes made while the API was being
@@ -28,7 +127,7 @@ step for the break it describes.
   deploys to a kernel that has io_uring and to one that does not.
 - Three ways to declare a packet — by hand, from annotations, or from a `.connex` schema file — of
   which the last two reach one renderer.
-- 75 numbered `AC####` diagnostics, each declared once in `Diagnostics` and reported from exactly
+- 74 numbered `AC####` diagnostics, each declared once in `Diagnostics` and reported from exactly
   one place.
 
 ### Changed
@@ -52,4 +151,5 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0

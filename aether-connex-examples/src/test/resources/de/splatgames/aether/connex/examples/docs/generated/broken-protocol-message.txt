@@ -1,0 +1,13 @@
+The protocol definition has 3 problems.
+
+  1) AC1001 at com.example.station.BrokenProtocol.create(BrokenProtocol.java:20)
+     Packet id 1 is already registered in phase "reporting" TO_ACCEPTOR by com.example.station.Reading.
+     Fix: Give com.example.station.StationStatus a different id in that phase and direction, or remove one of the two registrations.
+
+  2) AC1000 at com.example.station.BrokenProtocol.create(BrokenProtocol.java:23)
+     Packet com.example.station.ReadingBatch is registered in phase "report", which this definition has not declared.
+     Fix: Declare it with declarePhase(PhaseId.of("report")) before registering packets in it, or correct the phase name.
+
+  3) AC1016 at com.example.station.BrokenProtocol.create(BrokenProtocol.java:26)
+     This definition does not say which phase a connection starts in.
+     Fix: Name one of the declared phases with declareInitialPhase(PhaseId); a connection sits in exactly one phase at a time, so it has to start in one, and this framework will not guess which.

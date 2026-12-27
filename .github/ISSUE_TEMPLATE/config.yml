@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/aether-framework/aether-connex/discussions
     about: For anything that is not yet a bug report or a concrete request.
   - name: 📚 Documentation
-    url: https://software.splatgames.de/docs/aether-connex/
+    url: https://docs.splatgames.de/user/aether/connex
     about: The getting-started path, the concepts, and every AC#### code.

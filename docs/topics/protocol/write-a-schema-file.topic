@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="write-a-schema-file" title="Write a schema file">
+    <link-summary id="summary">Describe the bytes of your packets in a text file, line by line, with limits for texts and lists, and read the message for a mistake.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A schema file lists the packets of a protocol and the encoding of each field, one per line. No build tool and no annotation
+        processor reads it: you <a href="generate-code-from-a-schema-file.topic">add a small program to your build</a> that turns it into
+        codecs.</p>
+    <p>This file, <code>station.connex</code>, describes three packets of a weather station:</p>
+    <code-block lang="plain text" src="samples/schema/station.connex"/>
+    <p>The indentation is for people. What counts is the first word of each line.</p>
+    <p>The file gives you the reading half of each codec. The records with their <code>write</code> methods and the registration stay
+        in Java.</p>
+    <chapter title="Begin with the version and the package" id="begin-the-file">
+        <p>The first line is always <code>connex schema 1</code>, with nothing before it, not even a comment. It says which version
+            of the format the file uses.</p>
+        <p>The next line names the Java package for the generated codecs. Use the package of your packet records. A
+            <code>package</code> line applies to every packet after it, until another one follows.</p>
+        <p>A comment is a line of its own that starts with <code>#</code>. Text after a declaration is not a comment, but an error or
+            part of the declaration.</p>
+    </chapter>
+    <chapter title="Describe a packet" id="describe-a-packet">
+        <p>The word <code>packet</code> is followed by the name of the record, the <tooltip term="phase">phase</tooltip>, and the
+            direction. <code>TO_ACCEPTOR</code> means that the client sends the packet, because the acceptor is the end that accepted the
+            connection. The collector's answers are <code>TO_INITIATOR</code>.</p>
+        <p>The lines after it are the fields, in the order in which they travel. Each kind of field has its own form:</p>
+        <table>
+            <tr><td>Field</td><td>Line</td></tr>
+            <tr><td>number or <code>boolean</code></td><td><code>scalar number VAR_INT</code></td></tr>
+            <tr><td>enum</td><td><code>scalar power ENUM_ORDINAL</code> and the full name of the enum</td></tr>
+            <tr><td>text</td><td><code>text remark 200</code></td></tr>
+            <tr><td>bytes</td><td><code>bytes image 4096</code></td></tr>
+            <tr><td>list of numbers</td><td><code>repeated scalar</code> <code>tenths 60 VAR_INT</code></td></tr>
+            <tr><td>list of texts</td><td><code>repeated text warnings 5 100</code></td></tr>
+            <tr><td>list of <code>byte[]</code></td><td><code>repeated bytes parts 4 512</code></td></tr>
+        </table>
+        <p>Every text, byte array, and list needs a maximum. In a list, the number of elements stands first, and the longest element
+            second. A file without a maximum is refused, so the generated codec never reads without a limit.</p>
+        <p>The encodings are the same as in the annotations. The page on
+            <a href="choose-an-encoding-for-numbers.topic">encodings for numbers</a> helps you to choose. The reference of the
+            <a href="schema-file-format.topic">schema file format</a> lists every form and every rule for names.</p>
+    </chapter>
+    <chapter title="Read the message for a mistake" id="read-the-message">
+        <p>The parser reports every mistake with its line and column, and not only the first one. If the first line is wrong, it reads
+            no further. Suppose the encoding of <code>number</code> has one letter too many, <code>VAR_INTT</code>. The program in your build
+            then prints this message and stops the build:</p>
+        <code-block lang="plain text" src="samples/schema/broken/message.txt"/>
+        <p>The numbers 6 and 17 are the line and the column of the wrong word. Encodings and directions are written in capital
+            letters, and the words at the start of a line in small ones.</p>
+    </chapter>
+    <chapter title="Know what the file leaves open" id="what-the-file-leaves-open">
+        <p>The file describes bytes, not a complete protocol. The following parts stay in your Java code:</p>
+        <list>
+            <li><p>the record of each packet with its <code>write</code> method</p></li>
+            <li><p>the listener interface</p></li>
+            <li><p>the packet ids, which stand in the <a href="build-the-protocol-table.topic">protocol table</a></p></li>
+        </list>
+        <p>A map, an optional value, or a packet inside a packet has no form here. Such a packet needs a codec that you write by hand,
+            and the rest of the protocol can still come from the file.</p>
+    </chapter>
+    <seealso>
+        <category ref="concepts">
+            <a href="choose-how-to-declare-packets.topic"/>
+        </category>
+    </seealso>
+</topic>

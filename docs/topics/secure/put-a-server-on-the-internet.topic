@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="put-a-server-on-the-internet" title="Put a server on the internet">
+    <link-summary id="summary">A checklist for the evening before the release: limits for frames, time, and connections, TLS, limits for the process, and tests from outside.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Work through this list before strangers can reach your server. Connex limits the size of what arrives. Time limits, connection limits, and limits for the process are up to you, and the code for them follows the list.</p>
+    <procedure title="Before you open the port" id="before-you-open-the-port">
+        <step><p>Set the maximum frame length to a little more than your largest packet needs, and check the maximum of every read. <a href="choose-limits.topic">Choose limits for your data</a> shows how. If you wrote codecs by hand, go through <a href="read-untrusted-data-in-a-codec.topic" anchor="rules-for-a-codec">the rules for them</a>.</p></step>
+        <step><p>Register only the login in the first phase, and keep the <tooltip term="policy">policy</tooltip> <code>close()</code>. The sign of life of a heartbeat is the one exception, because its listener only notes the time. Any other packet before the login must close the connection. See <a href="let-only-known-peers-in.topic">Let only known peers in</a>.</p></step>
+        <step><p>Encrypt the connection, and mark all phases as encrypted. This needs your own Netty <tooltip term="bootstrap">bootstrap</tooltip>: <a href="encrypt-a-server-with-tls.topic">Encrypt a server with TLS</a>. When it runs, <code>openssl s_client</code> must show your certificate.</p></step>
+        <step><p>Limit the connections and the time for the login, as shown in the next chapter.</p></step>
+        <step><p>Close clients that fall silent after the login. Connex never closes a silent connection by itself: <a href="detect-a-silent-peer.topic">Detect a silent peer</a>.</p></step>
+        <step><p>Limit how many packets a client can send. <a href="what-a-hostile-peer-can-try.topic" anchor="correct-packets-with-bad-intent">Correct packets with bad intent</a> has a class for it.</p></step>
+        <step><p>Search your <tooltip term="listener">listeners</tooltip> for calls that wait, such as a database or a file. <a href="run-slow-work-off-the-event-loop.topic">Run them off the event loop</a>.</p></step>
+        <step><p>Add a logging library and limit the size of the log files, because strangers scan for open ports all the time. A refused packet must appear as a line in <a href="log-refusals-and-blocked-threads.topic">the log</a>.</p></step>
+        <step><p>Set <a href="put-a-server-on-the-internet.topic" anchor="limit-the-process">limits for the process</a>, and run it as a user without special rights. Open only this one port in the firewall. Ports for administration, metrics, and debugging stay closed.</p></step>
+        <step><p>Update Connex, Netty, and the JDK to their latest patch releases, and test the server from outside.</p></step>
+    </procedure>
+    <chapter title="Limit connections and time" id="limit-connections-and-time">
+        <p>This class counts open connections, in total and per address. For IPv6 it counts the network, the first 64 bits, because one customer usually has all addresses of it:</p>
+        <code-block lang="java" src="regions/put-server-connection-limits.java" collapsible="true" collapsed-title="ConnectionLimits.java"/>
+        <p>The next class stands before your own listeners. It holds the limits, the time for the login, the phases after the login, and your listener factory:</p>
+        <code-block lang="java" src="regions/put-server-doorkeeper.java"/>
+        <p>The server asks a listener factory for every phase when a connection arrives. The doorkeeper counts the connection at the first question and starts its time:</p>
+        <code-block lang="java" src="regions/put-server-doorkeeper-factory.java"/>
+        <p>The class ends with the method that stops its timer:</p>
+        <code-block lang="java" src="regions/put-server-doorkeeper-close.java"/>
+        <p>A connection over the limit closes at once. An accepted one must reach a phase of <code>afterLogin</code> in time, or it closes. It does not matter where it stopped: in the TLS handshake, before a <a href="let-both-ends-agree-on-a-version.topic">version packet</a>, or in the middle of its login. If your factory throws, the connection gives its place back.</p>
+        <p>The doorkeeper writes no line to the log when it closes a connection. Add one to <code>letIn</code> if you want to see how often a limit is reached.</p>
+    </chapter>
+    <chapter title="Start the server with the doorkeeper" id="start-with-the-doorkeeper">
+        <p>This collector (server) lets weather stations (clients) report after their login. Ten seconds are enough as <code>loginTime</code>. The packets and <code>Collector</code> stand in <a href="station-example.topic">the station example</a>:</p>
+        <code-block lang="java" src="regions/put-server-start.java"/>
+        <p>With TLS, your server has a <code>CollectorChannel</code> instead of <code>Connex.server</code>. Pass the doorkeeper to it as <code>listeners</code>, the second argument. The doorkeeper replaces the <code>LoginDeadline</code> from the page about known peers. Your factory returns <code>LoginCheck</code> and the other listeners, and it starts a heartbeat, too.</p>
+        <p>Do not set the limit per address to 1, because several stations behind one router share an address. Behind a load balancer, all connections have <a href="run-behind-a-load-balancer.topic">the address of the balancer</a>. The limit of 20 then stops the 21st station. Set the limit per address on the balancer and give this class the total for both numbers.</p>
+        <p>Somebody with many addresses can still use up the total. Then the server stays alive, but it refuses your stations, too. Only a filter in front of it, at your provider or balancer, helps against that.</p>
+    </chapter>
+    <chapter title="Limit the process" id="limit-the-process">
+        <p>Your limits decide how much the server needs. The maximum frame length is not the memory of a connection: buffers, sockets, and objects come on top. Open as many connections as you allow, let them send, and measure before you choose the limits of the process. Each connection also needs an open file.</p>
+        <p>Give the process fixed limits, so that a mistake ends in a restart and not in a machine that stops responding. This is an example for systemd:</p>
+        <code-block lang="properties">[Service]
+User=collector
+ExecStart=/usr/bin/java -Xmx512m -XX:MaxDirectMemorySize=256m \
+    -XX:+ExitOnOutOfMemoryError -jar /opt/collector/collector.jar
+LimitNOFILE=8192
+MemoryMax=1G
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target</code-block>
+        <p><code>MemoryMax</code> is larger than the heap and Netty's buffers together, because threads and classes need memory, too.</p>
+    </chapter>
+    <chapter title="Test it from outside" id="test-it-from-outside">
+        <p>Run these commands from another network, with the address of your server. The first connects and says nothing. It must end by itself after the time for the login:</p>
+        <code-block lang="shell">time nc -d collector.example.com 4100</code-block>
+        <p>With <code>-d</code>, <code>nc</code> does not wait for your keyboard. If your <code>nc</code> does not know the option, use Bash instead: <code>time bash -c 'cat &lt; /dev/tcp/collector.example.com/4100'</code>.</p>
+        <p>The second sends something that is not your protocol. It must fail at once, with an empty reply, a reset connection, or a TLS error:</p>
+        <code-block lang="shell">curl --max-time 5 collector.example.com:4100</code-block>
+        <p>Then connect a real station and check that its reading arrives. Keep the limits in your tests, too. In this one, <code>collector</code> starts the server with a short time for the login:</p>
+        <code-block lang="java" src="regions/put-server-test-silent.java"/>
+        <p>After the release, look at the log on the first day. Many refusals from strangers are normal. A refusal with the name of one of your stations is not, and <a href="find-out-why-a-packet-did-not-arrive.topic">Find out why a packet did not arrive</a> helps with it.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="measure-a-server.topic"/>
+        </category>
+    </seealso>
+</topic>

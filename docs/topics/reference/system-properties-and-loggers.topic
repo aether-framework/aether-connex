@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="system-properties-and-loggers" title="System properties and loggers">
+    <link-summary id="summary">The system properties that change the transport and the codec tests, the names of all loggers, and the events for Flight Recorder.</link-summary>
+    <web-summary rel="summary"/>
+    <p>The library needs no configuration. Three system properties choose a transport or repeat a failed test, and three loggers show
+        refused packets, blocked threads, and the checks at startup.</p>
+    <chapter title="System properties" id="system-properties">
+        <p>Set a property on the command line of the JVM, before the main class:</p>
+        <table>
+            <tr><td>Property</td><td>Value</td><td>Default</td></tr>
+            <tr><td><code>aether.connex.transport</code></td><td><code>nio</code>, <code>epoll</code>, <code>kqueue</code>, <code>io_uring</code>, or the name of your own driver, which must be in lower case</td><td>the best that runs</td></tr>
+            <tr><td><code>aether.connex.testkit.seed</code></td><td>a whole number, or <code>random</code></td><td>20260101</td></tr>
+            <tr><td><code>aether.connex.testkit.trials</code></td><td>1 to 1,000,000</td><td>1,000</td></tr>
+        </table>
+        <p>For example, this starts a server on the transport that every platform has:</p>
+        <code-block lang="shell">java -Daether.connex.transport=nio -jar collector.jar</code-block>
+        <p>If the named transport cannot run or is not on the class path, opening the server or client throws an
+            <code>IllegalStateException</code>. No other transport takes its place. The first property is read each time a server or
+            client opens, and the other two when a <a href="test-a-codec-with-generated-values.topic">codec test</a> runs.</p>
+        <p>For the tests, set the two properties in the JVM of the test run: with <code>systemPropertyVariables</code> of Surefire, or
+            <code>systemProperty</code> of the Gradle test task.</p>
+    </chapter>
+    <chapter title="Loggers" id="loggers">
+        <p>The library logs through SLF4J. Without a logging library behind it, such as Logback or <code>slf4j-simple</code>, you see none of its
+            messages. Warnings of Netty still appear on the console, because Netty then uses the logging of the JDK.</p>
+        <p>These are the loggers of the library, with the end of their names:</p>
+        <table>
+            <tr><td>Logger</td><td>Set it to</td><td>What it reports</td></tr>
+            <tr><td><code>StartupChecks</code></td><td><code>INFO</code>, on in most configurations</td><td>Once per process, the version of Netty and other facts, as <code>WARN</code> if a check fails</td></tr>
+            <tr><td><code>RejectionReporter</code></td><td><code>TRACE</code></td><td>Each packet that the current phase does not register, and the phase where it is registered</td></tr>
+            <tr><td><code>BlockedLoopDetector</code></td><td><code>TRACE</code></td><td>An event loop that has been blocked for a second or more, with the line of your code that blocks it</td></tr>
+        </table>
+        <p>These are the full names for your configuration:</p>
+        <code-block lang="plain text">de.splatgames.aether.connex.core.internal.StartupChecks
+de.splatgames.aether.connex.core.internal.RejectionReporter
+de.splatgames.aether.connex.core.internal.BlockedLoopDetector</code-block>
+        <p>Set the level of <code>BlockedLoopDetector</code> before connections open, because only a connection that opens afterwards is
+            watched. <a href="log-refusals-and-blocked-threads.topic">Log refusals and blocked threads</a> has the configuration for a logging
+            library.</p>
+        <p>You do not need <code>RejectionReporter</code> for a closed connection. Its code, phase, and peer address are logged in any case. The
+            logger adds the packets that a phase drops without closing.</p>
+        <p>Netty logs under names that start with <code>io.netty</code>. A listener factory that throws on a server appears there as "Failed to
+            initialize a channel", from the logger <code>io.netty.channel.ChannelInitializer</code>.</p>
+    </chapter>
+    <chapter title="Events for a JVM recording" id="flight-recorder">
+        <p>A recording of Java Flight Recorder can contain two events of the library. Their names start with
+            <code>de.splatgames.aether.connex.</code>:</p>
+        <table>
+            <tr><td>Event</td><td>Recorded</td><td>Fields</td></tr>
+            <tr><td><code>PhaseChanged</code></td><td>in every recording</td><td><code>connection</code>, <code>fromPhase</code>, <code>toPhase</code></td></tr>
+            <tr><td><code>PacketRejected</code></td><td>only if the recording enables it, at most 100 in a second</td><td><code>connection</code>, <code>phase</code>, <code>direction</code>, <code>packetId</code></td></tr>
+        </table>
+        <p>Neither event contains the content of a packet.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="use-a-native-transport.topic"/>
+            <a href="find-out-why-a-packet-did-not-arrive.topic"/>
+            <a href="measure-a-server.topic"/>
+        </category>
+    </seealso>
+</topic>

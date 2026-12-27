@@ -74,3 +74,6 @@ __pycache__/
 # documentation as written otherwise leaves an untracked file behind, which gets committed by
 # accident exactly once.
 cp.txt
+
+# Working notes of the documentation, never published
+/ai-docs/

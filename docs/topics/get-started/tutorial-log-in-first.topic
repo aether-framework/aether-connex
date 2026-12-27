@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="tutorial-log-in-first" title="Let a station log in first">
+    <link-summary id="summary">Tutorial, part 2: add a login phase, so that a reading from an unknown station never reaches the code of the collector.</link-summary>
+    <web-summary rel="summary"/>
+    <p>Anybody who finds the port can send readings to your collector. In this part, a station must first give its name and a
+        token. A reading that arrives earlier never reaches your code.</p>
+    <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
+        <code-block lang="plain text" src="samples/tutorial/part2/collector-output.txt"/>
+        <code-block lang="plain text" src="samples/tutorial/part2/station-output.txt"/>
+    </compare>
+    <chapter title="Add the login and its answer" id="add-the-login">
+        <p>From here to the first run, you change both programs, so do not start them in between. You need two more
+            packets, each with its listener, as in part 1. The station sends the first one. Create
+            <path>LoginListener.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-login-listener.java"/>
+        <p>The login has two texts. Create <path>Login.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-login.java"/>
+        <p>The numbers 64 and 128 are the most bytes that each text can have. A stranger could announce a text of a huge
+            length, so every read of a text needs such a limit. A longer text closes the connection.</p>
+        <p>The collector answers with the time between two readings. Create <path>LoginAnswerListener.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-login-answer-listener.java"/>
+        <p>Then create <path>LoginAccepted.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-login-accepted.java"/>
+    </chapter>
+    <chapter title="Give the time before the login a name" id="add-a-phase">
+        <p>In part 1, a connection had one <tooltip term="phase">phase</tooltip>. It gets a second one before it, with
+            packets of its own: first the login, then the readings. Replace the content of
+            <path>StationProtocol.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-station-protocol.java"/>
+        <p>Every connection starts in <code>login</code>. In this phase, the table contains no <code>Reading</code>, so a
+            collector cannot receive one. <code>declareTransition</code> allows the step from <code>login</code> to
+            <code>reporting</code>, and no way back.</p>
+    </chapter>
+    <chapter title="Check the token in the collector" id="check-the-token">
+        <p>The collector no longer prints readings itself. It hands them to a store, which you replace in part 5. Create
+            <path>ReadingStore.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-reading-store.java"/>
+        <p>With two packets to receive, a lambda is not enough. Create <path>Collector.java</path>, the listener for both
+            phases:</p>
+        <code-block lang="java" src="regions/tutorial-2-collector.java"/>
+        <p>Look at the order in <code>onLogin</code>. The answer belongs to <code>login</code>, so the collector sends it first
+            and enters <code>reporting</code> afterwards. A wrong name or token ends the connection without an answer.</p>
+        <p>The name of the station goes into the attributes, a small store that belongs to the connection and lasts as
+            long as it does. A field of <code>Collector</code> would be empty in <code>onReading</code>, because the library
+            asks for <a href="write-listeners-with-state.topic">one listener per phase</a>. A connection therefore has two
+            <code>Collector</code> objects.</p>
+        <p>Then replace the content of <path>CollectorServer.java</path>. It passes a store that prints:</p>
+        <code-block lang="java" src="regions/tutorial-2-collector-server.java"/>
+    </chapter>
+    <chapter title="Let the station wait for its login" id="wait-for-the-login">
+        <p>The station gets a listener class, too. Create <path>Station.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-station.java"/>
+        <p>The station also calls <code>enterPhase</code>. Nothing tells one end that the other has moved, so
+            <a href="move-to-the-next-phase.topic">each end moves by itself</a>, at the same packet. For the station, that is
+            the arrival of <code>LoginAccepted</code>.</p>
+        <p>Replace the content of <path>StationClient.java</path>. It waits for the login before it sends the reading:</p>
+        <code-block lang="java" src="regions/tutorial-2-station-client.java"/>
+        <p>There are two answers to wait for. If the connection closes, both waits end, and the station prints the
+            reason.</p>
+    </chapter>
+    <chapter title="Run it with a right and a wrong token" id="run-it">
+        <p>Restart <code>CollectorServer</code>, then run <code>StationClient</code>. The two programs print what you saw at the
+            start.</p>
+        <p>In <code>main</code> of <code>StationClient</code>, change <code>"secret"</code> to <code>"guessed"</code> and run it
+            again. The collector prints nothing, and the station prints:</p>
+        <code-block lang="plain text">Closed by the collector.</code-block>
+        <p>Change the token back.</p>
+        <warning>
+            <p>The token travels as readable text. Before a station connects over a network that you do not control,
+                <a href="encrypt-a-server-with-tls.topic">encrypt the connection</a>.</p>
+        </warning>
+    </chapter>
+    <chapter title="Send a reading without a login" id="send-without-a-login">
+        <p>Your station cannot test this, because its own end refuses to send a reading during <code>login</code>. A
+            stranger does not use your table and writes bytes to a plain socket. Create <path>Stranger.java</path>:</p>
+        <code-block lang="java" src="regions/tutorial-2-stranger.java"/>
+        <p>The five bytes are a correct reading: four bytes follow, packet number 1, reading number 1, and -125 in two bytes.
+            Run <code>Stranger</code> while the collector is running:</p>
+        <code-block lang="plain text">Closed without an answer.</code-block>
+        <p>The collector prints no reading. It looked up packet number 1 in the phase <code>login</code>, found nothing,
+            and closed the connection. Neither <code>onReading</code> nor the store was called, and you wrote no check for
+            it.</p>
+    </chapter>
+    <chapter title="See the reason in the log" id="see-the-reason">
+        <p>The stranger learns nothing, but you want to know why a connection was closed. Look at the error output of the
+            collector, where the logging library from part 1 writes. A warning names the code
+            <a href="diagnostic-codes.topic" anchor="ac4010">AC4010</a>. Every refusal of a received packet has such a code,
+            and you can search for it on this site.</p>
+        <p>A wrong token leaves no line there. In that case, your own code closed the connection, so the log entry is yours to
+            write.</p>
+    </chapter>
+    <seealso>
+        <category ref="next">
+            <a href="tutorial-send-readings.topic"/>
+        </category>
+        <category ref="tasks">
+            <a href="let-only-known-peers-in.topic"/>
+        </category>
+        <category ref="concepts">
+            <a href="packets-that-do-not-belong.topic"/>
+        </category>
+    </seealso>
+</topic>

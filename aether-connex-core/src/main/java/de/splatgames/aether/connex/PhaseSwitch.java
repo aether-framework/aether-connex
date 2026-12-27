@@ -219,6 +219,18 @@ final class PhaseSwitch {
     }
 
     /**
+     * Tells the dispatcher that the connection is being closed by its own side, so that no packet
+     * reaches a listener from now on.
+     *
+     * <p>Called by the connection's close on its own event loop. The close may take a while - it waits
+     * for an answer still on its way - and the frames of the read that carried the packet whose
+     * listener closed are still being handed on while it does.
+     */
+    void stopDelivering() {
+        this.dispatcher.stopDelivering();
+    }
+
+    /**
      * Records the change that has just been made to the platform's flight recorder, or does nothing
      * at all.
      *

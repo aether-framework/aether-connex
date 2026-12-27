@@ -1,0 +1,16 @@
+value     INT          VAR_INT   VAR_INT_ZIG_ZAG
+0         00 00 00 00  00        00
+1         00 00 00 01  01        02
+-1        ff ff ff ff  refused   01
+63        00 00 00 3f  3f        7e
+64        00 00 00 40  40        80 01
+127       00 00 00 7f  7f        fe 01
+128       00 00 00 80  80 01     80 02
+-125      ff ff ff 83  refused   f9 01
+300       00 00 01 2c  ac 02     d8 04
+16383     00 00 3f ff  ff 7f     fe ff 01
+16384     00 00 40 00  80 80 01  80 80 02
+1048575   00 0f ff ff  ff ff 3f  fe ff 7f
+1048576   00 10 00 00  80 80 40  refused
+2097151   00 1f ff ff  ff ff 7f  refused
+2097152   00 20 00 00  refused   refused

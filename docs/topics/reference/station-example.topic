@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic SYSTEM "https://resources.jetbrains.com/writerside/1.0/xhtml-entities.dtd">
+<topic xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="https://resources.jetbrains.com/writerside/1.0/topic.v2.xsd"
+       id="station-example" title="The station example">
+    <link-summary id="summary">All files of the weather station and its collector, with imports, ready to copy into an empty project, and what both programs print.</link-summary>
+    <web-summary rel="summary"/>
+    <p>A weather station (client) logs in to a collector (server), sends a reading, and gets a confirmation. Here are
+        all files of this small system, with their imports, because most samples of this documentation use it.</p>
+    <p>The conversation has two phases:</p>
+    <table>
+        <tr><td>Phase</td><td>The station sends</td><td>The collector answers</td></tr>
+        <tr><td><code>login</code></td><td><code>Login</code>, id 0</td><td><code>LoginAccepted</code>, id 0</td></tr>
+        <tr><td><code>reporting</code></td><td><code>Reading</code>, id 1</td><td><code>ReadingStored</code>, id 1</td></tr>
+    </table>
+    <chapter title="Set up the project" id="files">
+        <p>Add <code>%core%</code> to an empty project for Java %java%, as described in <a href="install.topic">add Connex to a project</a>.
+            Then copy each block of Java code into a file of its own in <path>src/main/java</path>. The files have no package:</p>
+        <table>
+            <tr><td>File</td><td>Used by</td><td>Contains</td></tr>
+            <tr><td><path>StationProtocol.java</path></td><td>both</td><td>phases, packet ids, and the maximum frame length</td></tr>
+            <tr><td><path>Login.java</path>, <path>LoginAccepted.java</path></td><td>both</td><td>the packets of the first phase</td></tr>
+            <tr><td><path>Reading.java</path>, <path>ReadingStored.java</path></td><td>both</td><td>the packets of the second phase</td></tr>
+            <tr><td><path>LoginListener.java</path>, <path>ReadingListener.java</path></td><td>both, implemented by the collector</td><td>one method for each packet of the station</td></tr>
+            <tr><td><path>LoginAnswerListener.java</path>, <path>ReadingAnswerListener.java</path></td><td>both, implemented by the station</td><td>one method for each answer</td></tr>
+            <tr><td><path>Collector.java</path>, <path>CollectorProgram.java</path></td><td>collector</td><td>the listener and the server</td></tr>
+            <tr><td><path>Station.java</path>, <path>StationProgram.java</path></td><td>station</td><td>the listener and the client</td></tr>
+        </table>
+        <p>In a real system, the shared files are a module of their own, which both programs depend on.</p>
+    </chapter>
+    <chapter title="The protocol" id="protocol">
+        <p>The table names every packet with its phase, direction, and id. <code>TO_ACCEPTOR</code> is the direction to the end that accepted the
+            connection, here the collector. <code>TO_INITIATOR</code> is the direction to the end that opened it, the station:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="StationProtocol.java" default-state="expanded" src="regions/station-example-station-protocol.java"/>
+        <p>Both ends build the same table. A maximum frame length of 1024 bytes is enough. The longest packet is a <code>Login</code>, with at
+            most 64 bytes for the name and 128 for the token.</p>
+    </chapter>
+    <chapter title="The packets" id="packets">
+        <p>Each packet is a record with its codec, its <code>write</code> method, and the call of its listener. This is the first one:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="Login.java" default-state="expanded" src="regions/station-example-login.java"/>
+        <p>A reading has a number, counted by the station, and the temperature in tenths of a degree Celsius. The value -125 means -12.5
+            degrees. Because it can be negative, it is written as a zigzag number:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="Reading.java" default-state="expanded" src="regions/station-example-reading.java"/>
+        <p>The answer to a login tells the station how many seconds to wait between two readings:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="LoginAccepted.java" src="regions/station-example-login-accepted.java"/>
+        <p>The confirmation repeats the number of the reading, so the station knows which one is safe:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="ReadingStored.java" src="regions/station-example-reading-stored.java"/>
+    </chapter>
+    <chapter title="The listener interfaces" id="listeners">
+        <p>Every packet has a listener interface with one method. The collector implements the first two:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="LoginListener.java" default-state="expanded" src="regions/station-example-login-listener.java"/>
+        <p>This one receives the readings:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="ReadingListener.java" src="regions/station-example-reading-listener.java"/>
+        <p>The station implements the other two. The first receives the answer to the login:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="LoginAnswerListener.java" src="regions/station-example-login-answer-listener.java"/>
+        <p>The last one receives the confirmations:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="ReadingAnswerListener.java" src="regions/station-example-reading-answer-listener.java"/>
+    </chapter>
+    <chapter title="The collector" id="collector">
+        <p>A <code>Collector</code> is the listener of one connection. It closes the connection of an unknown station and answers a known one. Then it
+            enters the second phase. The field <code>decided</code> allows one login for each connection:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="Collector.java" default-state="expanded" src="regions/station-example-collector.java"/>
+        <p>The program opens port 4100, knows the station <code>north-pier</code> with the token <code>secret</code>, and prints each reading. The
+            listener factory runs once for each phase of each connection. It can return a new <code>Collector</code>
+            each time, because the second phase needs nothing that the first one has kept:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="CollectorProgram.java" default-state="expanded" src="regions/station-example-collector-program.java"/>
+        <p>A real collector looks up the token in a store of its own. It also needs <a href="encrypt-a-server-with-tls.topic">TLS</a>, because here
+            anybody on the network path can read the token.</p>
+    </chapter>
+    <chapter title="The station" id="station">
+        <p>The station enters the second phase when the answer to its login arrives. Then it completes <code>ready</code>, so the program knows
+            that it can send readings:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="Station.java" default-state="expanded" src="regions/station-example-station.java"/>
+        <p>The program waits at most five seconds for each answer and closes the connection in every case:</p>
+        <code-block lang="java" collapsible="true" collapsed-title="StationProgram.java" default-state="expanded" src="regions/station-example-station-program.java"/>
+        <p>The waits are in the program and not in the listener. A listener that waits for an answer blocks the thread that has to read it.</p>
+    </chapter>
+    <chapter title="Run both programs" id="run">
+        <p>Start <code>CollectorProgram</code> first and then <code>StationProgram</code>. Each prints one line:</p>
+        <compare type="top-bottom" first-title="Collector prints" second-title="Station prints">
+            <code-block lang="plain text" src="samples/reference/collector-prints.txt"/>
+            <code-block lang="plain text" src="samples/reference/station-prints.txt"/>
+        </compare>
+        <p>If your project has no logging library, each program also prints three lines that start with <code>SLF4J(W)</code>. They do no
+            harm. The station ends by itself, and the collector runs until you stop it.</p>
+        <p>To see a refusal, change <code>"secret"</code> in <code>StationProgram</code> to <code>"guessed"</code> and start it again. The collector
+            closes the connection and prints nothing. The station gets no answer and stops with a <code>TimeoutException</code> after five
+            seconds.</p>
+        <p>The bytes of this conversation are listed in the <a href="wire-format.topic" anchor="frame-vectors">wire format</a>.</p>
+    </chapter>
+    <seealso>
+        <category ref="tasks">
+            <a href="write-a-packet-and-its-codec.topic"/>
+            <a href="move-to-the-next-phase.topic"/>
+            <a href="test-over-a-real-connection.topic"/>
+        </category>
+    </seealso>
+</topic>

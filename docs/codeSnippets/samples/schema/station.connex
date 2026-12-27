@@ -1,0 +1,19 @@
+connex schema 1
+package com.example.station
+
+# One measurement of the station.
+packet Reading reporting TO_ACCEPTOR
+  scalar number VAR_INT
+  scalar tenthsOfDegree VAR_INT_ZIG_ZAG
+
+# What the station says about itself.
+packet StationStatus reporting TO_ACCEPTOR
+  scalar readingsSent VAR_INT
+  scalar doorOpen BOOLEAN
+  scalar power ENUM_ORDINAL com.example.station.Power
+  text remark 200
+
+# Several measurements in one packet.
+packet ReadingBatch reporting TO_ACCEPTOR
+  repeated scalar tenthsOfDegree 60 VAR_INT_ZIG_ZAG
+  repeated text warnings 5 100
