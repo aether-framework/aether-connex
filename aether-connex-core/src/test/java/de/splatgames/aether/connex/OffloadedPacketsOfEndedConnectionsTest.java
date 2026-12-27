@@ -37,7 +37,6 @@ import java.net.Socket;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,18 +69,14 @@ class OffloadedPacketsOfEndedConnectionsTest {
         final CountDownLatch lookUpsMayFinish = new CountDownLatch(1);
         final CountDownLatch everyCloseSeen = new CountDownLatch(SHORT_CONNECTIONS);
         final AtomicInteger lookUps = new AtomicInteger();
-        final AtomicInteger lookUpsForConnectionsAlreadyGone = new AtomicInteger();
         final Server server = new Server(offloadedProtocol(PhaseAttributes.defaults()), (phase, connection) -> {
-            final AtomicBoolean gone = new AtomicBoolean();
-            connection.onClose(closed -> {
-                gone.set(true);
-                everyCloseSeen.countDown();
-            });
+            connection.onClose(closed -> everyCloseSeen.countDown());
             return (BlobListener) blob -> {
+                // Whether this connection had already ended when the call started cannot be read here
+                // without a race: the call may have been decided on a moment before the close. What
+                // can be counted is the calls: each one holds its offload thread until every close
+                // has been seen, and after that no call may start.
                 lookUps.incrementAndGet();
-                if (gone.get()) {
-                    lookUpsForConnectionsAlreadyGone.incrementAndGet();
-                }
                 await(lookUpsMayFinish);
             };
         });
@@ -100,9 +95,6 @@ class OffloadedPacketsOfEndedConnectionsTest {
             lookUpsMayFinish.countDown();
             server.finishOffloadedWork();
 
-            assertThat(lookUpsForConnectionsAlreadyGone.get())
-                    .as("no look-up starts for a connection that has already ended")
-                    .isZero();
             assertThat(lookUps.get())
                     .as("only the look-ups already running when their connections ended were made, "
                             + "at most one on each offload thread")
