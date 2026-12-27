@@ -15,8 +15,26 @@ is documented below with the migration path it needs.
 - A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading once the
   listener of one of its packets has returned, and reads again once the event loop has run what that listener queued. A handover
   deferred through `channel.eventLoop().execute(...)` from such a listener now runs before Netty reads the socket again in the same
-  pass of its read loop. Before, the packets of those further reads were handled in the clear phase first. Such a phase now reads
-  one packet, or the frames of one read, at a time, as an offloaded one does since 0.1.1.
+  pass of its read loop. Before, the packets of those further reads were handled in the clear phase first.
+- In a plaintext phase that has a declared transition into an encrypted phase, packets the peer sent behind the packet a late
+  encryption handover is bound to no longer reach a listener when the handover is queued by that packet's listener before it
+  returns. The dispatcher holds them back until the event loop has run what the listener queued, and the handover refuses them
+  with `AC3006` and discards them. Before, a handover made after the read refused the connection with `AC3006` only after those
+  packets had been delivered, in either dispatch mode.
+- The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
+  late TLS now says when the check applies, that the handover must be queued by the listener of the switch packet before it
+  returns, and that a handover queued later, from a callback or another thread, is not covered.
+
+### Changed
+
+- A plaintext phase that has a declared transition into an encrypted phase hands its listener one packet at a time, in either
+  dispatch mode: further frames are held back until the event loop has run what the listener of the previous packet queued, and
+  reading from the socket stops meanwhile. In 0.1.1 this applied only to offloaded phases, and the frames of one read were
+  delivered together.
+- In such a phase, a peer that sends other packets ahead of the switch packet in the same write is accepted again when the
+  handover is made after the read, as in 0.1.0. 0.1.1 refused it with `AC3006`. A phase whose successor is not declared
+  `ENCRYPTED` keeps the 0.1.1 rule: a handover made after the read refuses the connection when that read produced more than one
+  frame.
 
 ## [0.1.1] - 2026-12-27
 
