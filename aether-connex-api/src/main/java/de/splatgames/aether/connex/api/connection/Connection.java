@@ -97,6 +97,14 @@ import java.util.Objects;
  * over every other rule below: {@code close(); send(unregisteredPacket);} is a discarded send, not a
  * reported mistake, because a connection that has already closed has no path left to report one on.
  *
+ * <p>Once {@code close} has been called, no further packet reaches a listener of a phase on the
+ * event loop. In a phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.DispatchMode#ORDERED_OFFLOAD}, packets that still
+ * wait for the listener when the connection ends - by {@code close}, by a violation or from the
+ * peer's side - are skipped, unless the phase declared
+ * {@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#withDeliveryAfterClose(boolean)}.
+ * A listener call already running is not interrupted.
+ *
  * <h2>The phase a connection is in</h2>
  *
  * <p>{@link #phase()} answers with the phase in force when it was called. Called from the
@@ -191,6 +199,13 @@ public interface Connection {
      * from any other thread it is reported through the connection and closes it. No packet that
      * failed to be written is dropped while the connection carries on.
      *
+     * <p>The connections the framework hands out hold to that past the encoding too: a write that
+     * fails on its way to the socket, at once or later, and is not thrown at the caller as above,
+     * closes the connection, and so does a send that leaves more bytes waiting for a peer that does
+     * not read them than the connection allows, with
+     * {@link de.splatgames.aether.connex.api.diagnostic.Diagnostics#PENDING_WRITES_ABOVE_LIMIT AC4014}.
+     * {@link #isWritable()} tells beforehand whether a peer has fallen behind.
+     *
      * <p>A send on a connection that has already closed is discarded and does not throw, for the
      * reason this interface's "Closing" section gives, and that discard rule is checked first: it
      * wins over the paragraph above rather than racing it.
@@ -203,6 +218,41 @@ public interface Connection {
      *         connection instead of throwing here
      */
     void send(@NotNull Packet<?> packet);
+
+    /**
+     * Returns whether the peer keeps up with what is sent to it.
+     *
+     * <p>A packet handed to {@link #send(Packet)} is written as soon as the peer's socket takes it.
+     * A peer that reads more slowly than it is written to, or not at all, leaves the bytes of every
+     * further packet waiting in this end's memory, and an implementation that bounds what may wait
+     * closes the connection once the bound is passed. This answers {@code false} well before that
+     * point: an application that sends to many connections - a chat room, a feed, a broadcast -
+     * asks this before each send to a connection it does not have to answer, and skips or delays
+     * what it would have sent to one that has fallen behind, instead of having it disconnected.
+     *
+     * {@snippet lang=java :
+     * for (Connection member : room) {
+     *     if (member.isWritable()) {
+     *         member.send(message);
+     *     }
+     * }
+     * }
+     *
+     * <p>Safe from any thread, and a snapshot when called from anywhere but the connection's event
+     * loop. It answers {@code true} again once enough of what was waiting has been written; nothing
+     * is called back when that happens, so an application that wants to resume asks again later.
+     * The connections the framework hands out also answer {@code false} once they have ended.
+     *
+     * <p>The default implementation answers {@code true}, which is correct for an implementation
+     * that never keeps a written packet waiting. An implementation that does overrides this.
+     *
+     * @return {@code true} if a packet sent now is not expected to wait behind earlier ones for the
+     *         peer to read them
+     * @since 0.1.1
+     */
+    default boolean isWritable() {
+        return true;
+    }
 
     /**
      * Returns the phase this connection is in.

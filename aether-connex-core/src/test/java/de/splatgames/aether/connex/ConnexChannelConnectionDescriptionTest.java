@@ -532,8 +532,9 @@ class ConnexChannelConnectionDescriptionTest {
                         + "makes; requestPhase is the eighth because a listener of an offloaded "
                         + "phase has no other way to move its connection on, and sendAndRequestPhase "
                         + "the ninth because a thread off the event loop has no other way to answer "
-                        + "and move with nothing read in between")
-                .containsExactly("attributes", "close", "enterPhase", "onClose", "phase",
+                        + "and move with nothing read in between, and isWritable the tenth because an "
+                        + "application has no other way to see that a peer does not keep up")
+                .containsExactly("attributes", "close", "enterPhase", "isWritable", "onClose", "phase",
                         "remoteAddress", "requestPhase", "send", "sendAndRequestPhase");
         assertThat(Arrays.stream(Connection.class.getMethods())
                 .flatMap(method -> Stream.concat(

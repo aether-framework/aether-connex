@@ -100,7 +100,13 @@ import java.util.Objects;
  * writes, and it is the first byte of the protected channel rather than traffic sent on the
  * plaintext one. The seam decides that on the handler this end installed and never on what the
  * bytes contain, so a stage answering with anything else - including a handler of an application's
- * own - keeps the refusal above exactly as it was.
+ * own - keeps the refusal above exactly as it was. A handover made after the read that carried the
+ * switch packet - from a task on the event loop, as a listener of an offloaded phase must - is
+ * refused first if that read produced more than one frame, TLS handler or not: those frames have
+ * already been passed on in the clear, and bytes of a record waiting behind them do not change that.
+ * What the peer sends in later reads is not read before such a handover has run: an offloaded
+ * plaintext phase with a declared transition into an encrypted phase stops the connection from
+ * reading while its listener works, until the event loop has run what that listener queued.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already

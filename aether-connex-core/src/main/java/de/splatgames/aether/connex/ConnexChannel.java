@@ -30,8 +30,10 @@ import de.splatgames.aether.connex.core.internal.ProtocolTables;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoop;
 import io.netty.channel.socket.ChannelInputShutdownEvent;
@@ -370,6 +372,25 @@ public final class ConnexChannel {
     private static final int OFFLOAD_THREADS = Math.max(1, NettyRuntime.availableProcessors() * 2);
 
     /**
+     * How many bytes may wait to be written to one connection's peer, when the application names no
+     * number of its own: four mebibytes.
+     *
+     * <p>Bytes wait when the peer reads more slowly than its connection is written to, or not at all.
+     * Past the limit the connection is closed with
+     * {@link de.splatgames.aether.connex.api.diagnostic.Diagnostics#PENDING_WRITES_ABOVE_LIMIT
+     * AC4014} instead of keeping every further packet in memory for a peer that does not take it.
+     * Four mebibytes is twice the largest frame the wire format can carry, so one packet of any size
+     * never reaches it on its own, and it is small enough that a server with thousands of
+     * connections can afford it for each of them. An application that writes in bursts larger than
+     * that, or that serves more connections than it can afford four mebibytes for, names its own
+     * number through {@link #forProtocol(Protocol, PacketDirection, int, long)} or the
+     * {@link Connex} overloads that take one.
+     *
+     * @since 0.1.1
+     */
+    public static final long DEFAULT_MAX_PENDING_WRITE_BYTES = 4L * 1024 * 1024;
+
+    /**
      * The definition every connection installed from here speaks, held because it is where a phase's
      * policy and the phase a connection starts in both live.
      */
@@ -395,6 +416,12 @@ public final class ConnexChannel {
      * The largest frame either half of the framing layer will accept or produce, in bytes.
      */
     private final int maxFrameLength;
+
+    /**
+     * How many bytes may wait to be written to a connection installed from here before it is closed
+     * with {@code AC4014}.
+     */
+    private final long maxPendingWriteBytes;
 
     /**
      * The pool the offloaded phases of this protocol are handled on, or {@code null} because this
@@ -434,8 +461,49 @@ public final class ConnexChannel {
     public static @NotNull ConnexChannel forProtocol(final @NotNull Protocol protocol,
                                                      final @NotNull PacketDirection reads,
                                                      final int maxFrameLength) {
-        checkAndReport(protocol, reads, maxFrameLength);
-        return new ConnexChannel(protocol, reads, maxFrameLength, OFFLOAD_THREADS);
+        return forProtocol(protocol, reads, maxFrameLength, DEFAULT_MAX_PENDING_WRITE_BYTES);
+    }
+
+    /**
+     * Freezes the protocol as {@link #forProtocol(Protocol, PacketDirection, int)} does, with a limit
+     * of the caller's own for the bytes that may wait to be written to each connection.
+     *
+     * <p>A connection's peer that reads more slowly than the connection is written to, or not at all,
+     * leaves the bytes of every packet sent to it waiting in memory. Once more than
+     * {@code maxPendingWriteBytes} wait, the connection is closed with
+     * {@link de.splatgames.aether.connex.api.diagnostic.Diagnostics#PENDING_WRITES_ABOVE_LIMIT
+     * AC4014}: what was waiting is discarded and the connection's close listeners run. The other
+     * connections are not affected. {@link Connection#isWritable()} turns {@code false} well before
+     * that, so an application that sends to many connections can hold back on the one whose peer has
+     * fallen behind.
+     *
+     * {@snippet lang=java :
+     * // At most one mebibyte waits for any one peer; a peer further behind is disconnected.
+     * ConnexChannel connex = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
+     *         64 * 1024, 1024 * 1024);
+     * }
+     *
+     * @param protocol             the definition every connection installed from here speaks
+     * @param reads                the direction this end of the conversation reads
+     * @param maxFrameLength       the largest frame a connection installed from here accepts or sends,
+     *                             in bytes, from {@code 1} through {@code 2097151}
+     * @param maxPendingWriteBytes how many bytes may wait to be written to one connection's peer,
+     *                             at least {@code maxFrameLength}; {@link #DEFAULT_MAX_PENDING_WRITE_BYTES}
+     *                             is what the overload without this parameter uses
+     * @return an installer for that protocol, safe to share and to install from as often as
+     *         connections arrive
+     * @throws NullPointerException     if the protocol or the direction is {@code null}
+     * @throws IllegalArgumentException if the frame limit is out of range, or if the limit for waiting
+     *                                  bytes is smaller than the frame limit, which would close a
+     *                                  connection over a single packet its own frame limit allows
+     * @since 0.1.1
+     */
+    public static @NotNull ConnexChannel forProtocol(final @NotNull Protocol protocol,
+                                                     final @NotNull PacketDirection reads,
+                                                     final int maxFrameLength,
+                                                     final long maxPendingWriteBytes) {
+        checkAndReport(protocol, reads, maxFrameLength, maxPendingWriteBytes);
+        return new ConnexChannel(protocol, reads, maxFrameLength, maxPendingWriteBytes, OFFLOAD_THREADS);
     }
 
     /**
@@ -458,8 +526,30 @@ public final class ConnexChannel {
     static @NotNull ConnexChannel forOneConnection(final @NotNull Protocol protocol,
                                                    final @NotNull PacketDirection reads,
                                                    final int maxFrameLength) {
-        checkAndReport(protocol, reads, maxFrameLength);
-        return new ConnexChannel(protocol, reads, maxFrameLength, 1);
+        return forOneConnection(protocol, reads, maxFrameLength, DEFAULT_MAX_PENDING_WRITE_BYTES);
+    }
+
+    /**
+     * Returns an installer for exactly one connection, as
+     * {@link #forOneConnection(Protocol, PacketDirection, int)} does, with a limit of the caller's
+     * own for the bytes that may wait to be written to it.
+     *
+     * @param protocol             the definition the connection speaks
+     * @param reads                the direction this end of the conversation reads
+     * @param maxFrameLength       the largest frame the connection accepts or sends, in bytes
+     * @param maxPendingWriteBytes how many bytes may wait to be written to the peer, at least
+     *                             {@code maxFrameLength}
+     * @return an installer meant for one install
+     * @throws NullPointerException     if the protocol or the direction is {@code null}
+     * @throws IllegalArgumentException if either limit is out of range, as for
+     *                                  {@link #forProtocol(Protocol, PacketDirection, int, long)}
+     */
+    static @NotNull ConnexChannel forOneConnection(final @NotNull Protocol protocol,
+                                                   final @NotNull PacketDirection reads,
+                                                   final int maxFrameLength,
+                                                   final long maxPendingWriteBytes) {
+        checkAndReport(protocol, reads, maxFrameLength, maxPendingWriteBytes);
+        return new ConnexChannel(protocol, reads, maxFrameLength, maxPendingWriteBytes, 1);
     }
 
     /**
@@ -467,13 +557,16 @@ public final class ConnexChannel {
      *
      * @param protocol       the definition
      * @param reads          the direction this end reads
-     * @param maxFrameLength the frame limit
+     * @param maxFrameLength       the frame limit
+     * @param maxPendingWriteBytes the limit for bytes waiting to be written to one peer
      * @throws NullPointerException     if the protocol or the direction is {@code null}
-     * @throws IllegalArgumentException if the frame limit is out of range
+     * @throws IllegalArgumentException if the frame limit is out of range, or the limit for waiting
+     *                                  bytes is smaller than it
      */
     private static void checkAndReport(final @NotNull Protocol protocol,
                                        final @NotNull PacketDirection reads,
-                                       final int maxFrameLength) {
+                                       final int maxFrameLength,
+                                       final long maxPendingWriteBytes) {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(reads, "reads");
         // Repeated from the framing handlers on purpose: they are each constructible on their own
@@ -488,6 +581,12 @@ public final class ConnexChannel {
                     + FrameDecoder.LARGEST_FRAME_LENGTH + " bytes, so a limit of " + maxFrameLength
                     + " is above every length a peer can spell.");
         }
+        if (maxPendingWriteBytes < maxFrameLength) {
+            throw new IllegalArgumentException("The limit for bytes waiting to be written to a peer must be at "
+                    + "least the frame limit of " + maxFrameLength + " bytes, so that one packet the frame "
+                    + "limit allows does not close the connection on its own, but was "
+                    + maxPendingWriteBytes + ".");
+        }
         // Written once per virtual machine, from the one call every path to a connection goes
         // through - the facade's two and the escape hatch alike. After the arguments are checked, so
         // a caller who got them wrong reads their own mistake first rather than a page about the
@@ -500,19 +599,23 @@ public final class ConnexChannel {
      *
      * @param protocol       the definition, already checked for {@code null}
      * @param reads          the direction this end reads, already checked for {@code null}
-     * @param maxFrameLength the frame limit, already checked against its range
-     * @param offloadThreads how many threads the pool of the offloaded phases runs, at least one;
-     *                       unused for a protocol that declares no offloaded phase
+     * @param maxFrameLength       the frame limit, already checked against its range
+     * @param maxPendingWriteBytes the limit for bytes waiting to be written to one peer, already
+     *                             checked against the frame limit
+     * @param offloadThreads       how many threads the pool of the offloaded phases runs, at least
+     *                             one; unused for a protocol that declares no offloaded phase
      */
     private ConnexChannel(final @NotNull Protocol protocol,
                           final @NotNull PacketDirection reads,
                           final int maxFrameLength,
+                          final long maxPendingWriteBytes,
                           final int offloadThreads) {
         this.protocol = protocol;
         this.table = ProtocolTables.of(protocol);
         this.reads = reads;
         this.writes = opposite(reads);
         this.maxFrameLength = maxFrameLength;
+        this.maxPendingWriteBytes = maxPendingWriteBytes;
         this.offload = declaresAnOffloadedPhase(protocol)
                 ? new OrderedOffloadDispatcher(offloadThreads)
                 : null;
@@ -797,8 +900,13 @@ public final class ConnexChannel {
         // as "handle every phase on the event loop" rather than as a mistake.
         final EventExecutor offloadTo =
                 this.offload == null ? null : offloadThreadFor(channel, this.offload);
+        // One backlog per connection, held by the dispatcher that counts on it and by the connection,
+        // whose close ends it from whichever thread the application closes on.
+        final OrderedOffloadDispatcher.Backlog backlog =
+                offloadTo == null ? null : new OrderedOffloadDispatcher.Backlog();
         final InstalledConnection connection =
-                new InstalledConnection(channel, this.protocol, peer, initialPhase, offloadTo);
+                new InstalledConnection(channel, this.protocol, peer, initialPhase, offloadTo, backlog,
+                        this.maxPendingWriteBytes);
         try {
             final PacketListener[] perPhase = new PacketListener[this.table.phaseCount()];
             for (int phaseIndex = 0; phaseIndex < perPhase.length; phaseIndex++) {
@@ -807,7 +915,7 @@ public final class ConnexChannel {
                         "the listener for phase " + phase.name());
             }
             final PacketDispatcher dispatcher = new PacketDispatcher(
-                    this.table, this.protocol, this.reads, perPhase, initialPhase, offloadTo);
+                    this.table, this.protocol, this.reads, perPhase, initialPhase, offloadTo, backlog);
             final PacketEncoder encoder =
                     new PacketEncoder(this.table, channel.alloc(), this.writes, initialPhase);
             connection.wireTo(encoder,
@@ -1011,6 +1119,15 @@ public final class ConnexChannel {
      * this call's own handover installed, would let a connection that was handed over to TLS once
      * exempt the leftover bytes of an unrelated, later handover that protects nothing.
      *
+     * <p>A call made after the read that carried the switch packet has ended - through
+     * {@code channel.eventLoop().execute(...)}, which a listener of an offloaded phase has no
+     * alternative to - is refused as above, TLS handler or not, when that read produced more than
+     * one frame. The frames behind the switch packet have then already been passed on in the clear,
+     * and bytes waiting behind them, such as the first part of the peer's first TLS record, do not
+     * make that read any less of a coalesced one. A call made during that read is not: frames ahead
+     * of the switch packet in the same read are ordinary, and whatever came behind it is still
+     * waiting and judged as described above.
+     *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
      * {@link #install(Channel, ListenerFactory)}, where a connection encrypted from its first byte is
@@ -1032,7 +1149,9 @@ public final class ConnexChannel {
      * @throws de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException {@code AC3006}
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
-     *                               the channel, in which case those bytes have already been
+     *                               the channel, or if this call is made after the read that carried
+     *                               the switch packet and that read produced more than one frame, in
+     *                               which case those bytes have already been
      *                               discarded, the decoder refused, the violation fired into the
      *                               pipeline and the channel closed before this method throws it - no
      *                               packet made out of them is ever delivered
@@ -1433,6 +1552,14 @@ public final class ConnexChannel {
         private final @Nullable EventExecutor offload;
 
         /**
+         * What waits for {@link #offload}, counted by this connection's dispatcher, or {@code null}
+         * for a protocol that declares no offloaded phase. Held so that {@link #close()} can end it
+         * from any thread: packets still waiting are skipped from that moment, unless their phase
+         * declared delivery after close.
+         */
+        private final OrderedOffloadDispatcher.@Nullable Backlog backlog;
+
+        /**
          * The application's own state, one instance for the life of this connection.
          */
         private final ConnectionAttributes attributes = new ConnectionAttributes();
@@ -1535,6 +1662,28 @@ public final class ConnexChannel {
         private @Nullable ChannelFuture lastWrite;
 
         /**
+         * How many bytes may wait to be written to the peer before this connection is closed with
+         * {@code AC4014}, as {@link ConnexChannel#forProtocol(Protocol, PacketDirection, int, long)}
+         * was given it.
+         */
+        private final long maxPendingWriteBytes;
+
+        /**
+         * What every write that has not finished by the time {@link #sendNow(Packet)} returns is
+         * watched with, so that one failing later closes this connection as one failing at once does.
+         * One instance for the life of the connection rather than one per write.
+         *
+         * <p>The answer is put on the event loop as a task of its own rather than given inside the
+         * notification. A write that is still waiting is failed by every close of the channel, also
+         * one somebody else started, and a handler nearer the socket - Netty's SSL handler among them -
+         * fails it while that close is still under way and the channel still reports itself open.
+         * Asked a moment later, the channel says whether the failure was part of that ending, in which
+         * case it is not news, or whether the connection is still open after it, in which case it is
+         * announced and the connection is closed.
+         */
+        private final ChannelFutureListener closeIfTheWriteFailed = this::closeLaterIfTheWriteFailed;
+
+        /**
          * Creates the handle for one channel, before the engine behind it exists.
          *
          * @param channel       the channel this connection speaks over
@@ -1543,17 +1692,24 @@ public final class ConnexChannel {
          * @param initialPhase  the phase the protocol says a connection starts in
          * @param offload       the thread this connection's offloaded packets are handled on, or
          *                      {@code null} for a protocol that declares no offloaded phase
+         * @param backlog       what waits for that thread, given exactly when the thread is
+         * @param maxPendingWriteBytes how many bytes may wait to be written to the peer before this
+         *                             connection is closed with {@code AC4014}
          */
         InstalledConnection(final @NotNull Channel channel,
                             final @NotNull Protocol protocol,
                             final @NotNull SocketAddress remoteAddress,
                             final @NotNull PhaseId initialPhase,
-                            final @Nullable EventExecutor offload) {
+                            final @Nullable EventExecutor offload,
+                            final OrderedOffloadDispatcher.@Nullable Backlog backlog,
+                            final long maxPendingWriteBytes) {
             this.channel = channel;
             this.protocol = protocol;
             this.remoteAddress = remoteAddress;
             this.phase = initialPhase;
             this.offload = offload;
+            this.backlog = backlog;
+            this.maxPendingWriteBytes = maxPendingWriteBytes;
         }
 
         /**
@@ -1751,9 +1907,10 @@ public final class ConnexChannel {
          * nowhere to be thrown; {@link Connection#send(Packet)} and
          * {@link Connection#enterPhase(PhaseId)} answer that by closing the connection, and the
          * failure is announced first so that it is reported rather than swallowed. That holds for
-         * every {@link RuntimeException}, not only for the {@link IllegalArgumentException} this
-         * class raises itself: a packet whose own {@code write} throws is the same mistake made in a
-         * different place. Whatever was handed over after the failing entry is discarded by the close,
+         * every {@link Throwable}, not only for the {@link IllegalArgumentException} this class
+         * raises itself: a packet whose own {@code write} throws is the same mistake made in a
+         * different place, and an {@link OutOfMemoryError} while a packet is encoded is a write that
+         * failed like any other. Whatever was handed over after the failing entry is discarded by the close,
          * as a call made after close is - also when a handler that is told of the failure calls
          * {@link #close()} itself, which is why nothing is carried out while the failure is being
          * announced.
@@ -1766,7 +1923,7 @@ public final class ConnexChannel {
             while ((action = this.handedOver.poll()) != null) {
                 try {
                     action.run();
-                } catch (final RuntimeException mistake) {
+                } catch (final Throwable mistake) {
                     this.announcingAFailure = true;
                     try {
                         this.channel.pipeline().fireExceptionCaught(mistake);
@@ -1792,6 +1949,16 @@ public final class ConnexChannel {
          * - the same on-loop/off-loop split {@link Connection#send(Packet)} already documents for a
          * packet this phase does not register.
          *
+         * <p>Every write that fails and is not thrown at the caller closes this connection, because a
+         * packet that was not written is a gap in what the peer receives. A payload too long for one
+         * frame is thrown as described above, as a packet this phase does not register is: nothing of
+         * it reached the wire, and the caller is still there to decide. Any other failure - an
+         * {@link OutOfMemoryError} while the packet is encoded, or a write whose promise fails, now
+         * or once the bytes reach the socket - closes the channel at once, and a failure nobody is
+         * called back with is announced through the pipeline first. A write that leaves more than
+         * {@link #maxPendingWriteBytes} waiting for the peer closes the connection with
+         * {@code AC4014}, see {@link #closeIfTooMuchIsWaiting()}.
+         *
          * @param packet the packet to write
          * @throws IllegalArgumentException if this phase and direction registers no id for it, or if
          *                                  the encoded payload is longer than one frame can carry
@@ -1807,13 +1974,151 @@ public final class ConnexChannel {
                         + "install that is building it has returned. A listener that means to speak first "
                         + "speaks from its first callback or from the caller, not from its constructor.");
             }
-            final ByteBuf payload = packetEncoder.encode(packet);
+            final ByteBuf payload;
+            try {
+                payload = packetEncoder.encode(packet);
+            } catch (final Error failure) {
+                // A packet this phase does not register, or one whose own write throws, is the
+                // calling code's mistake and leaves here as it is, nothing written for it yet. An
+                // error is not a mistake of the caller's, and the connection does not carry on past it.
+                closeBecauseAWriteFailed(failure, false);
+                throw failure;
+            }
             final ChannelFuture write = this.channel.writeAndFlush(payload);
             this.lastWrite = write;
-            final Throwable failure = write.cause();
-            if (failure instanceof final IllegalArgumentException tooLongForOneFrame) {
-                throw tooLongForOneFrame;
+            if (!write.isDone()) {
+                write.addListener(this.closeIfTheWriteFailed);
+            } else if (!write.isSuccess()) {
+                final Throwable failure = write.cause();
+                if (failure instanceof final IllegalArgumentException tooLongForOneFrame) {
+                    // Refused before a byte reached the wire, and thrown at a caller who is still
+                    // there to decide what follows, as a packet this phase does not register is.
+                    throw tooLongForOneFrame;
+                }
+                closeBecauseAWriteFailed(failure, true);
+                return;
             }
+            closeIfTooMuchIsWaiting();
+        }
+
+        /**
+         * Answers a write that finished after {@link #sendNow(Packet)} returned, as
+         * {@link #closeIfTheWriteFailed} describes.
+         *
+         * @param write the write that finished
+         */
+        private void closeLaterIfTheWriteFailed(final @NotNull ChannelFuture write) {
+            if (write.isSuccess()) {
+                return;
+            }
+            final Throwable failure = write.cause();
+            try {
+                this.channel.eventLoop().execute(() -> closeBecauseAWriteFailed(failure, true));
+            } catch (final RejectedExecutionException loopIsGone) {
+                // A loop that has stopped has closed its channels; there is nothing left to close.
+            }
+        }
+
+        /**
+         * Closes this connection with {@code AC4014} if more bytes wait to be written to the peer
+         * than {@link #maxPendingWriteBytes} allows.
+         *
+         * <p>Bytes wait when the peer reads more slowly than this end writes, or not at all, and every
+         * packet sent afterwards adds to them. Netty keeps them for as long as the channel is open,
+         * so without a bound a peer that stops reading holds as much memory as the application sends
+         * it. The connection is closed at once rather than gracefully: what waits is waiting
+         * precisely because the peer does not take it, so a close that waited for it to leave would
+         * wait the whole of its bound for nothing.
+         *
+         * <p>The count is Netty's own, the bytes in the channel's outbound buffer after the write
+         * just made was flushed, so it is what the socket could not take rather than everything that
+         * was ever sent.
+         */
+        private void closeIfTooMuchIsWaiting() {
+            final ChannelOutboundBuffer waiting = this.channel.unsafe().outboundBuffer();
+            if (waiting == null || this.closing) {
+                return;
+            }
+            final long waitingBytes = waiting.totalPendingWriteBytes();
+            if (waitingBytes <= this.maxPendingWriteBytes) {
+                return;
+            }
+            announce(new ProtocolViolationException(Diagnostics.PENDING_WRITES_ABOVE_LIMIT,
+                    waitingBytes + " bytes wait to be written to the peer, more than the "
+                            + this.maxPendingWriteBytes + " this connection allows, because the peer "
+                            + "reads more slowly than it is written to. The connection is closed and "
+                            + "what was waiting is discarded."));
+            closeAtOnce();
+        }
+
+        /**
+         * Closes this connection at once over a write that failed, unless it has already ended.
+         *
+         * <p>A channel that is no longer open has ended already, and a write failing because of that
+         * is part of the ending rather than news: it is neither announced nor closed again.
+         *
+         * @param failure  why the write failed
+         * @param announce whether to announce the failure through the pipeline, which is wanted
+         *                 wherever no caller is about to be handed it as an exception
+         */
+        private void closeBecauseAWriteFailed(final @NotNull Throwable failure, final boolean announce) {
+            if (!this.channel.isOpen()) {
+                return;
+            }
+            if (announce && !this.closing) {
+                announce(failure);
+            }
+            closeAtOnce();
+        }
+
+        /**
+         * Announces a failure through the pipeline, keeping
+         * {@link #carryOutWhatWasHandedOver()} from carrying anything out while a handler told of it
+         * calls back into this connection.
+         *
+         * @param failure what to announce
+         */
+        private void announce(final @NotNull Throwable failure) {
+            final boolean wasAnnouncing = this.announcingAFailure;
+            this.announcingAFailure = true;
+            try {
+                this.channel.pipeline().fireExceptionCaught(failure);
+            } finally {
+                this.announcingAFailure = wasAnnouncing;
+            }
+        }
+
+        /**
+         * Closes the channel without waiting for anything still waiting to be written, and stops
+         * delivering packets to listeners, as {@link #closeNow()} does.
+         */
+        private void closeAtOnce() {
+            this.closing = true;
+            final PhaseSwitch mechanism = this.phaseSwitch;
+            if (mechanism != null) {
+                mechanism.stopDelivering();
+            }
+            this.channel.close();
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>{@code false} once this connection has ended, while more bytes wait to be written to the
+         * peer than the channel's write buffer high water mark allows (Netty's own writability,
+         * {@link io.netty.channel.ChannelOption#WRITE_BUFFER_WATER_MARK}, 64 KiB unless the
+         * application set another), and while more than half of the limit this connection was
+         * installed with is waiting.
+         *
+         * @return whether a packet sent now is expected to leave without waiting behind earlier ones
+         */
+        @Override
+        public boolean isWritable() {
+            if (!this.channel.isOpen() || !this.channel.isWritable()) {
+                return false;
+            }
+            final ChannelOutboundBuffer waiting = this.channel.unsafe().outboundBuffer();
+            return waiting != null && waiting.totalPendingWriteBytes() <= this.maxPendingWriteBytes / 2;
         }
 
         /**
@@ -2062,9 +2367,19 @@ public final class ConnexChannel {
          * side or after two more seconds, whichever comes first - closing a socket with unread bytes
          * of the peer would reset the connection and could make the peer's system throw away the
          * last packets this end sent.
+         *
+         * <p>Packets of an offloaded phase that wait for their listener are skipped from the moment
+         * of this call, on whichever thread it is made, unless their phase declared delivery after
+         * close; a listener call already running finishes.
          */
         @Override
         public void close() {
+            // Packets still waiting for an offloaded listener are skipped from here on, also when
+            // this is called on the offload thread by the listener of the packet before them.
+            final OrderedOffloadDispatcher.Backlog waiting = this.backlog;
+            if (waiting != null) {
+                waiting.end();
+            }
             final EventLoop loop = this.channel.eventLoop();
             if (loop.inEventLoop()) {
                 carryOutWhatWasHandedOver();

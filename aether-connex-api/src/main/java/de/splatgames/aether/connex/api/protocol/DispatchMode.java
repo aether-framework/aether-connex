@@ -136,8 +136,10 @@ public enum DispatchMode {
      * <p>What a listener of such a phase may assume: it is not on the event loop, so it may wait; it
      * is never entered twice at once for the same connection, because that connection's packets go
      * to one serial thread; and the packets it is handed arrived in the order it is handed them.
-     * What it may not assume: that the connection is still open, because a packet handed over before
-     * the channel closed is handled after it closed; that the packet still points into the frame it
+     * What it may not assume: that the connection is still open, because it may end while the
+     * listener works - a packet that is still waiting when the connection ends is skipped, unless the
+     * phase declared {@link PhaseAttributes#withDeliveryAfterClose(boolean)}, but a call already
+     * running finishes; that the packet still points into the frame it
      * was decoded from, because that frame was released on the event loop before this thread was
      * given anything; and that nothing else of this connection is happening, because the loop reads
      * on while it works.
@@ -157,8 +159,9 @@ public enum DispatchMode {
      * packet of it comes here.
      *
      * <p>A peer cannot outrun such a listener without limit. Packets handed over and not yet handled
-     * are counted per connection against a maximum, and a packet past it ends that connection with
-     * {@code AC4013} rather than being queued - so a connection whose peer writes faster than its
+     * are counted per connection against a maximum, and so are the bytes of their frames, against the
+     * phase's {@link PhaseAttributes#offloadQueueLimit()}; a packet past either ends that connection
+     * with {@code AC4013} rather than being queued - so a connection whose peer writes faster than its
      * listener handles ends with an exception in its pipeline instead of costing the process memory
      * nothing bounds. The count is the connection's own and never the thread's: a connection sharing
      * a thread with one that has fallen far behind is not refused by that connection's arrears and

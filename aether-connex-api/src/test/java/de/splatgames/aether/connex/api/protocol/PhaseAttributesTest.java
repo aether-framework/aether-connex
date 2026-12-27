@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PhaseAttributesTest {
 
     private static final List<Class<?>> ATTRIBUTE_TYPES =
-            List.of(UnexpectedPacketPolicy.class, SecurityLevel.class, DispatchMode.class);
+            List.of(UnexpectedPacketPolicy.class, SecurityLevel.class, DispatchMode.class, int.class, boolean.class);
 
     @Test
     void aPhaseThatNamesNothingClosesOnAnUnexpectedPacketRequiresNothingAndRunsOnTheEventLoop() {
@@ -187,5 +187,55 @@ class PhaseAttributesTest {
                 .as("and one way in, which takes nothing and therefore cannot grow either")
                 .containsExactly("defaults");
         assertThat(PhaseAttributes.class.getMethod("defaults").getParameterCount()).isZero();
+    }
+
+    @Test
+    void aPhaseThatNamesNothingLetsOneMebibyteWaitAndSkipsWaitingPacketsOnceTheConnectionHasEnded() {
+        assertThat(PhaseAttributes.defaults().offloadQueueLimit())
+                .isEqualTo(PhaseAttributes.DEFAULT_OFFLOAD_QUEUE_LIMIT)
+                .isEqualTo(1024 * 1024);
+        assertThat(PhaseAttributes.defaults().deliversAfterClose()).isFalse();
+    }
+
+    @Test
+    void theOffloadQueueLimitAndTheDeliveryAfterCloseAreNamedLikeEveryOtherAttribute() {
+        final PhaseAttributes reporting = PhaseAttributes.defaults()
+                .withDispatchMode(DispatchMode.ORDERED_OFFLOAD)
+                .withOffloadQueueLimit(16_384)
+                .withDeliveryAfterClose(true);
+
+        assertThat(reporting.offloadQueueLimit()).isEqualTo(16_384);
+        assertThat(reporting.deliversAfterClose()).isTrue();
+        assertThat(reporting.dispatchMode()).isEqualTo(DispatchMode.ORDERED_OFFLOAD);
+        assertThat(reporting.withPolicy(UnexpectedPacketPolicy.drop()).offloadQueueLimit()).isEqualTo(16_384);
+        assertThat(reporting.withSecurityLevel(SecurityLevel.ENCRYPTED).deliversAfterClose()).isTrue();
+        assertThat(reporting).isEqualTo(PhaseAttributes.defaults()
+                .withDeliveryAfterClose(true)
+                .withOffloadQueueLimit(16_384)
+                .withDispatchMode(DispatchMode.ORDERED_OFFLOAD));
+        assertThat(reporting.hashCode()).isEqualTo(PhaseAttributes.defaults()
+                .withDeliveryAfterClose(true)
+                .withOffloadQueueLimit(16_384)
+                .withDispatchMode(DispatchMode.ORDERED_OFFLOAD).hashCode());
+        assertThat(PhaseAttributes.defaults().withOffloadQueueLimit(1)).isNotEqualTo(PhaseAttributes.defaults());
+        assertThat(PhaseAttributes.defaults().withDeliveryAfterClose(true)).isNotEqualTo(PhaseAttributes.defaults());
+    }
+
+    @Test
+    void anOffloadQueueLimitBelowOneByteIsRefused() {
+        assertThatThrownBy(() -> PhaseAttributes.defaults().withOffloadQueueLimit(0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("at least one byte");
+        assertThatThrownBy(() -> PhaseAttributes.defaults().withOffloadQueueLimit(-1))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void thePrintedValueNamesTheNewAttributesOnlyWhenTheyAreNotAtTheirDefaults() {
+        assertThat(PhaseAttributes.defaults().toString())
+                .isEqualTo("PhaseAttributes[policy=close, securityLevel=PLAINTEXT, dispatchMode=EVENT_LOOP]");
+        assertThat(PhaseAttributes.defaults().withOffloadQueueLimit(4096).withDeliveryAfterClose(true).toString())
+                .isEqualTo("PhaseAttributes[policy=close, securityLevel=PLAINTEXT, dispatchMode=EVENT_LOOP, "
+                        + "offloadQueueLimit=4096, deliversAfterClose=true]");
     }
 }
