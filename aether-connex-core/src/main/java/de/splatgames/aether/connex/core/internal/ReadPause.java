@@ -13,9 +13,9 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 /**
- * Stops a connection from reading while a packet of a phase that can lead into encryption is being
- * handled off the event loop, and lets it read again once the event loop has run what that packet's
- * listener left for it.
+ * Stops a connection from reading while a packet of a phase that can lead into encryption is with its
+ * listener, and lets it read again once the event loop has run what that packet's listener left for
+ * it.
  *
  * <h2>Why</h2>
  *
@@ -29,6 +29,12 @@ import java.util.function.BooleanSupplier;
  * packet that ends that phase. The check made at the handover cannot see them: they came in another
  * read, and the count of frames it relies on describes only the read that carried the switch packet.
  *
+ * <p>A listener on the event loop that defers the handover the same way has the same gap. Netty
+ * reads a socket several times in one pass of its read loop when a read fills the buffer it was
+ * given, and runs the tasks queued meanwhile only after that pass: the deferred handover runs after
+ * the reads that followed the one carrying the switch packet, and whatever they framed was passed on
+ * as plaintext first.
+ *
  * <p>So for such a phase this connection stops reading from the socket when it hands a packet to
  * the offload thread. Frames already cut out of the same read are still passed on; they are what
  * the handover's own check counts. Reading starts again once no packet of the phase is outstanding
@@ -38,10 +44,12 @@ import java.util.function.BooleanSupplier;
  *
  * <h2>Which phases</h2>
  *
- * <p>A phase pauses when it is offloaded, is itself {@link SecurityLevel#PLAINTEXT} and has a
- * declared transition into a phase that is {@link SecurityLevel#ENCRYPTED}: exactly the phases a
- * late handover can be made from without the next phase refusing the channel. Every other phase
- * reads on while its listener works, as before. In a pausing phase a connection therefore reads one
+ * <p>A phase pauses when it is itself {@link SecurityLevel#PLAINTEXT} and has a declared transition
+ * into a phase that is {@link SecurityLevel#ENCRYPTED}: exactly the phases a late handover can be
+ * made from without the next phase refusing the channel. An offloaded phase pauses when it hands a
+ * packet to the offload thread; a phase handled on the event loop pauses once its listener has
+ * returned, so the read loop stops after the read in progress. Every other phase reads on while its
+ * listener works, as before. In a pausing phase a connection therefore reads one
  * packet, or the frames of one read, at a time; such phases carry the few packets before encryption,
  * where that costs nothing worth having.
  *
@@ -62,7 +70,8 @@ import java.util.function.BooleanSupplier;
  *
  * <p>{@link #pause(Channel)} and the resume run on the connection's event loop only;
  * {@link #resumeLater(ChannelHandlerContext, BooleanSupplier)} is called from the
- * offload thread and does nothing there but queue the resume. The fields are therefore only ever
+ * offload thread or the event loop and does nothing but queue the resume, which on the event loop
+ * runs as a task of its own, never inline. The fields are therefore only ever
  * touched by the event loop and need no coordination.
  *
  * @author Erik Pförtner
@@ -77,14 +86,14 @@ final class ReadPause {
     private boolean turnedOff;
 
     /**
-     * Answers whether the given phase stops reading while one of its packets is handled off the
-     * event loop.
+     * Answers whether the given phase stops reading until the event loop has run what the listener
+     * of one of its packets queued.
      *
      * @param protocol the protocol the phase belongs to
      * @param phase    the phase
      * @param declared the phase's declared attributes
-     * @return {@code true} for an offloaded plaintext phase with a declared transition into an
-     *         encrypted phase
+     * @return {@code true} for a plaintext phase with a declared transition into an encrypted phase,
+     *         whatever its dispatch mode
      * @throws NullPointerException if any argument is {@code null}
      */
     static boolean pausesReads(final @NotNull Protocol protocol, final @NotNull PhaseId phase,
@@ -92,8 +101,7 @@ final class ReadPause {
         Objects.requireNonNull(protocol, "protocol");
         Objects.requireNonNull(phase, "phase");
         Objects.requireNonNull(declared, "declared");
-        if (declared.dispatchMode() != DispatchMode.ORDERED_OFFLOAD
-                || declared.securityLevel() != SecurityLevel.PLAINTEXT) {
+        if (declared.securityLevel() != SecurityLevel.PLAINTEXT) {
             return false;
         }
         for (final PhaseId next : protocol.phases()) {
@@ -107,7 +115,7 @@ final class ReadPause {
 
     /**
      * Stops the channel from reading, on the event loop, after a packet of a pausing phase has been
-     * handed to the offload thread.
+     * handed to the offload thread or its listener on the event loop has returned.
      *
      * @param channel the connection's channel
      */
@@ -120,9 +128,9 @@ final class ReadPause {
     }
 
     /**
-     * Queues the resume on the event loop, from the offload thread, once the listener of a packet
-     * that paused has returned. Queued after whatever that listener queued itself, so a handover it
-     * queued has run by the time the resume does.
+     * Queues the resume on the event loop, from the offload thread or from the event loop itself,
+     * once the listener of a packet that paused has returned. Queued after whatever that listener
+     * queued itself, so a handover it queued has run by the time the resume does.
      *
      * @param ctx    the dispatcher's context
      * @param ending answers, on the event loop, whether the connection is being ended by a failure,

@@ -10,6 +10,14 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+### Fixed
+
+- A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading once the
+  listener of one of its packets has returned, and reads again once the event loop has run what that listener queued. A handover
+  deferred through `channel.eventLoop().execute(...)` from such a listener now runs before Netty reads the socket again in the same
+  pass of its read loop. Before, the packets of those further reads were handled in the clear phase first. Such a phase now reads
+  one packet, or the frames of one read, at a time, as an offloaded one does since 0.1.1.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added

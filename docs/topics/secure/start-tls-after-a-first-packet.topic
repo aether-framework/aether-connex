@@ -69,8 +69,9 @@
             station sends nothing until it has the answer. Clear bytes behind the switch end the connection: TLS refuses them with a
             <code>NotSslRecordException</code>.</p>
         <p>A listener of an offloaded phase switches through <code>channel.eventLoop().execute</code>, before it returns. A
-            clear phase that is offloaded and leads into an encrypted phase stops reading while its listener works. What the peer sent
-            meanwhile is read only after the switch.</p>
+            clear phase that leads into an encrypted phase stops reading while its listener works, and a phase on the event loop stops
+            once its listener has returned. What the peer sent meanwhile is read only after the switch. A switch queued later, from a
+            callback or another thread, is not covered: packets read before it runs are handled in the clear phase.</p>
         <p>The connection reads again once the event loop has run what the listener queued. A listener that does not switch lets it read
             on, and a listener that throws ends it.</p>
     </chapter>

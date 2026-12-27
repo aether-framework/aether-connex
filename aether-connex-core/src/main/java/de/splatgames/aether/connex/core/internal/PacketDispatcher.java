@@ -112,11 +112,11 @@ import java.util.Objects;
  * offloaded phase is for: a connection whose listener waits is a connection that reads on rather
  * than one that stops.
  *
- * <p>One kind of phase is the exception: an offloaded plaintext phase with a declared transition into
- * an encrypted one. There the connection stops reading from the socket when it hands a packet over,
- * and reads again once the listener has returned and the event loop has run what it queued - a
- * handover made through {@code channel.eventLoop().execute(...)} among it. Frames of the same read
- * are still delivered. {@link ReadPause} has the reason and the rules.
+ * <p>One kind of phase is the exception: a plaintext phase with a declared transition into an
+ * encrypted one. There the connection stops reading from the socket when it hands a packet over, or
+ * once a listener on the loop has returned, and reads again once the event loop has run what the
+ * listener queued - a handover made through {@code channel.eventLoop().execute(...)} among it. Frames
+ * of the same read are still delivered. {@link ReadPause} has the reason and the rules.
  *
  * <p>That is sound only because the phase cannot change underneath it. Which table decodes the next
  * frame is settled while the previous packet is being handled, so a listener that moved the
@@ -416,8 +416,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private PacketListener listener;
 
     /**
-     * Whether {@link #phase} stops this connection from reading while one of its packets is handled
-     * off the event loop, resolved on entry through {@link ReadPause#pausesReads}.
+     * Whether {@link #phase} stops this connection from reading until the event loop has run what the
+     * listener of one of its packets queued, resolved on entry through {@link ReadPause#pausesReads}.
      */
     private boolean pausesReads;
 
@@ -868,7 +868,18 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                         packetId, frameBytes, queueLimitOfThisFrame, deliverAfterCloseOfThisFrame,
                         pausesReadsForThisFrame);
             } else {
-                deliver(packet, dispatchListener);
+                try {
+                    deliver(packet, dispatchListener);
+                } finally {
+                    if (pausesReadsForThisFrame) {
+                        // After the listener returned, so reading it turned off itself stays off, and
+                        // with the resume queued behind whatever it queued: a handover deferred
+                        // through channel.eventLoop().execute(...) runs before the next socket read
+                        // of Netty's read loop, not after it.
+                        this.readPause.pause(ctx.channel());
+                        this.readPause.resumeLater(ctx, () -> this.refused);
+                    }
+                }
             }
         } catch (final Throwable failure) {
             end(ctx, failure);
