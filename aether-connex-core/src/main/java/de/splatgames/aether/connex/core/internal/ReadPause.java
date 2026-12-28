@@ -202,10 +202,20 @@ final class ReadPause {
             if (loop instanceof final SingleThreadEventLoop single) {
                 // Queued with execute first, so it runs behind every task queued with execute before
                 // it - a handover among them - even when the loop's time budget cuts its task queue
-                // short; and from there queued again as a tail task, so it also runs behind every
-                // tail task queued before it, which the loop runs only after its task queue. Both
-                // run before the loop reads the socket again.
-                loop.execute(() -> single.executeAfterEventLoopIteration(step));
+                // short. When it runs and the loop has nothing else waiting, in its task queue or among
+                // its tail tasks, everything queued before it has run and the step runs at once: on
+                // the loop's own thread the count only grows behind its back, so zero is exact. Else
+                // it is queued again as a tail task, so it also runs behind every tail task queued
+                // before it, which the loop runs only after its task queue. Either way it runs before
+                // the loop reads the socket again, and a listener that queues a task for every packet
+                // does not cost a pass of the loop for each one.
+                loop.execute(() -> {
+                    if (single.pendingTasks() == 0) {
+                        step.run();
+                    } else {
+                        single.executeAfterEventLoopIteration(step);
+                    }
+                });
             } else {
                 loop.execute(step);
             }
