@@ -7,6 +7,7 @@ import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.SingleThreadEventLoop;
 import io.netty.util.concurrent.EventExecutor;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
@@ -75,9 +76,15 @@ import java.util.Objects;
  * closed meanwhile is not touched. The resume restores reading only if this class was the one that
  * turned it off, so an application that turned reading off itself is not overruled.
  *
- * <p>A handover queued later than the listener's own return - from yet another thread, after the
- * listener has finished - is not covered: the resume would run first and pass the held frames on as
- * plaintext. The documented route queues it from the listener itself, before it returns.
+ * <p>What counts as queued is a task added with {@code execute} or {@code submit}, or with
+ * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}: the resume is queued with
+ * {@code execute} and from there again as a tail task, so it runs behind both. A task added with
+ * {@code schedule}, a handover from a callback after the listener returned, or one from a future
+ * listener notified later is not covered: the resume runs first and passes the held frames on as
+ * plaintext. Such a handover is judged as in a phase that holds nothing back - the dispatcher's
+ * {@code coversALateHandover()} answers {@code false} for it - and refuses the connection after the
+ * fact when the last read produced more than one frame. The documented route queues it from the
+ * listener itself, before it returns.
  *
  * <h2>Thread safety</h2>
  *
@@ -181,15 +188,27 @@ final class ReadPause {
     /**
      * Queues the given step on the event loop, from the offload thread or from the event loop itself,
      * once the listener of a packet that paused has returned. Queued after whatever that listener
-     * queued itself, so a handover it queued has run by the time the step does; on the event loop it
-     * runs as a task of its own, never inline.
+     * queued itself with {@code execute}, {@code submit} or
+     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, so a handover it queued that way
+     * has run by the time the step does; on the event loop it runs as a task of its own, never
+     * inline. A task the listener scheduled with {@code schedule} is not waited for.
      *
      * @param ctx  the dispatcher's context
      * @param step what to run on the event loop, which calls {@link #release()} first
      */
     void resumeLater(final @NotNull ChannelHandlerContext ctx, final @NotNull Runnable step) {
         try {
-            ctx.executor().execute(step);
+            final EventExecutor loop = ctx.executor();
+            if (loop instanceof final SingleThreadEventLoop single) {
+                // Queued with execute first, so it runs behind every task queued with execute before
+                // it - a handover among them - even when the loop's time budget cuts its task queue
+                // short; and from there queued again as a tail task, so it also runs behind every
+                // tail task queued before it, which the loop runs only after its task queue. Both
+                // run before the loop reads the socket again.
+                loop.execute(() -> single.executeAfterEventLoopIteration(step));
+            } else {
+                loop.execute(step);
+            }
         } catch (final RuntimeException theLoopIsGone) {
             // The event loop has stopped, and the channel with it: there is nothing left to resume.
         }

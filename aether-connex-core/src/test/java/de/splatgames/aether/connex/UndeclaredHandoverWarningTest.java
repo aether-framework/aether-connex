@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A handover asked out of a clear phase whose declared transitions lead into no encrypted phase is
- * allowed, and reported once per phase, because the frames behind its packet are not held back.
+ * allowed, and reported once per protocol and phase, because the frames behind its packet are not held back.
  */
 class UndeclaredHandoverWarningTest {
 
@@ -48,6 +48,31 @@ class UndeclaredHandoverWarningTest {
                 .contains("AC3006")
                 .contains("'undeclared-start'")
                 .contains("SecurityLevel.ENCRYPTED");
+    }
+
+    @Test
+    void twoProtocolsWithAPhaseOfTheSameNameAreEachReported() {
+        final PhaseId start = PhaseId.of("shared-start");
+        final Protocol first = protocol(start, SecurityLevel.PLAINTEXT);
+        final PhaseId elsewhere = PhaseId.of("shared-start-elsewhere");
+        final Protocol second = new PacketRegistry()
+                .declarePhase(start)
+                .declarePhase(elsewhere)
+                .declareInitialPhase(start)
+                .declareTransition(start, elsewhere)
+                .register(start, PacketDirection.TO_ACCEPTOR, SWITCH_ID,
+                        Switch.class, SwitchListener.class, new SwitchCodec())
+                .build();
+
+        final List<RecordedLogs.Line> lines;
+        try (RecordedLogs logs = RecordedLogs.capturing(CumulationCheck.class, Level.WARN)) {
+            handOverOnAFreshChannel(first);
+            handOverOnAFreshChannel(second);
+            handOverOnAFreshChannel(second);
+            lines = logs.lines();
+        }
+
+        assertThat(lines).as("one line for each protocol").hasSize(2);
     }
 
     @Test

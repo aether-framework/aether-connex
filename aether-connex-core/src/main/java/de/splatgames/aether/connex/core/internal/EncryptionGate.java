@@ -8,10 +8,12 @@ import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPipeline;
+import io.netty.handler.ssl.OptionalSslHandler;
 import io.netty.handler.ssl.SslClientHelloHandler;
 import io.netty.handler.ssl.SslHandler;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -212,6 +214,39 @@ public final class EncryptionGate {
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the handlers ahead of the frame decoder that read TLS records - an {@link SslHandler},
+     * an {@code SslClientHelloHandler} such as {@code SniHandler}, or an {@code OptionalSslHandler} -
+     * in pipeline order.
+     *
+     * <p>Wider than {@link #protectedBeforeInstall(ChannelPipeline)} on purpose: it answers which
+     * handlers would make bytes passed on behind them look as though they had come through TLS, and
+     * {@code OptionalSslHandler} is one of those as soon as the peer starts a handshake.
+     *
+     * @param pipeline         the pipeline being asked about
+     * @param frameDecoderSlot the slot the frame decoder is installed under; with no frame decoder
+     *                         installed, every such handler in the pipeline counts
+     * @return the handlers that read TLS records ahead of the frame decoder, possibly none
+     * @throws NullPointerException if an argument is {@code null}
+     * @since 0.1.2
+     */
+    public static @NotNull List<ChannelHandler> tlsHandlersAheadOf(final @NotNull ChannelPipeline pipeline,
+                                                                  final @NotNull String frameDecoderSlot) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
+        final List<ChannelHandler> found = new ArrayList<>();
+        for (final Map.Entry<String, ChannelHandler> entry : pipeline) {
+            if (entry.getKey().equals(frameDecoderSlot)) {
+                break;
+            }
+            final ChannelHandler handler = entry.getValue();
+            if (refusesAnythingThatIsNotATlsRecord(handler) || handler instanceof OptionalSslHandler) {
+                found.add(handler);
+            }
+        }
+        return found;
     }
 
     /**

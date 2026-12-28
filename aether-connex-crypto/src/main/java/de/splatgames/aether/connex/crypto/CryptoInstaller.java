@@ -107,12 +107,13 @@ import java.util.Objects;
  * back every frame that arrives while one of its packets is with its listener, until the event loop
  * has run what that listener queued; such a frame found at the handover is refused the same way and
  * discarded undelivered, TLS handler or not. That covers a handover made in the listener of the
- * switch packet and one it queued through {@code channel.eventLoop().execute(...)} before it
- * returned, in either dispatch mode. A handover queued later, from a callback or another thread after
- * that listener returned, is not covered: what was read in between was delivered in the clear. A
- * phase whose successor is not declared {@code ENCRYPTED} holds nothing back, and a handover made
- * after the read is refused when that read produced more than one frame - after those frames were
- * delivered.
+ * switch packet and one it queued before it returned with {@code execute} or {@code submit} on the
+ * event loop, or with {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, in either
+ * dispatch mode. A handover made later - from a callback after that listener returned, a task queued
+ * with {@code schedule}, a future listener notified afterwards - is not covered: what was read in
+ * between was delivered in the clear, and the handover is refused when the last read produced more
+ * than one frame, after those frames were delivered, as in 0.1.1. A phase whose successor is not
+ * declared {@code ENCRYPTED} holds nothing back and is always judged that way.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already

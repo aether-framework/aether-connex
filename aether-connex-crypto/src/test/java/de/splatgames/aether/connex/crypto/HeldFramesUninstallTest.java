@@ -3,6 +3,8 @@ package de.splatgames.aether.connex.crypto;
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.PipelineSlots;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
@@ -17,6 +19,8 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.util.ReferenceCountUtil;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * An uninstall made while a clear phase that leads into an encrypted phase holds frames back, on
@@ -98,6 +103,45 @@ class HeldFramesUninstallTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void framesHeldWhenTheApplicationPutsTlsInFrontBeforeUninstallingAreRefused(final Role role) throws Exception {
+        final End end = new End(role, false);
+        try {
+            end.tlsFirst = SslContextBuilder.forClient().build();
+            // The uninstall runs in a task the listener queued, and the embedded loop rethrows what a
+            // task throws out of the write that ran it.
+            final Throwable refusal = catchThrowable(() -> end.channel.writeInbound(
+                    bytes(end.channel, framed("handoff"), framed("next"), LINE)));
+
+            assertThat(end.next.received.size())
+                    .as("nothing that arrived in the clear reaches the handler behind the TLS handler")
+                    .isZero();
+            assertThat(end.channel.isOpen()).isFalse();
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .extracting(failure -> ((ProtocolViolationException) failure).code())
+                    .isEqualTo(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER);
+        } finally {
+            end.release();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void aTlsHandlerInFrontWithNothingHeldDoesNotStopTheUninstall(final Role role) throws Exception {
+        final End end = new End(role, false);
+        try {
+            end.tlsFirst = SslContextBuilder.forClient().build();
+            end.channel.writeInbound(bytes(end.channel, framed("handoff")));
+
+            assertThat(end.channel.pipeline().get(PipelineSlots.FRAME_DECODER)).isNull();
+            assertThat(end.channel.isOpen()).as("nothing arrived before the TLS handler").isTrue();
+        } finally {
+            end.release();
+        }
+    }
+
     enum Role {
         ACCEPTOR,
         INITIATOR
@@ -117,6 +161,8 @@ class HeldFramesUninstallTest {
 
         private boolean closeOnHandoff;
 
+        private SslContext tlsFirst;
+
         End(final @NotNull Role role, final boolean atOnce) {
             final PacketDirection inbound = role == Role.ACCEPTOR
                     ? PacketDirection.TO_ACCEPTOR : PacketDirection.TO_INITIATOR;
@@ -132,6 +178,9 @@ class HeldFramesUninstallTest {
                     return;
                 }
                 final Runnable handOff = () -> {
+                    if (this.tlsFirst != null) {
+                        this.channel.pipeline().addFirst(this.tlsFirst.newHandler(this.channel.alloc()));
+                    }
                     this.channel.pipeline().addLast(this.next);
                     this.connex.uninstall(this.channel);
                 };

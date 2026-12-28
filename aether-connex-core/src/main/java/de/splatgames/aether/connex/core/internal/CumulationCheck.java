@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.core.internal;
 
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
@@ -10,9 +11,12 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 
 /**
  * Decides what happens to the bytes a framing layer was still holding when encryption was switched
@@ -176,10 +180,13 @@ public final class CumulationCheck {
     private static final Logger LOGGER = LoggerFactory.getLogger(CumulationCheck.class);
 
     /**
-     * The phases a handover out of an undeclared clear phase has already been reported for, by name,
-     * so that each is reported once per virtual machine rather than once per connection.
+     * The phases a handover out of an undeclared clear phase has already been reported for, by name
+     * and per protocol, so that each is reported once per protocol and virtual machine rather than
+     * once per connection. Keyed weakly by the protocol, so a protocol that is no longer used takes its
+     * entries with it; two protocols that are equal count as one.
      */
-    private static final Set<String> REPORTED_PHASES = ConcurrentHashMap.newKeySet();
+    private static final Map<Protocol, Set<String>> REPORTED_PHASES =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     private CumulationCheck() {
     }
@@ -295,7 +302,51 @@ public final class CumulationCheck {
     }
 
     /**
-     * Warns, once per phase name and virtual machine, that an encryption handover was made out of a
+     * Refuses, at an uninstall, what the framing layer still holds when a handler reading TLS records
+     * was put ahead of the frame decoder after the install and without a handover's check: the frames
+     * the dispatcher holds back and the bytes the frame decoder has not framed yet. Both arrived in the
+     * clear before that handler existed, and passed on to the handlers behind the framework's own they
+     * would read as though they had come through TLS. They are discarded, both handlers are latched
+     * into their refused state, and the violation is returned for the caller to report and close on.
+     *
+     * @param pipeline            the connection's pipeline, with the framework's handlers still in it
+     * @param frameDecoderSlot    the slot the frame decoder is installed under
+     * @param packetDispatcherSlot the slot the packet dispatcher is installed under
+     * @return the violation to report, or {@code null} if nothing is held or no such handler is in place
+     * @throws NullPointerException if an argument is {@code null}
+     * @since 0.1.2
+     */
+    public static @Nullable ProtocolViolationException refuseWhatArrivedBeforeALaterTlsHandler(
+            final @NotNull ChannelPipeline pipeline, final @NotNull String frameDecoderSlot,
+            final @NotNull String packetDispatcherSlot) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
+        Objects.requireNonNull(packetDispatcherSlot, "packetDispatcherSlot");
+        if (!(pipeline.get(packetDispatcherSlot) instanceof final PacketDispatcher dispatcher)
+                || !dispatcher.hasAnUntrustedTlsHandlerAheadOfFraming(pipeline, frameDecoderSlot)) {
+            return null;
+        }
+        final FrameDecoder decoder = pipeline.get(frameDecoderSlot) instanceof final FrameDecoder found
+                ? found : null;
+        final int held = dispatcher.heldFrames();
+        final int waiting = decoder == null ? 0 : decoder.cumulatedBytes();
+        if (held == 0 && waiting == 0) {
+            return null;
+        }
+        dispatcher.refuseHeldFrames();
+        if (decoder != null) {
+            decoder.discardCumulationAndRefuse();
+        }
+        return new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
+                "The connection was uninstalled behind a TLS handler added in front of the framing layer, "
+                        + "while it still held " + held + " packet(s) and " + waiting + " byte(s) that arrived "
+                        + "in the clear before that handler. They are discarded rather than passed on as "
+                        + "though they had come through TLS. To start TLS, hand over with CryptoInstaller, "
+                        + "or have the peer wait for this end's answer before it starts the handshake.");
+    }
+
+    /**
+     * Warns, once per protocol, phase name and virtual machine, that an encryption handover was made out of a
      * plaintext phase none of whose declared transitions leads into an encrypted phase.
      *
      * <p>Such a handover is allowed: the framework cannot tell from the protocol alone whether the
@@ -308,13 +359,17 @@ public final class CumulationCheck {
      */
     private static void reportAnUndeclaredHandoverOnce(final @NotNull PacketDispatcher dispatcher) {
         final String phase = dispatcher.phase().toString();
-        if (REPORTED_PHASES.add(phase)) {
+        final boolean first;
+        synchronized (REPORTED_PHASES) {
+            first = REPORTED_PHASES.computeIfAbsent(dispatcher.protocol(), unused -> new HashSet<>()).add(phase);
+        }
+        if (first) {
             LOGGER.warn("[{}] An encryption handover was made in the plaintext phase '{}', but none of "
                     + "that phase's declared transitions leads into a phase declared ENCRYPTED. Frames the "
                     + "peer sends behind the packet the handover is bound to are then delivered to the "
                     + "listener before the connection is refused. Declare the phase that follows with "
                     + "SecurityLevel.ENCRYPTED and the transition into it, so that they are held back and "
-                    + "refused undelivered. Reported once per phase.",
+                    + "refused undelivered. Reported once per protocol and phase.",
                     Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id(), phase);
         }
     }
@@ -343,7 +398,15 @@ public final class CumulationCheck {
                             + "the handover is bound to, then wait for this end to answer over the "
                             + "protected channel before sending anything else.");
         }
-        if (!holdsBack && !decoder.isDeliveringARead()) {
+        if (!decoder.isDeliveringARead() && !(holdsBack && dispatcher.coversALateHandover())) {
+            // A phase that holds frames back skips this only inside the window it covers - inside
+            // the listener of the switch packet, or before the event loop has run what that listener
+            // queued with execute - because there nothing behind the switch packet has been passed
+            // on, and frames the peer bundled ahead of it are ordinary. A handover made after that
+            // window, from a later callback or a scheduled task, falls back to the rule below exactly
+            // as a phase that holds nothing back does: what followed the switch packet in its read
+            // has been delivered, and the connection is refused for it rather than handed over.
+            //
             // A handover deferred to the event loop, which this method's own documentation endorses
             // and which a listener of an offloaded phase has no alternative to, runs after the read
             // that carried its own packet has ended, and by then the framing layer's loop has handed
