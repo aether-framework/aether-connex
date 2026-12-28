@@ -840,9 +840,6 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         releaseHeldFrames();
     }
 
-    /**
-     * Releases every frame held back, undelivered.
-     */
     // Takes the next held frame, or null, and keeps the count of held bytes with it.
     private @Nullable ByteBuf pollHeld() {
         final ByteBuf frame = this.held.poll();
@@ -852,6 +849,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         return frame;
     }
 
+    /**
+     * Releases every frame held back, undelivered.
+     */
     private void releaseHeldFrames() {
         ByteBuf frame;
         while ((frame = pollHeld()) != null) {
@@ -913,6 +913,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * connection in that case before this dispatcher is removed.
      *
      * @param ctx the context of this dispatcher's own connection
+     * @since 0.1.2
      */
     @Override
     public void handlerRemoved(final @NotNull ChannelHandlerContext ctx) {

@@ -60,7 +60,7 @@ is documented below with the migration path it needs.
 - In such a phase with `DispatchMode.ORDERED_OFFLOAD`, the next packet goes to the offload thread only once the listener of the
   one before it has returned and the event loop has run what it queued. In 0.1.1 all packets of one read were handed to the
   offload thread together. Each packet now waits for a round trip from the offload thread to the event loop and back, so a burst
-  of many small packets in such a phase is handled much more slowly than in 0.1.1: on a loopback burst of 1000 frames, 20 to 100
+  of many small packets in such a phase is handled much more slowly than in 0.1.1: on a loopback burst of 1000 frames, 10 to 30
   times as long. Phases that do not lead into an encrypted phase, and phases on the event loop, are not affected.
 - In such a phase, a phase change a listener queues with `execute` takes effect before the next frame of the same read is
   decoded, because that frame is held back until the queued task has run. In 0.1.1 the frames of that read were still decoded in
@@ -70,9 +70,14 @@ is documented below with the migration path it needs.
   their length prefixes, ahead of the bytes the frame decoder gives up. In 0.1.1 such frames had already been delivered to the
   listener of the clear phase. If the dispatcher had turned reading off for such a pause, the uninstall turns it on again; a
   handler that is to keep reading off turns it off after the uninstall, not before it.
-- Frames held back in such a phase count against the phase's offload queue limit, plus one frame, in either dispatch mode. A
-  connection that would hold more, because a handler of the application's turned reading on again during the pause, is refused
-  with `AC4013`.
+- Frames held back in such a phase count against the phase's offload queue limit, plus one frame, in either dispatch mode, and
+  so do the further frames of the read that paused. A connection that would hold more is refused with `AC4013`: one whose
+  handler turned reading on again during the pause, and also one whose single read from the socket carries more than the limit
+  behind a pausing packet. With the default limit of 1 MiB this does not happen to an ordinary read; a phase given a smaller
+  limit needs one of at least the largest read it is to accept, also on the event loop, where 0.1.1 ignored the value.
+- A listener that queues a task for every packet in such a phase on the event loop now waits for that task after each packet,
+  which makes a burst of such packets slower than in 0.1.1.
+- When a listener in such a phase throws, the frames held back behind its packet are discarded undelivered.
 
 ### Added
 
