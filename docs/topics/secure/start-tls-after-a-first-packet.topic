@@ -71,8 +71,9 @@
         <p>A listener that defers the switch queues it with <code>channel.eventLoop().execute</code> before it returns. Until the
             switch has run, the connection holds back what the peer sent after the switch packet. Held packets end the connection with
             <code>AC3006</code> and reach no listener. This needs the next phase declared <code>ENCRYPTED</code>.</p>
-        <p>A switch queued later, from a callback, is not covered. In an offloaded phase, wait for the result inside the listener
-            instead.</p>
+        <p>Only <code>execute</code> and <code>submit</code> count. A switch from a callback, a <code>schedule</code> task or a
+            later future listener comes too late. It still ends the connection with <code>AC3006</code>, but only after your listener
+            got those packets. In an offloaded phase, wait for the result inside the listener instead.</p>
     </chapter>
     <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
         <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A

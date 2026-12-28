@@ -41,6 +41,13 @@
         <p>If a packet has arrived in part by then, its bytes go to your handlers as they are, with the length in front. Lines would
             start with garbage. So let one end ask for the switch, let the other end confirm it, and send nothing in between.</p>
     </chapter>
+    <chapter title="Do not start TLS this way" id="not-for-tls">
+        <p>To encrypt the connection, use <a href="start-tls-after-a-first-packet.topic">a TLS handover</a>, not <code>uninstall</code>.
+            Bytes that arrived before your TLS handler are plaintext, and your handlers behind TLS must never see them.</p>
+        <p>So <code>uninstall</code> checks for this. Say you put an <code>SslHandler</code> in front of Connex first, and bytes from
+            the peer are still waiting. Then <code>uninstall</code> ends the connection with <code>AC3006</code> and passes nothing on.
+            If you add TLS after <code>uninstall</code>, your handler gets those bytes in the clear.</p>
+    </chapter>
     <chapter title="Switch on the event loop" id="switch-on-the-event-loop">
         <p>Call <code>uninstall</code> on the event loop. A listener runs there, unless its phase is
             <a href="run-slow-work-off-the-event-loop.topic">offloaded</a>. Any other thread gets an <code>IllegalStateException</code>, and so does a second

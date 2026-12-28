@@ -12,22 +12,24 @@ is documented below with the migration path it needs.
 
 ### Fixed
 
-- A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading once the
-  listener of one of its packets has returned, and reads again once the event loop has run what that listener queued. A handover
+- A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading after a
+  packet whose listener queued a task on the event loop, and reads again once the event loop has run that task. A handover
   deferred through `channel.eventLoop().execute(...)` from such a listener now runs before Netty reads the socket again in the same
   pass of its read loop. Before, the packets of those further reads were handled in the clear phase first.
 - In a plaintext phase that has a declared transition into an encrypted phase, packets the peer sent behind the packet a late
-  encryption handover is bound to no longer reach a listener when the handover is queued by that packet's listener before it
-  returns. The dispatcher holds them back until the event loop has run what the listener queued, and the handover refuses them
-  with `AC3006` and discards them. Before, a handover made after the read refused the connection with `AC3006` only after those
-  packets had been delivered, in either dispatch mode.
+  encryption handover is bound to no longer reach a listener when the handover is made by that packet's listener or queued by it
+  before it returns, with `execute` or `submit` on the event loop or with `executeAfterEventLoopIteration`. The dispatcher holds
+  them back until the event loop has run what the listener queued, and the handover refuses them with `AC3006` and discards them.
+  Before, a handover made after the read refused the connection with `AC3006` only after those packets had been delivered, in
+  either dispatch mode. A handover made later, from a callback, a `schedule` task or a future listener notified afterwards, is
+  still refused after the fact, as in 0.1.1.
 - The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
-  late TLS now says when the check applies, that the handover must be queued by the listener of the switch packet before it
-  returns, and that a handover queued later, from a callback or another thread, is not covered.
-- `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
-  channel to another protocol, now passes those frames on to the handlers behind the framework's own, in arrival order and with
-  their length prefixes, ahead of the bytes the frame decoder gives up. Reading is turned back on. Before, the held frames were
-  discarded and reading could stay off.
+  late TLS now says which deferrals of a handover are covered, which are refused only after the fact, and that the guarantee needs
+  the next phase declared `ENCRYPTED`.
+- `ConnexChannel.uninstall` called while a TLS handler the application put in front of the framing layer is in place, and bytes
+  that arrived in the clear are still waiting in the frame decoder, now refuses the connection with `AC3006` and discards those
+  bytes. Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
+  through it.
 
 ### Changed
 
@@ -36,15 +38,22 @@ is documented below with the migration path it needs.
   the event loop that queued nothing costs no pause: the next frame is passed on at once. An offloaded phase pauses after every
   packet, as in 0.1.1; in 0.1.1 the frames of one read of a phase on the event loop were always delivered together.
 - In such a phase, a peer that sends other packets ahead of the switch packet in the same write is accepted again when the
-  handover is made after the read, as in 0.1.0. 0.1.1 refused it with `AC3006`. A phase whose successor is not declared
-  `ENCRYPTED` keeps the 0.1.1 rule: a handover made after the read refuses the connection when that read produced more than one
-  frame.
+  handover is made by the listener of the switch packet or queued by it before it returns, as in 0.1.0. 0.1.1 refused it with
+  `AC3006`. A handover made later, and any handover in a phase whose successor is not declared `ENCRYPTED`, keeps the 0.1.1 rule:
+  a handover made after the read refuses the connection when the last read produced more than one frame.
+- `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
+  channel to another protocol, passes those frames on to the handlers behind the framework's own, in arrival order and with
+  their length prefixes, ahead of the bytes the frame decoder gives up. In 0.1.1 such frames had already been delivered to the
+  listener of the clear phase.
+- Frames held back in such a phase count against the phase's offload queue limit, plus one frame, in either dispatch mode. A
+  connection that would hold more, because a handler of the application's turned reading on again during the pause, is refused
+  with `AC4013`.
 
 ### Added
 
 - An encryption handover made out of a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`
-  logs a warning with the code `AC3006`, once per phase name. Packets behind the switch packet are only held back when the next
-  phase is declared `ENCRYPTED`.
+  logs a warning with the code `AC3006`, once per protocol and phase. Packets behind the switch packet are only held back when the
+  next phase is declared `ENCRYPTED`.
 
 ## [0.1.1] - 2026-12-27
 
