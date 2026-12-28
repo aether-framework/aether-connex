@@ -119,14 +119,16 @@ import java.util.regex.Pattern;
  *
  * <p>A call made after the read that carried the handover's own packet depends on the phase. In a
  * plaintext phase with a declared transition into an encrypted phase, a call made by the listener of
- * the switch packet, or queued by it with {@code execute} or {@code submit} on the event loop before
- * it returns, finds every frame the peer sent behind that packet held back and undelivered, and
- * refuses them. A call made later - from a callback after the listener returned, a task queued with
- * {@code schedule}, a future listener notified afterwards - and any call in a phase without that
- * declaration reads how many frames came out of the last read: one is a peer that sent the packet the
- * handover is bound to and nothing else, more than one is a peer that coalesced, whose extra packets
- * reached the application in the clear, and the connection is refused with the same code, after
- * the fact.
+ * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
+ * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
+ * listener notified on the event loop by then, finds every frame the peer sent behind that packet
+ * held back and undelivered, and refuses them. Every call made after the read - those, and one made
+ * later from a callback, a task queued with {@code schedule}, another thread or a future listener
+ * notified afterwards, in any phase - also reads how many frames came out of that read: one is a
+ * peer that sent the packet the handover is bound to and nothing else, more than one is a peer that
+ * coalesced, and the connection is refused with the same code. For a late call those extra packets
+ * have reached the application in the clear, so the refusal comes after the fact; and when they came
+ * in a later read instead, a late call goes ahead, as in 0.1.1.
  *
  * <h2>Uninstalling, and the frame that was half-way through</h2>
  *
@@ -157,13 +159,15 @@ import java.util.regex.Pattern;
  * <p>An uninstall is not a way to start TLS. Bytes still held when it runs arrived in the clear, and
  * a handler reading TLS records that the application put in front of the framing layer beforehand
  * must not have them handed to the handlers behind it as though they had come through it. An
- * uninstall that finds such a handler - one that was not there at the install and was not put there
+ * uninstall that finds such a handler - Netty's {@code SslHandler}, {@code SniHandler} or
+ * {@code OptionalSslHandler}, one that was not there at the install and was not put there
  * by a handover through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} - while frames are
  * held back or bytes are waiting in the frame decoder discards both, takes the framework's handlers
  * out as usual, and then refuses the connection with {@code AC3006}: it is reported into the
  * pipeline, the channel is closed and the violation is thrown. A TLS handler added after the
- * uninstall is out of this framework's sight, and the bytes passed on reach the application's
- * handlers in the clear; start TLS with a handover instead.
+ * uninstall is out of this framework's sight, and so is a TLS handler of the application's own that
+ * is none of those three: the bytes passed on reach them in the clear. Start TLS with a handover
+ * instead.
  *
  * <p>The {@link Connection} handed out by the matching install stops sending once the channel has
  * been uninstalled. A payload written after the frame encoder has gone would reach the wire with no
@@ -1052,9 +1056,11 @@ public final class ConnexChannel {
      *
      * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
      * behind it, before the decoder's leftover bytes, as the class documentation describes under
-     * "Uninstalling, and the frame that was half-way through" - unless a handler reading TLS records
-     * was put in front of the framing layer without a handover, in which case they and the decoder's
-     * leftover bytes are discarded and the connection is refused, as described there too. Install
+     * "Uninstalling, and the frame that was half-way through" - unless Netty's {@code SslHandler},
+     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer without
+     * a handover before this call, in which case they and the decoder's leftover bytes are discarded
+     * and the connection is refused, as described there too. A TLS handler added after this call, or
+     * one of the application's own, is not recognized and receives those bytes in the clear. Install
      * the handlers that are to read what is passed on before calling this method.
      *
      * <p>If the dispatcher had turned reading off because it was holding frames back, this call
@@ -1178,24 +1184,28 @@ public final class ConnexChannel {
      * holds back every frame that arrives while a packet of that phase is with its listener, until
      * the event loop has run what the listener queued. Every frame the peer sent after the switch
      * packet is then still held back when this method runs - whether it is called during the read,
-     * from the listener of the switch packet, or from a task that listener queued before it returned
-     * with {@code execute} or {@code submit} on the event loop, or with
-     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}. Any such frame refuses the
-     * channel as above, TLS handler or not, and the held frames are discarded undelivered. Frames
-     * ahead of the switch packet were delivered before it and are no reason to refuse.
+     * from the listener of the switch packet itself, or from a task that listener queued before it
+     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
+     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future
+     * that is notified on the event loop before it returned. Any such frame refuses the channel as
+     * above, TLS handler or not, and the held frames are discarded undelivered.
      *
      * <p>A call made outside that window is not covered by holding frames back: one from a callback
-     * that runs after the listener returned, from a task queued with {@code schedule}, or from a
-     * future listener notified only later. The frames read in between have been passed on as
-     * plaintext by then, and the call is judged as in a phase that holds nothing back - the paragraph
-     * below - so it refuses the connection after the fact rather than handing it over.
+     * that runs after the listener returned, from a task queued with {@code schedule}, from another
+     * thread, or from a future listener notified only later. The frames read in between have been
+     * passed on as plaintext by then, and the call is judged by the paragraph below: it refuses the
+     * connection after the fact only if the read that carried the switch packet carried further
+     * frames. If the packets behind the switch packet came in a later read, the call goes ahead, as
+     * in 0.1.1.
      *
-     * <p>Where the phase being left holds nothing back, a call made after the read that carried the
-     * switch packet is refused, TLS handler or not, when that read produced more than one frame. The
-     * frames behind the switch packet have then already been delivered in the clear, so this refusal
-     * comes after the fact, and it also refuses a peer that bundled packets ahead of the switch
-     * packet. A call made during that read is not: frames ahead of the switch packet in the same read
-     * are ordinary, and whatever came behind it is still waiting and judged as described above.
+     * <p>Any call made after the read that carried the switch packet, in any phase and covered or
+     * not, is refused, TLS handler or not, when that read produced more than one frame. Frames behind
+     * the switch packet in a phase that holds nothing back have then already been delivered in the
+     * clear, so this refusal comes after the fact; and it also refuses a peer that bundled packets
+     * ahead of the switch packet, as in 0.1.1. A call made during that read - from the listener of
+     * the switch packet itself - is not: frames ahead of the switch packet in the same read are
+     * ordinary, and whatever came behind it is still waiting or held back and judged as described
+     * above.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before

@@ -60,20 +60,26 @@ anything is protecting the channel. In a plaintext phase with a declared transit
 declared `ENCRYPTED`, no packet the peer sent after the switch packet reaches a listener before the
 handover has run: those bytes go to the handler the handover installed, or the handover refuses them
 with `AC3006`, discards them undelivered and latches the framing layer into its refused state. This
-holds when the listener of the switch packet makes the handover itself or queues it before it
-returns with `execute` or `submit` on the event loop, or with `executeAfterEventLoopIteration`, in
-either dispatch mode. A handover made later is not covered: one from a callback after that listener
-returned, from a task queued with `schedule`, or from a future listener notified afterwards. Packets
-read in between are handled in the plaintext phase, and the handover then refuses the connection
-with `AC3006` when the last read carried further packets, after they were delivered, as in 0.1.1.
-In an offloaded phase, wait for the asynchronous result inside the listener and queue the handover
-before returning. The guarantee requires the `ENCRYPTED` declaration: where the phase after the
+holds when the listener of the switch packet makes the handover itself, or queues it before it
+returns with `execute`, `submit` or `lazyExecute` on the event loop, with
+`executeAfterEventLoopIteration`, or in a future listener notified on the event loop before it
+returns, in either dispatch mode. A handover made later is not covered: one from a callback after
+that listener returned, from a task queued with `schedule`, from another thread, or from a future
+listener notified afterwards. Packets read in between are handled in the plaintext phase. The
+handover then refuses the connection with `AC3006` only when the read that carried the switch
+packet carried further packets, after they were delivered; when the packets behind it arrived in a
+later read, the handover goes ahead, as in 0.1.1. Any handover made after that read, covered or
+not, also refuses packets the peer bundled ahead of the switch packet in the same read, as in
+0.1.1; only a handover made in the listener itself accepts them. In an offloaded phase, wait for
+the asynchronous result inside the listener and queue the handover before returning. The guarantee requires the `ENCRYPTED` declaration: where the phase after the
 switch is not declared `ENCRYPTED`, every handover made after the read is judged that way. The
 framework logs a warning with the code `AC3006` the first time a handover is made out of such a
 phase, once per protocol and phase. Leaving the framework with `uninstall` is no way to start TLS:
-an uninstall that finds a TLS handler the application put in front of the framing layer, while
-bytes that arrived in the clear are still held, refuses the connection with `AC3006` rather than
-pass those bytes on behind it. This is
+an uninstall that finds Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` put in front of
+the framing layer before it was called, while bytes that arrived in the clear are still held,
+refuses the connection with `AC3006` rather than pass those bytes on behind it. A TLS handler added
+after the uninstall, and a TLS handler of the application's own, are not recognized: the bytes
+reach them in the clear. This is
 the family of attacks in which a third party appends its own commands ahead of the switch and has
 them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
 family, and CVE-2011-0411 before it.

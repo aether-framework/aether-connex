@@ -18,17 +18,20 @@ is documented below with the migration path it needs.
   pass of its read loop. Before, the packets of those further reads were handled in the clear phase first.
 - In a plaintext phase that has a declared transition into an encrypted phase, packets the peer sent behind the packet a late
   encryption handover is bound to no longer reach a listener when the handover is made by that packet's listener or queued by it
-  before it returns, with `execute` or `submit` on the event loop or with `executeAfterEventLoopIteration`. The dispatcher holds
-  them back until the event loop has run what the listener queued, and the handover refuses them with `AC3006` and discards them.
-  Before, a handover made after the read refused the connection with `AC3006` only after those packets had been delivered, in
-  either dispatch mode. A handover made later, from a callback, a `schedule` task or a future listener notified afterwards, is
-  still refused after the fact, as in 0.1.1.
+  before it returns, with `execute`, `submit` or `lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a
+  future listener notified on the event loop before it returns. The dispatcher holds them back until the event loop has run what
+  the listener queued, and the handover refuses them with `AC3006` and discards them. Before, a handover made after the read
+  refused the connection with `AC3006` only after those packets had been delivered, in either dispatch mode. A handover made
+  later, from a callback, a `schedule` task, another thread or a future listener notified afterwards, is judged as in 0.1.1: it
+  refuses the connection after the fact when the read that carried the switch packet carried further packets, and goes ahead
+  when the packets behind it arrived in a later read.
 - The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
   late TLS now says which deferrals of a handover are covered, which are refused only after the fact, and that the guarantee needs
   the next phase declared `ENCRYPTED`.
-- `ConnexChannel.uninstall` called while a TLS handler the application put in front of the framing layer is in place, and bytes
-  that arrived in the clear are still waiting in the frame decoder, now refuses the connection with `AC3006` and discards those
-  bytes. Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
+- `ConnexChannel.uninstall` called while Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` that the application put in
+  front of the framing layer is in place, and bytes that arrived in the clear are still waiting in the frame decoder or held back,
+  now refuses the connection with `AC3006` and discards those bytes. A TLS handler added after the uninstall, or one of the
+  application's own, is not recognized and receives them in the clear, as before. Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
   through it.
 
 ### Changed
@@ -45,10 +48,6 @@ is documented below with the migration path it needs.
 - In such a phase, a phase change a listener queues with `execute` takes effect before the next frame of the same read is
   decoded, because that frame is held back until the queued task has run. In 0.1.1 the frames of that read were still decoded in
   the old phase.
-- In such a phase, a peer that sends other packets ahead of the switch packet in the same write is accepted again when the
-  handover is made by the listener of the switch packet or queued by it before it returns, as in 0.1.0. 0.1.1 refused it with
-  `AC3006`. A handover made later, and any handover in a phase whose successor is not declared `ENCRYPTED`, keeps the 0.1.1 rule:
-  a handover made after the read refuses the connection when the last read produced more than one frame.
 - `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
   channel to another protocol, passes those frames on to the handlers behind the framework's own, in arrival order and with
   their length prefixes, ahead of the bytes the frame decoder gives up. In 0.1.1 such frames had already been delivered to the
