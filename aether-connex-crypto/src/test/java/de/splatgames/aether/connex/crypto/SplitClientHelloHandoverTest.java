@@ -151,21 +151,26 @@ class SplitClientHelloHandoverTest {
 
     @ParameterizedTest(name = "{0} bytes of the ClientHello behind the switch packet")
     @ValueSource(ints = {0, 1, PART_OF_THE_CLIENT_HELLO})
-    void aHandoverQueuedBeforeAnEncryptedPhaseAcceptsPacketsAheadOfTheSwitchPacket(final int part) {
+    void aHandoverQueuedBeforeAnEncryptedPhaseRefusesPacketsAheadOfTheSwitchPacket(final int part) {
+        // As in 0.1.1: a handover made after the read judges that read by its frames, so a packet
+        // bundled ahead of the switch packet refuses it - after it was delivered.
         final Ends ends = new Ends(Timing.QUEUED_ON_THE_LOOP, SecurityLevel.ENCRYPTED);
         try {
             final byte[] hello = ends.clientHello();
-            ends.acceptor.writeInbound(oneRead(ends.acceptor, framed("earlier"), framed("switch"),
-                    Arrays.copyOfRange(hello, 0, part)));
+            final Throwable refusal = catchThrowable(() -> ends.acceptor.writeInbound(oneRead(ends.acceptor,
+                    framed("earlier"), framed("switch"), Arrays.copyOfRange(hello, 0, part))));
             ends.deliver(Arrays.copyOfRange(hello, part, hello.length));
             ends.pump();
             ends.sendOverTheProtectedChannel("over-tls");
 
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                    .hasMessageContaining("1 further packet(s) in the same read");
             assertThat(ends.plaintextSide).containsExactly("earlier");
-            assertThat(ends.initiatorTls().handshakeFuture().isSuccess())
-                    .as("a packet ahead of the switch packet in the same read is no reason to refuse")
-                    .isTrue();
-            assertThat(ends.protectedSide).containsExactly("over-tls");
+            assertThat(ends.acceptor.isOpen()).isFalse();
+            assertThat(ends.initiatorTls().handshakeFuture().isSuccess()).isFalse();
+            assertThat(ends.protectedSide).isEmpty();
         } finally {
             ends.release();
         }

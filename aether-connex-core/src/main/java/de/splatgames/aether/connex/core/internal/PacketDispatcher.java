@@ -436,11 +436,6 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     // call; null for a dispatcher used without the install, which then refuses nothing at removal.
     private @Nullable String frameDecoderSlot;
 
-    // Whether a listener of this connection is running on the event loop right now; see
-    // coversALateHandover(). Saved and restored around each delivery, so a nested delivery cannot
-    // clear it for the one around it.
-    private boolean insideAListener;
-
     /**
      * Turns reading off and on again around the packets of a phase that {@link #pausesReads}; one
      * object per connection, touched on the event loop only.
@@ -788,22 +783,6 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
-     * Answers whether an encryption handover asked for right now runs inside the window in which this
-     * dispatcher holds frames back for it: inside the listener of a packet of this phase on the event
-     * loop - the listener of a frame that was held back included - or while a pause is outstanding,
-     * which is until the event loop has run every task that listener queued with {@code execute}.
-     * A handover outside that window - one queued later, from a callback or with {@code schedule} -
-     * is checked as in 0.1.1, by the number of frames the last read produced. Asked on the event
-     * loop by the check a late encryption handover makes.
-     *
-     * @return {@code true} while a handover made now is covered by holding frames back
-     * @since 0.1.2
-     */
-    public boolean coversALateHandover() {
-        return this.insideAListener || this.readPause.isHolding();
-    }
-
-    /**
      * Records whether a handler reading TLS records is ahead of the frame decoder right now, and if so
      * that whatever this connection reads from here on comes through TLS. Called on the event loop by
      * the install, and by a handover once its check for plaintext waiting behind it has passed.
@@ -1137,12 +1116,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                         pausesReadsForThisFrame);
             } else {
                 final int waitingBefore = pausesReadsForThisFrame ? ReadPause.waitingTasks(ctx.executor()) : 0;
-                final boolean wasInsideAListener = this.insideAListener;
-                this.insideAListener = true;
                 try {
                     deliver(packet, dispatchListener);
                 } finally {
-                    this.insideAListener = wasInsideAListener;
                     if (pausesReadsForThisFrame && ReadPause.mayHaveQueued(ctx.executor(), waitingBefore)) {
                         // After the listener returned, so reading it turned off itself stays off, and
                         // with the resume queued behind whatever it queued: a handover deferred

@@ -270,13 +270,15 @@ public final class CumulationCheck {
      * {@code ReadPause} - every frame the peer sent after the packet the handover is bound to is
      * still with the dispatcher, undelivered, whenever the handover runs: during the read, from a
      * task the listener queued before it returned, or later. Any such frame refuses the connection
-     * with {@code AC3006}, and the frames are discarded without reaching a listener. The count of
-     * frames in the read is not asked in such a phase: frames ahead of the switch packet in the same
-     * read were passed on before it, as they would have been in separate reads, and a peer that
-     * bundles them is not refused.
+     * with {@code AC3006}, and the frames are discarded without reaching a listener. A call made
+     * after the read is then asked for the count of frames in the read as well, exactly as by the
+     * three-argument method: holding back cannot tell a handover queued by the switch packet's own
+     * listener from a later one, so frames bundled ahead of the switch packet are accepted only from
+     * a call made during the read.
      *
      * <p>Where the phase does not hold frames back, or no dispatcher is installed under the slot,
-     * this is exactly the check of the three-argument method.
+     * this is exactly the check of the three-argument method; where it does, it is that check after
+     * the one for held frames.
      *
      * @param pipeline               the pipeline of the channel encryption has just been switched on for
      * @param frameDecoderSlot       the name of the pipeline slot the frame decoder is installed under
@@ -398,14 +400,13 @@ public final class CumulationCheck {
                             + "the handover is bound to, then wait for this end to answer over the "
                             + "protected channel before sending anything else.");
         }
-        if (!decoder.isDeliveringARead() && !(holdsBack && dispatcher.coversALateHandover())) {
-            // A phase that holds frames back skips this only inside the window it covers - inside
-            // the listener of the switch packet, or before the event loop has run what that listener
-            // queued with execute - because there nothing behind the switch packet has been passed
-            // on, and frames the peer bundled ahead of it are ordinary. A handover made after that
-            // window, from a later callback or a scheduled task, falls back to the rule below exactly
-            // as a phase that holds nothing back does: what followed the switch packet in its read
-            // has been delivered, and the connection is refused for it rather than handed over.
+        if (!decoder.isDeliveringARead()) {
+            // Asked of every handover made after the read, also in a phase that holds frames back.
+            // Holding back keeps what came behind the switch packet from a listener - the check
+            // above refuses it undelivered - but it cannot tell a handover queued by the switch
+            // packet's own listener from a late one that happens to run while the pause of a later
+            // packet is open: the state of the dispatcher is the same. So frames the peer bundled
+            // ahead of the switch packet are accepted only during the read, from the listener itself.
             //
             // A handover deferred to the event loop, which this method's own documentation endorses
             // and which a listener of an offloaded phase has no alternative to, runs after the read

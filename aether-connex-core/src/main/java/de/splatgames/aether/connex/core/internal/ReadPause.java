@@ -47,7 +47,8 @@ import java.util.Objects;
  * frames held back refuses the connection with {@code AC3006} and discards them undelivered; whatever
  * the peer sent after them is read by whatever handler that handover put ahead of the framing layer,
  * never as plaintext. Frames the peer sent ahead of the switch packet are passed on before it, as
- * always, so a peer that bundles them with the switch packet is not refused.
+ * always; a handover made after the read still refuses a peer that bundled them with the switch
+ * packet, as in 0.1.1, and only one made in the listener during the read accepts them.
  *
  * <h2>Which phases</h2>
  *
@@ -76,15 +77,18 @@ import java.util.Objects;
  * closed meanwhile is not touched. The resume restores reading only if this class was the one that
  * turned it off, so an application that turned reading off itself is not overruled.
  *
- * <p>What counts as queued is a task added with {@code execute} or {@code submit}, or with
- * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}: the resume is queued with
- * {@code execute} and from there again as a tail task, so it runs behind both. A task added with
- * {@code schedule}, a handover from a callback after the listener returned, or one from a future
- * listener notified later is not covered: the resume runs first and passes the held frames on as
- * plaintext. Such a handover is judged as in a phase that holds nothing back - the dispatcher's
- * {@code coversALateHandover()} answers {@code false} for it - and refuses the connection after the
- * fact when the last read produced more than one frame. The documented route queues it from the
- * listener itself, before it returns.
+ * <p>What counts as queued is a task added with {@code execute}, {@code submit} or
+ * {@code lazyExecute}, or with {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, and a
+ * listener of a future notified on the event loop before the listener returned: the resume is
+ * queued with {@code execute} and, while anything else waits, again as a tail task, so it runs
+ * behind all of them. A task added with {@code schedule}, a handover from a callback after the
+ * listener returned, from another thread, or from a future listener notified later is not covered:
+ * the resume runs first and passes the held frames on as plaintext. Such a handover is judged as
+ * in a phase that holds nothing back: it refuses the connection after the fact when the read that
+ * carried the switch packet produced further frames, and goes ahead when the packets behind it
+ * came in a later read, as in 0.1.1. Every handover made after the read is judged by that count,
+ * covered or not, so a queued one also refuses frames the peer bundled ahead of the switch packet.
+ * The documented route queues it from the listener itself, before it returns.
  *
  * <h2>Thread safety</h2>
  *
@@ -188,7 +192,7 @@ final class ReadPause {
     /**
      * Queues the given step on the event loop, from the offload thread or from the event loop itself,
      * once the listener of a packet that paused has returned. Queued after whatever that listener
-     * queued itself with {@code execute}, {@code submit} or
+     * queued itself with {@code execute}, {@code submit}, {@code lazyExecute} or
      * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, so a handover it queued that way
      * has run by the time the step does; on the event loop it runs as a task of its own, never
      * inline. A task the listener scheduled with {@code schedule} is not waited for.

@@ -55,7 +55,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>A packet written behind the switch packet is held back until the handover has run, which then
  * refuses it with {@code AC3006}: it never reaches a listener. Packets written ahead of the switch
- * packet are ordinary plaintext, and a peer that bundles them with it completes the handshake.
+ * packet in the same write are delivered as plaintext; a queued handover then refuses the connection
+ * for them, as in 0.1.1, and only a handover made in the listener itself completes the handshake.
  */
 class HeldFramesHandoverSocketTest {
 
@@ -88,6 +89,9 @@ class HeldFramesHandoverSocketTest {
     private final List<String> protectedSide = new CopyOnWriteArrayList<>();
 
     private final CompletableFuture<Channel> connexEnd = new CompletableFuture<>();
+
+    // Whether the listener of the switch packet makes the handover at once rather than queuing it.
+    private boolean inline;
 
     @BeforeAll
     static void issueACertificate() throws Exception {
@@ -130,23 +134,51 @@ class HeldFramesHandoverSocketTest {
     }
 
     @RepeatedTest(REPEATS)
-    void offloadedAcceptorAcceptsPacketsBundledAheadOfTheSwitchPacket() throws Exception {
-        packetsAheadOfTheSwitchPacketAreOrdinary(CryptoHandover.Role.ACCEPTOR, DispatchMode.ORDERED_OFFLOAD);
+    void offloadedAcceptorRefusesPacketsBundledAheadOfAQueuedSwitch() throws Exception {
+        packetsAheadOfAQueuedSwitchAreRefusedAfterTheFact(CryptoHandover.Role.ACCEPTOR, DispatchMode.ORDERED_OFFLOAD);
     }
 
     @RepeatedTest(REPEATS)
-    void offloadedInitiatorAcceptsPacketsBundledAheadOfTheSwitchPacket() throws Exception {
-        packetsAheadOfTheSwitchPacketAreOrdinary(CryptoHandover.Role.INITIATOR, DispatchMode.ORDERED_OFFLOAD);
+    void offloadedInitiatorRefusesPacketsBundledAheadOfAQueuedSwitch() throws Exception {
+        packetsAheadOfAQueuedSwitchAreRefusedAfterTheFact(CryptoHandover.Role.INITIATOR, DispatchMode.ORDERED_OFFLOAD);
     }
 
     @RepeatedTest(REPEATS)
-    void eventLoopAcceptorAcceptsPacketsBundledAheadOfTheSwitchPacket() throws Exception {
+    void eventLoopAcceptorRefusesPacketsBundledAheadOfAQueuedSwitch() throws Exception {
+        packetsAheadOfAQueuedSwitchAreRefusedAfterTheFact(CryptoHandover.Role.ACCEPTOR, DispatchMode.EVENT_LOOP);
+    }
+
+    @RepeatedTest(REPEATS)
+    void eventLoopInitiatorRefusesPacketsBundledAheadOfAQueuedSwitch() throws Exception {
+        packetsAheadOfAQueuedSwitchAreRefusedAfterTheFact(CryptoHandover.Role.INITIATOR, DispatchMode.EVENT_LOOP);
+    }
+
+    @RepeatedTest(REPEATS)
+    void eventLoopAcceptorAcceptsPacketsBundledAheadOfASwitchInTheListener() throws Exception {
+        this.inline = true;
         packetsAheadOfTheSwitchPacketAreOrdinary(CryptoHandover.Role.ACCEPTOR, DispatchMode.EVENT_LOOP);
     }
 
     @RepeatedTest(REPEATS)
-    void eventLoopInitiatorAcceptsPacketsBundledAheadOfTheSwitchPacket() throws Exception {
+    void eventLoopInitiatorAcceptsPacketsBundledAheadOfASwitchInTheListener() throws Exception {
+        this.inline = true;
         packetsAheadOfTheSwitchPacketAreOrdinary(CryptoHandover.Role.INITIATOR, DispatchMode.EVENT_LOOP);
+    }
+
+    private void packetsAheadOfAQueuedSwitchAreRefusedAfterTheFact(final CryptoHandover.@NotNull Role role,
+                                                                   final @NotNull DispatchMode mode)
+            throws Exception {
+        final Channel peer = connect(role, mode);
+        peer.writeAndFlush(Unpooled.wrappedBuffer(framed("first"), framed("second"), framed("switch"))).sync();
+        final Channel connexChannel = this.connexEnd.get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(connexChannel.closeFuture().await(WAIT_SECONDS, TimeUnit.SECONDS))
+                .as("a handover queued after the read refuses packets bundled ahead of the switch packet, "
+                        + "as in 0.1.1").isTrue();
+        this.connex.shutdownOffloadedDelivery().await(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThat(this.plaintextSide).containsExactly("first", "second");
+        assertThat(this.protectedSide).isEmpty();
+        peer.close().sync();
     }
 
     private void aPacketBehindTheSwitchPacketIsRefusedUndelivered(final CryptoHandover.@NotNull Role role,
@@ -248,7 +280,8 @@ class HeldFramesHandoverSocketTest {
     }
 
     // The listener of the clear phase: "switch" queues the handover on the event loop before it
-    // returns, as the documented route says for either dispatch mode; everything else is plaintext.
+    // returns, as the documented route says for either dispatch mode, or makes it at once where the
+    // test asks for that; everything else is plaintext.
     private final class Switcher implements HelloListener {
 
         private final Channel channel;
@@ -270,11 +303,16 @@ class HeldFramesHandoverSocketTest {
                 HeldFramesHandoverSocketTest.this.plaintextSide.add(packet.name());
                 return;
             }
-            this.channel.eventLoop().execute(() -> {
+            final Runnable handover = () -> {
                 CryptoInstaller.handOverBeforeEntering(this.channel, this.connection, PLAY,
                         stageFor(this.role), this.role);
                 this.connection.enterPhase(PLAY);
-            });
+            };
+            if (HeldFramesHandoverSocketTest.this.inline && this.channel.eventLoop().inEventLoop()) {
+                handover.run();
+            } else {
+                this.channel.eventLoop().execute(handover);
+            }
         }
     }
 

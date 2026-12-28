@@ -16,7 +16,6 @@ import de.splatgames.aether.connex.crypto.CoalescedClientHelloTest.HelloListener
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.handler.ssl.SslHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
@@ -103,15 +102,21 @@ class HeldFramesHandoverTest {
 
     @ParameterizedTest
     @EnumSource(CryptoHandover.Role.class)
-    void packetsAheadOfTheSwitchPacketInTheSameReadAreOrdinary(final CryptoHandover.Role role) {
+    void packetsAheadOfTheSwitchPacketInTheSameReadAreRefusedByAQueuedHandover(final CryptoHandover.Role role) {
+        // As in 0.1.1: a handover made after the read cannot tell its own switch packet from a later
+        // one, so it judges the read by its frames. Only a handover made in the listener during the
+        // read accepts packets bundled ahead of the switch packet.
         final End end = new End(role, SecurityLevel.ENCRYPTED, Queue.ON_THE_EVENT_LOOP);
         try {
             final Throwable refusal = end.read(framed("first"), framed("second"), framed("switch"));
 
-            assertThat(refusal).as("a peer that bundles packets ahead of the switch packet is not refused").isNull();
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                    .hasMessageContaining("2 further packet(s) in the same read");
             assertThat(end.plaintextSide).containsExactly("first", "second");
-            assertThat(end.channel.isOpen()).isTrue();
-            assertThat(end.channel.pipeline().get(SslHandler.class)).as("the handover ran").isNotNull();
+            assertThat(end.protectedSide).isEmpty();
+            assertThat(end.channel.isOpen()).isFalse();
         } finally {
             end.release();
         }
