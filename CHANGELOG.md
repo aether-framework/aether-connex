@@ -10,6 +10,23 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+## [0.1.2] - 2026-12-29
+
+### Security
+
+- [GHSA-qfm4-g3v2-hqjj](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-qfm4-g3v2-hqjj) (medium):
+  the fix in 0.1.1 was incomplete. Packets the peer sent behind the packet a deferred TLS handover is bound to could still be
+  handled in the clear before the handover refused the connection with `AC3006`, and packets of reads that came before a queued
+  handover had run were handled in the plaintext phase. In a plaintext phase whose next phase is declared `ENCRYPTED`, such
+  packets are now held back until the handover has run and refused undelivered; the handovers this covers and those that are
+  still refused only after the fact are listed under *Fixed* and in `SECURITY.md`. A handover out of a phase without that
+  declaration logs a warning. Users of 0.1.1 and earlier should upgrade to 0.1.2 and declare the phase that follows a late TLS
+  handover `ENCRYPTED`.
+- [GHSA-9v8q-67vc-rhw2](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-9v8q-67vc-rhw2) (high) and
+  [GHSA-2mjh-j78x-j9pp](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-2mjh-j78x-j9pp) (high):
+  fixed in 0.1.1 by the limit for bytes waiting to be written (`AC4014`) and the byte limit of the offload queue (`AC4013`);
+  0.1.2 keeps these fixes unchanged. Users of 0.1.0 should upgrade to 0.1.2 directly.
+
 ### Fixed
 
 - A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading after a
@@ -31,8 +48,8 @@ is documented below with the migration path it needs.
 - `ConnexChannel.uninstall` called while Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` that the application put in
   front of the framing layer is in place, and bytes that arrived in the clear are still waiting in the frame decoder or held back,
   now refuses the connection with `AC3006` and discards those bytes. A TLS handler added after the uninstall, or one of the
-  application's own, is not recognized and receives them in the clear, as before. Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
-  through it.
+  application's own, is not recognized and receives them in the clear, as before. Before, they were passed on to the handlers
+  behind the framework's own, behind the TLS handler, as though they had come through it.
 
 ### Changed
 
@@ -255,5 +272,6 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.2]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.2
 [0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0
