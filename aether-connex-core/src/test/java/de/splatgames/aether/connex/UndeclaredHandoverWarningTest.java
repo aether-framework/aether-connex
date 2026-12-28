@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,9 +31,14 @@ class UndeclaredHandoverWarningTest {
 
     private static final int SWITCH_ID = 0x00;
 
+    // The warning is kept once per protocol and phase for the life of the class, and protocols compare
+    // by value, so each run names its phases afresh: a test repeated in the same JVM is then judged
+    // by what it does itself, not by what an earlier run already reported.
+    private static final AtomicInteger RUNS = new AtomicInteger();
+
     @Test
     void aHandoverOutOfAClearPhaseWithoutAnEncryptedNextPhaseIsReportedOncePerPhase() {
-        final PhaseId start = PhaseId.of("undeclared-start");
+        final PhaseId start = unique("undeclared-start");
         final Protocol protocol = protocol(start, SecurityLevel.PLAINTEXT);
 
         final List<RecordedLogs.Line> lines;
@@ -46,15 +52,15 @@ class UndeclaredHandoverWarningTest {
         assertThat(lines.getFirst().level()).isEqualTo(Level.WARN);
         assertThat(lines.getFirst().message())
                 .contains("AC3006")
-                .contains("'undeclared-start'")
+                .contains("'" + start.name() + "'")
                 .contains("SecurityLevel.ENCRYPTED");
     }
 
     @Test
     void twoProtocolsWithAPhaseOfTheSameNameAreEachReported() {
-        final PhaseId start = PhaseId.of("shared-start");
+        final PhaseId start = unique("shared-start");
         final Protocol first = protocol(start, SecurityLevel.PLAINTEXT);
-        final PhaseId elsewhere = PhaseId.of("shared-start-elsewhere");
+        final PhaseId elsewhere = PhaseId.of(start.name() + "-elsewhere");
         final Protocol second = new PacketRegistry()
                 .declarePhase(start)
                 .declarePhase(elsewhere)
@@ -77,7 +83,7 @@ class UndeclaredHandoverWarningTest {
 
     @Test
     void aHandoverOutOfAClearPhaseThatLeadsIntoAnEncryptedPhaseIsNotReported() {
-        final PhaseId start = PhaseId.of("declared-start");
+        final PhaseId start = unique("declared-start");
         final Protocol protocol = protocol(start, SecurityLevel.ENCRYPTED);
 
         final List<RecordedLogs.Line> lines;
@@ -99,6 +105,10 @@ class UndeclaredHandoverWarningTest {
         } finally {
             channel.finishAndReleaseAll();
         }
+    }
+
+    private static PhaseId unique(final @NotNull String name) {
+        return PhaseId.of(name + "-" + RUNS.incrementAndGet());
     }
 
     private static Protocol protocol(final @NotNull PhaseId start, final @NotNull SecurityLevel next) {

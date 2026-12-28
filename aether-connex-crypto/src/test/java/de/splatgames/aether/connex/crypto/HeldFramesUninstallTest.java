@@ -147,6 +147,39 @@ class HeldFramesUninstallTest {
         INITIATOR
     }
 
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void readingTurnedOffAfterTheUninstallStaysOff(final Role role) {
+        final End end = new End(role, false);
+        end.readingOffAfterUninstall = true;
+        try {
+            end.channel.writeInbound(bytes(end.channel, framed("handoff"), framed("next"), LINE));
+
+            assertThat(end.next.received.toByteArray()).isEqualTo(concat(framed("next"), LINE));
+            assertThat(end.channel.config().isAutoRead())
+                    .as("the uninstall gave reading back before the application turned it off").isFalse();
+        } finally {
+            end.release();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void anUninstallDuringAPauseTurnsReadingOnEvenWhenAHandlerAddedBeforeItTurnedItOff(final Role role) {
+        // What the uninstall documents: it cannot tell a handler's own switch from its own pause,
+        // both being the same autoRead flag, so it gives reading back; a handler that wants it off
+        // turns it off after the uninstall, as the test above does.
+        final End end = new End(role, false);
+        end.next.turnsReadingOff = true;
+        try {
+            end.channel.writeInbound(bytes(end.channel, framed("handoff"), framed("next"), LINE));
+
+            assertThat(end.channel.config().isAutoRead()).isTrue();
+        } finally {
+            end.release();
+        }
+    }
+
     // One end whose clear-phase listener hands the channel to a raw handler on "handoff": through
     // channel.eventLoop().execute(...), or at once.
     private static final class End {
@@ -162,6 +195,8 @@ class HeldFramesUninstallTest {
         private boolean closeOnHandoff;
 
         private SslContext tlsFirst;
+
+        private boolean readingOffAfterUninstall;
 
         End(final @NotNull Role role, final boolean atOnce) {
             final PacketDirection inbound = role == Role.ACCEPTOR
@@ -183,6 +218,9 @@ class HeldFramesUninstallTest {
                     }
                     this.channel.pipeline().addLast(this.next);
                     this.connex.uninstall(this.channel);
+                    if (this.readingOffAfterUninstall) {
+                        this.channel.config().setAutoRead(false);
+                    }
                 };
                 if (atOnce) {
                     handOff.run();
@@ -203,6 +241,15 @@ class HeldFramesUninstallTest {
     private static final class Collector extends ChannelInboundHandlerAdapter {
 
         private final ByteArrayOutputStream received = new ByteArrayOutputStream();
+
+        private boolean turnsReadingOff;
+
+        @Override
+        public void handlerAdded(final ChannelHandlerContext ctx) {
+            if (this.turnsReadingOff) {
+                ctx.channel().config().setAutoRead(false);
+            }
+        }
 
         @Override
         public void channelRead(final ChannelHandlerContext ctx, final Object message) {

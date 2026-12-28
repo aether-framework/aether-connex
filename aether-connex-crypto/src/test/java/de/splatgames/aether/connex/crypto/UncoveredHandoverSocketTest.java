@@ -55,13 +55,14 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A late handover to TLS queued in a way holding frames back does not cover - from a callback after
- * the listener returned, with {@code schedule}, or as a tail task of the event loop - over real
- * loopback sockets, on both ends and in both dispatch modes, with the peer's packets written at once.
+ * A late handover to TLS queued in ways holding frames back may not cover - from a callback after
+ * the listener returned, with {@code schedule}, as a tail task of the event loop, or from another
+ * thread well after the packet behind the switch packet was read - over real loopback sockets, on
+ * both ends and in both dispatch modes, with the peer's packets written at once.
  *
  * <p>Whichever way it is queued, the connection ends with {@code AC3006} and never goes on into TLS
  * with a packet behind the switch packet handled in the clear. A tail task is covered: the packet
- * behind the switch packet reaches no listener. The other two are refused as in 0.1.1, after the
+ * behind the switch packet reaches no listener. The others are refused as in 0.1.1, after the
  * packet was delivered.
  */
 class UncoveredHandoverSocketTest {
@@ -100,6 +101,8 @@ class UncoveredHandoverSocketTest {
 
     private CompletableFuture<Throwable> thrown = new CompletableFuture<>();
 
+    private CompletableFuture<Runnable> later = new CompletableFuture<>();
+
     private Deferral way = Deferral.LATER_CALLBACK;
 
     @BeforeAll
@@ -135,12 +138,20 @@ class UncoveredHandoverSocketTest {
         for (int repeat = 0; repeat < REPEATS; repeat++) {
             this.connexEnd = new CompletableFuture<>();
             this.thrown = new CompletableFuture<>();
+            this.later = new CompletableFuture<>();
             this.plaintextSide.clear();
             this.protectedSide.clear();
             this.way = way;
             final Channel peer = connect(role, mode);
             peer.writeAndFlush(Unpooled.wrappedBuffer(framed("switch"), framed("behind"))).sync();
             final Channel connexChannel = this.connexEnd.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            if (way == Deferral.FROM_ANOTHER_THREAD) {
+                // The listener has long returned and the packet behind it has been read when the
+                // handover is queued: an asynchronous check whose answer arrives later.
+                final Runnable handover = this.later.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                Thread.sleep(CALLBACK_DELAY_MILLIS);
+                connexChannel.eventLoop().execute(handover);
+            }
 
             assertThat(connexChannel.closeFuture().await(WAIT_SECONDS, TimeUnit.SECONDS))
                     .as("the connection is refused rather than handed over").isTrue();
@@ -163,7 +174,8 @@ class UncoveredHandoverSocketTest {
     enum Deferral {
         LATER_CALLBACK,
         SCHEDULE_ZERO,
-        AFTER_ITERATION
+        AFTER_ITERATION,
+        FROM_ANOTHER_THREAD
     }
 
     private Channel connect(final CryptoHandover.@NotNull Role connexRole, final @NotNull DispatchMode mode)
@@ -244,6 +256,7 @@ class UncoveredHandoverSocketTest {
                 case SCHEDULE_ZERO -> this.channel.eventLoop().schedule(handover, 0, TimeUnit.NANOSECONDS);
                 case AFTER_ITERATION -> ((SingleThreadEventLoop) this.channel.eventLoop())
                         .executeAfterEventLoopIteration(handover);
+                case FROM_ANOTHER_THREAD -> UncoveredHandoverSocketTest.this.later.complete(handover);
                 default -> throw new IllegalStateException();
             }
         }
