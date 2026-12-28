@@ -76,9 +76,10 @@
             <li><code>executeAfterEventLoopIteration</code></li>
             <li>a future listener run on the event loop by then</li>
         </list>
-        <p>A callback, a <code>schedule</code> task or another thread is too late, so in an offloaded phase wait inside the
-            listener. Then your listener gets the packets behind the switch packet; only if they came in its read does
-            <code>AC3006</code> follow. A queued switch also refuses packets sent in front of the switch packet in that read.</p>
+        <p>A callback, a <code>schedule</code> task or another thread is too late, so an offloaded phase waits inside the
+            listener. Otherwise your listener gets later packets. <code>AC3006</code> follows only if the last read with
+            whole packets brought several; else the switch goes ahead. A queued switch also refuses packets ahead of the
+            switch packet in its read.</p>
     </chapter>
     <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
         <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A

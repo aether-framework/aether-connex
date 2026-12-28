@@ -40,16 +40,18 @@ is documented below with the migration path it needs.
   the listener queued, and the handover refuses them with `AC3006` and discards them. Before, a handover made after the read
   refused the connection with `AC3006` only after those packets had been delivered, in either dispatch mode. A handover made
   later, from a callback, a `schedule` task, another thread or a future listener notified afterwards, is judged as in 0.1.1: it
-  refuses the connection after the fact when the read that carried the switch packet carried further packets, and goes ahead
-  when the packets behind it arrived in a later read.
+  refuses the connection after the fact only when the most recent read that produced a frame produced more than one. If a later
+  read with a single frame arrives before such a handover, the handover goes ahead, even though the packets behind the switch
+  packet were delivered in the clear.
 - The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
   late TLS now says which deferrals of a handover are covered, which are refused only after the fact, and that the guarantee needs
   the next phase declared `ENCRYPTED`.
 - `ConnexChannel.uninstall` called while Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` that the application put in
-  front of the framing layer is in place, and bytes that arrived in the clear are still waiting in the frame decoder or held back,
-  now refuses the connection with `AC3006` and discards those bytes. A TLS handler added after the uninstall, or one of the
-  application's own, is not recognized and receives them in the clear, as before. Before, they were passed on to the handlers
-  behind the framework's own, behind the TLS handler, as though they had come through it.
+  front of the framing layer after the install, and not by a handover, is in place, and bytes that arrived in the clear are still
+  waiting in the frame decoder or held back, now refuses the connection with `AC3006` and discards those bytes. A TLS handler
+  added after the uninstall, or one of the application's own, is not recognized and receives them in the clear, as before.
+  Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
+  through it.
 
 ### Changed
 

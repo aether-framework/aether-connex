@@ -124,11 +124,14 @@ import java.util.regex.Pattern;
  * listener notified on the event loop by then, finds every frame the peer sent behind that packet
  * held back and undelivered, and refuses them. Every call made after the read - those, and one made
  * later from a callback, a task queued with {@code schedule}, another thread or a future listener
- * notified afterwards, in any phase - also reads how many frames came out of that read: one is a
- * peer that sent the packet the handover is bound to and nothing else, more than one is a peer that
- * coalesced, and the connection is refused with the same code. For a late call those extra packets
- * have reached the application in the clear, so the refusal comes after the fact; and when they came
- * in a later read instead, a late call goes ahead, as in 0.1.1.
+ * notified afterwards, in any phase - also reads how many frames came out of the most recent read
+ * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
+ * else, more than one is a peer that coalesced, and the connection is refused with the same code.
+ * For a covered call that read is the one that carried the switch packet, because reading is paused
+ * until the call has run. For a late call the extra packets have reached the application in the
+ * clear, so the refusal comes after the fact; and if a later read with a single frame arrived before
+ * the late call, it goes ahead, even though the packets behind the switch packet were delivered in
+ * the clear, as in 0.1.1.
  *
  * <h2>Uninstalling, and the frame that was half-way through</h2>
  *
@@ -146,8 +149,10 @@ import java.util.regex.Pattern;
  * the pipeline's tail, where Netty releases it. Neither is an argument for uninstalling mid-frame;
  * it is what happens when something else already decided the moment.
  *
- * <p>A plaintext phase with a declared transition into an encrypted phase holds back the frames
- * that arrive while one of its packets is with its listener. An uninstall made while frames are held
+ * <p>A plaintext phase with a declared transition into an encrypted phase holds back further frames
+ * while a listener's queued tasks are pending: in an offloaded phase while one of its packets is with
+ * its listener, and on the event loop after a packet whose listener queued a task. An uninstall
+ * made while frames are held
  * back - one queued on the event loop by a listener, or one made by the listener of a packet that
  * was itself held back - passes them on ahead of the decoder's leftover bytes, as one raw read with
  * each length prefix written back in front of its frame, so the next handler sees the bytes the peer
@@ -1057,8 +1062,9 @@ public final class ConnexChannel {
      * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
      * behind it, before the decoder's leftover bytes, as the class documentation describes under
      * "Uninstalling, and the frame that was half-way through" - unless Netty's {@code SslHandler},
-     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer without
-     * a handover before this call, in which case they and the decoder's leftover bytes are discarded
+     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer after
+     * the install and without a handover before this call, in which case they and the decoder's
+     * leftover bytes are discarded
      * and the connection is refused, as described there too. A TLS handler added after this call, or
      * one of the application's own, is not recognized and receives those bytes in the clear. Install
      * the handlers that are to read what is passed on before calling this method.
@@ -1181,8 +1187,10 @@ public final class ConnexChannel {
      *
      * <p>Where the phase being left is plaintext and declares a transition into a phase declared
      * {@link de.splatgames.aether.connex.api.protocol.SecurityLevel#ENCRYPTED}, the packet dispatcher
-     * holds back every frame that arrives while a packet of that phase is with its listener, until
-     * the event loop has run what the listener queued. Every frame the peer sent after the switch
+     * holds back further frames until the event loop has run what a listener queued: in an offloaded
+     * phase every frame that arrives while a packet of that phase is with its listener, and in a phase
+     * on the event loop every frame after a packet whose listener queued a task. Every frame the
+     * peer sent after the switch
      * packet is then still held back when this method runs - whether it is called during the read,
      * from the listener of the switch packet itself, or from a task that listener queued before it
      * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
@@ -1194,15 +1202,17 @@ public final class ConnexChannel {
      * that runs after the listener returned, from a task queued with {@code schedule}, from another
      * thread, or from a future listener notified only later. The frames read in between have been
      * passed on as plaintext by then, and the call is judged by the paragraph below: it refuses the
-     * connection after the fact only if the read that carried the switch packet carried further
-     * frames. If the packets behind the switch packet came in a later read, the call goes ahead, as
-     * in 0.1.1.
+     * connection after the fact only when the most recent read that produced a frame produced more
+     * than one. If a later read with a single frame arrived before the call, the call goes ahead,
+     * even though the packets behind the switch packet were delivered in the clear, as in 0.1.1.
      *
      * <p>Any call made after the read that carried the switch packet, in any phase and covered or
-     * not, is refused, TLS handler or not, when that read produced more than one frame. Frames behind
-     * the switch packet in a phase that holds nothing back have then already been delivered in the
-     * clear, so this refusal comes after the fact; and it also refuses a peer that bundled packets
-     * ahead of the switch packet, as in 0.1.1. A call made during that read - from the listener of
+     * not, is refused, TLS handler or not, when the most recent read that produced a frame produced
+     * more than one. For a covered call that is the read that carried the switch packet, because
+     * reading is paused until the call has run. Frames behind the switch packet in a phase that
+     * holds nothing back, or behind a late call, have then already been delivered in the clear, so
+     * this refusal comes after the fact; and it also refuses a peer that bundled packets ahead of the
+     * switch packet, as in 0.1.1. A call made during that read - from the listener of
      * the switch packet itself - is not: frames ahead of the switch packet in the same read are
      * ordinary, and whatever came behind it is still waiting or held back and judged as described
      * above.
@@ -1231,7 +1241,8 @@ public final class ConnexChannel {
      *                               the channel, if the packet dispatcher held back frames the peer sent
      *                               after the switch packet, or if the phase being left holds nothing
      *                               back, this call is made after the read that carried the switch
-     *                               packet and that read produced more than one frame; the waiting
+     *                               packet and the most recent read that produced a frame produced
+     *                               more than one; the waiting
      *                               bytes and held frames have then been discarded undelivered, the
      *                               decoder refused, the violation fired into the pipeline and the
      *                               channel closed before this method throws it - only in the last

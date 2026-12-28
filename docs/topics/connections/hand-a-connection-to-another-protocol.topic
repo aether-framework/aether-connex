@@ -45,8 +45,9 @@
         <p>To encrypt the connection, use <a href="start-tls-after-a-first-packet.topic">a TLS handover</a>, not <code>uninstall</code>.
             Bytes that arrived before your TLS handler are plaintext, and your handlers behind TLS must never see them.</p>
         <p><code>uninstall</code> checks for this only in one case. Say you put an <code>SslHandler</code>, a <code>SniHandler</code>
-            or an <code>OptionalSslHandler</code> in front of Connex first, and bytes from the peer are still waiting. Then
-            <code>uninstall</code> ends the connection with <code>AC3006</code> and passes nothing on.</p>
+            or an <code>OptionalSslHandler</code> in front of Connex after <code>install</code>, without a TLS handover. If bytes
+            from the peer are still waiting when you call <code>uninstall</code>, it ends the connection with <code>AC3006</code>
+            and passes nothing on.</p>
         <p>If you add TLS after <code>uninstall</code>, your handler behind TLS gets those bytes in the clear. Connex only knows
             Netty's own TLS handlers, so a TLS handler of your own is not checked either.</p>
     </chapter>

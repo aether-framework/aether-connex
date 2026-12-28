@@ -84,10 +84,12 @@ import java.util.Objects;
  * behind all of them. A task added with {@code schedule}, a handover from a callback after the
  * listener returned, from another thread, or from a future listener notified later is not covered:
  * the resume runs first and passes the held frames on as plaintext. Such a handover is judged as
- * in a phase that holds nothing back: it refuses the connection after the fact when the read that
- * carried the switch packet produced further frames, and goes ahead when the packets behind it
- * came in a later read, as in 0.1.1. Every handover made after the read is judged by that count,
- * covered or not, so a queued one also refuses frames the peer bundled ahead of the switch packet.
+ * in a phase that holds nothing back: it refuses the connection after the fact only when the most
+ * recent read that produced a frame produced more than one, and goes ahead if a later read with a
+ * single frame arrived before it, even though the packets behind the switch packet were delivered
+ * in the clear, as in 0.1.1. Every handover made after the read is judged by that count, covered or
+ * not; for a covered one it is the count of the read that carried the switch packet, so a queued
+ * one also refuses frames the peer bundled ahead of the switch packet.
  * The documented route queues it from the listener itself, before it returns.
  *
  * <h2>Thread safety</h2>

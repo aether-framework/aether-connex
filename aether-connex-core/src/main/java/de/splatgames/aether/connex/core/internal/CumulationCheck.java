@@ -156,8 +156,8 @@ import java.util.WeakHashMap;
  * // Refused with AC3006 when the peer sent more in the clear than the packet the switch was bound
  * // to. What was waiting is discarded rather than decoded, and the caller closes the connection.
  * // Frames the packet dispatcher held back after the switch packet refuse it too, undelivered
- * // (the four-argument form). In a phase that holds nothing back, a call made after the read that
- * // carried the switch packet is refused when that read produced more than one frame.
+ * // (the four-argument form). A call made after the read that carried the switch packet is
+ * // refused when the most recent read that produced a frame produced more than one.
  *
  * // Handed to the SslHandler instead, and nothing is thrown, when that handler is what this
  * // handover installed at PipelineSlots.ENCRYPTION_HANDOVER: the waiting bytes are the peer's
@@ -226,8 +226,10 @@ public final class CumulationCheck {
      *
      * <p>A call made after the read that carried the switch packet has ended - from a task on the
      * event loop rather than from inside the dispatch of that packet - first asks how many frames
-     * that read produced, and refuses the connection the same way if it produced more than one,
-     * whatever is still waiting and whatever handler took the channel over. By then the frames
+     * the most recent read that produced a frame produced, and refuses the connection the same way
+     * if it produced more than one, whatever is still waiting and whatever handler took the channel
+     * over. That is the read that carried the switch packet only if nothing produced a frame since;
+     * after a later read with a single frame the count is one and protects nothing. By then the frames
      * behind the switch packet have already been passed on, so the cumulation cannot show them, and
      * bytes still waiting there do not prove that the switch packet was the last frame of its read.
      * A call made during that read does not ask this: frames ahead of the switch packet in the same
@@ -247,8 +249,8 @@ public final class CumulationCheck {
      *                                    holding bytes that arrived before the handover and the
      *                                    handler installed under {@code encryptionHandoverSlot} is not
      *                                    protecting the channel, or if this call is made after the
-     *                                    read that carried the switch packet and that read produced
-     *                                    more than one frame - the bytes are discarded and the
+     *                                    read that carried the switch packet and the most recent read
+     *                                    that produced a frame produced more than one - the bytes are discarded and the
      *                                    decoder refused before this throws, because this end cannot
      *                                    tell which of them the peer meant for the plaintext side
      */
@@ -265,11 +267,12 @@ public final class CumulationCheck {
      * Makes the same check as {@link #requireAnEmptyCumulation(ChannelPipeline, String, String)}, and
      * first asks the packet dispatcher installed under the given slot for frames it held back.
      *
-     * <p>Where the phase the connection is leaving holds frames back while one of its packets is with
-     * its listener - a plaintext phase with a declared transition into an encrypted one, see
+     * <p>Where the phase the connection is leaving holds frames back until a listener's queued tasks
+     * have run - a plaintext phase with a declared transition into an encrypted one, see
      * {@code ReadPause} - every frame the peer sent after the packet the handover is bound to is
-     * still with the dispatcher, undelivered, whenever the handover runs: during the read, from a
-     * task the listener queued before it returned, or later. Any such frame refuses the connection
+     * still with the dispatcher, undelivered, when the handover runs during the read or from a task
+     * the listener queued before it returned. A handover made later finds them passed on already.
+     * Any such frame refuses the connection
      * with {@code AC3006}, and the frames are discarded without reaching a listener. A call made
      * after the read is then asked for the count of frames in the read as well, exactly as by the
      * three-argument method: holding back cannot tell a handover queued by the switch packet's own

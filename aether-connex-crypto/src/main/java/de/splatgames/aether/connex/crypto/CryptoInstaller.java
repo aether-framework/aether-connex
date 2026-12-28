@@ -104,21 +104,24 @@ import java.util.Objects;
  *
  * <p>Packets that are already whole frames behind the switch packet are a matter of the phase being
  * left. A plaintext phase with a declared transition into a phase declared {@code ENCRYPTED} holds
- * back every frame that arrives while one of its packets is with its listener, until the event loop
- * has run what that listener queued; such a frame found at the handover is refused the same way and
- * discarded undelivered, TLS handler or not. That covers a handover made in the listener of the
- * switch packet itself, and one it queued before it returned with {@code execute}, {@code submit}
+ * back further frames until the event loop has run what a listener queued: in an offloaded phase
+ * every frame that arrives while one of its packets is with its listener, and in a phase on the
+ * event loop every frame after a packet whose listener queued a task on the event loop. Such a frame
+ * found at the handover is refused the same way and discarded undelivered, TLS handler or not. That
+ * covers a handover made by a listener on the event loop itself, and, in either dispatch mode, one
+ * the listener of the switch packet queued before it returned with {@code execute}, {@code submit}
  * or {@code lazyExecute} on the event loop, with
  * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future that
- * is notified on the event loop before it returned, in either dispatch mode. A handover made later
- * - from a callback after that listener returned, a task queued with {@code schedule}, another
- * thread, a future listener notified afterwards - is not covered: what was read in between was
- * delivered in the clear. It is refused after the fact only if the read that carried the switch
- * packet carried further frames; if the packets behind it came in a later read, it goes ahead, as
- * in 0.1.1. Every handover made after the read, covered or not, also refuses packets the peer
- * bundled ahead of the switch packet in the same read, as in 0.1.1; only a handover made in the
- * listener itself, during the read, accepts them. A phase whose successor is not declared
- * {@code ENCRYPTED} holds nothing back and is always judged by the frames of the read.
+ * is notified on the event loop before it returned. A handover made later - from a callback after
+ * that listener returned, a task queued with {@code schedule}, another thread, a future listener
+ * notified afterwards - is not covered: what was read in between was delivered in the clear. It is
+ * refused after the fact only when the most recent read that produced a frame produced more than
+ * one; if a later read with a single frame arrived before it, it goes ahead, even though the packets
+ * behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made after
+ * the read also refuses packets the peer bundled ahead of the switch packet in the same read, as in
+ * 0.1.1; only a handover made in the listener itself, during the read, accepts them. A phase none of
+ * whose declared transitions leads into a phase declared {@code ENCRYPTED} holds nothing back and
+ * is always judged by that count of frames.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already
