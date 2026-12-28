@@ -13,7 +13,7 @@ java {
 }
 
 val connex = "de.splatgames.aether.connex:aether-connex"
-val connexVersion = "0.1.1"
+val connexVersion = "0.1.2"
 val codecGenerator = configurations.create("codecGenerator")
 
 dependencies {

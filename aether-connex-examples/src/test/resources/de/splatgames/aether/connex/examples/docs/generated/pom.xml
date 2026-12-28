@@ -5,7 +5,7 @@
     <artifactId>station</artifactId>
     <version>1.0.0</version>
     <properties>
-        <connex.version>0.1.1</connex.version>
+        <connex.version>0.1.2</connex.version>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>

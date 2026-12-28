@@ -15,7 +15,7 @@ java {
 val connex = "de.splatgames.aether.connex:aether-connex"
 
 dependencies {
-    implementation(platform("$connex-bom:0.1.1"))
+    implementation(platform("$connex-bom:0.1.2"))
     implementation("$connex-core")
     testImplementation("$connex-testkit")
 }
