@@ -5,27 +5,17 @@ import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.packet.Packet;
 import de.splatgames.aether.connex.api.packet.PacketListener;
+import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
 import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.PacketRegistry;
 import de.splatgames.aether.connex.api.registry.Protocol;
-import io.netty.bootstrap.Bootstrap;
-import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.Channel;
-import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPipeline;
-import io.netty.channel.EventLoopGroup;
-import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.embedded.EmbeddedChannel;
-import io.netty.channel.nio.NioIoHandler;
-import io.netty.channel.socket.SocketChannel;
-import io.netty.channel.socket.nio.NioServerSocketChannel;
-import io.netty.channel.socket.nio.NioSocketChannel;
 import org.jetbrains.annotations.NotNull;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -44,7 +34,6 @@ import org.openjdk.jmh.runner.Runner;
 import org.openjdk.jmh.runner.RunnerException;
 import org.openjdk.jmh.runner.options.OptionsBuilder;
 
-import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -61,15 +50,12 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <h2>What is measured</h2>
  *
- * <ul>
- *   <li>{@link #embeddedOneFramePerRead()} and {@link #embeddedSixteenFramesPerRead()}: one read of
- *       one or sixteen frames on an {@code EmbeddedChannel}, then its pending tasks. An
- *       {@code EmbeddedChannel}'s event loop does not report its waiting tasks, so a pausing phase
- *       there pauses after every packet: these two are the upper bound of the rule's cost.</li>
- *   <li>{@link #socketBurstOf1000Frames()}: a thousand frames written in one go over loopback, until
- *       the listener on the accepting side has handled all of them. This is the figure for a real
- *       event loop, where a listener that queued nothing costs no pause.</li>
- * </ul>
+ * <p>{@link #embeddedOneFramePerRead()} and {@link #embeddedSixteenFramesPerRead()}: one read of one
+ * or sixteen frames on an {@code EmbeddedChannel}, then its pending tasks. An
+ * {@code EmbeddedChannel}'s event loop does not report its waiting tasks, so a pausing phase there
+ * pauses after every packet: these two are the upper bound of the rule's cost on the event loop.
+ * The figures for real sockets, by dispatch mode and by whether the listener queues a task, are
+ * {@link PausingSocketBenchmark}'s.
  *
  * <p>Wall clock is the only figure here, which is why nothing reads it back: on a shared machine it
  * moves with the load, and this class therefore lives beside the other drivers rather than among
@@ -108,10 +94,6 @@ public class PausingPhaseBenchmark {
 
     private static final int FRAMES_PER_READ = 16;
 
-    private static final int BURST = 1000;
-
-    private static final String LOOPBACK = "127.0.0.1";
-
     /**
      * Whether the phase after the measured one is declared {@code PLAINTEXT} ({@code plain}) or
      * {@code ENCRYPTED} ({@code pausing}). Set by JMH.
@@ -121,23 +103,13 @@ public class PausingPhaseBenchmark {
 
     private final AtomicLong embeddedCount = new AtomicLong();
 
-    private final AtomicLong socketCount = new AtomicLong();
-
     private byte[] frame;
 
     private byte[] sixteen;
 
-    private byte[] burst;
-
     private EmbeddedChannel channel;
 
     private ChannelPipeline pipeline;
-
-    private EventLoopGroup group;
-
-    private Channel server;
-
-    private Channel client;
 
     /**
      * Creates the state JMH measures against.
@@ -160,54 +132,31 @@ public class PausingPhaseBenchmark {
     }
 
     /**
-     * Installs the protocol on an {@code EmbeddedChannel} and on the accepting end of a loopback
-     * connection, and encodes the frames the benchmarks write.
-     *
-     * @throws InterruptedException if interrupted while binding or connecting
+     * Installs the protocol on an {@code EmbeddedChannel} and encodes the frames the benchmarks
+     * write.
      */
     @Setup(Level.Trial)
-    public void installTheProtocolOnBothChannels() throws InterruptedException {
-        final Protocol protocol = protocol("pausing".equals(this.phase));
+    public void installTheProtocol() {
+        final Protocol protocol = protocol("pausing".equals(this.phase), DispatchMode.EVENT_LOOP);
         this.frame = frame();
         this.sixteen = repeat(this.frame, FRAMES_PER_READ);
-        this.burst = repeat(this.frame, BURST);
         this.channel = new EmbeddedChannel();
         ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
                 .install(this.channel, (p, c) -> (PingListener) ping -> this.embeddedCount.incrementAndGet());
         this.pipeline = this.channel.pipeline();
-
-        this.group = new MultiThreadIoEventLoopGroup(2, NioIoHandler.newFactory());
-        final ConnexChannel connex = ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR,
-                MAX_FRAME_LENGTH);
-        final AtomicLong counted = this.socketCount;
-        this.server = new ServerBootstrap().group(this.group).channel(NioServerSocketChannel.class)
-                .childHandler(new ChannelInitializer<SocketChannel>() {
-                    @Override
-                    protected void initChannel(final @NotNull SocketChannel accepted) {
-                        connex.install(accepted, (p, c) -> (PingListener) ping -> counted.incrementAndGet());
-                    }
-                }).bind(new InetSocketAddress(LOOPBACK, 0)).sync().channel();
-        this.client = new Bootstrap().group(this.group).channel(NioSocketChannel.class)
-                .handler(new ChannelInboundHandlerAdapter())
-                .connect(this.server.localAddress()).sync().channel();
     }
 
     /**
-     * Closes both channels and refuses a trial in which no frame reached a listener.
-     *
-     * @throws InterruptedException if interrupted while closing
+     * Closes the channel and refuses a trial in which no frame reached a listener.
      */
     @TearDown(Level.Trial)
-    public void closeAndRefuseATrialThatDeliveredNothing() throws InterruptedException {
+    public void closeAndRefuseATrialThatDeliveredNothing() {
         try {
             this.channel.checkException();
-            this.channel.finishAndReleaseAll();
         } finally {
-            this.client.close().sync();
-            this.server.close().sync();
-            this.group.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+            this.channel.finishAndReleaseAll();
         }
-        if (this.embeddedCount.get() == 0L && this.socketCount.get() == 0L) {
+        if (this.embeddedCount.get() == 0L) {
             throw new IllegalStateException("Not one frame reached a listener, so this trial measured a "
                     + "pipeline that delivered nothing.");
         }
@@ -237,25 +186,9 @@ public class PausingPhaseBenchmark {
         return this.embeddedCount.get();
     }
 
-    /**
-     * A thousand frames written in one go over loopback, until the accepting side handled them all.
-     *
-     * @return the number of packets delivered so far
-     */
-    @Benchmark
-    @OutputTimeUnit(TimeUnit.MICROSECONDS)
-    public long socketBurstOf1000Frames() {
-        final long target = this.socketCount.get() + BURST;
-        this.client.writeAndFlush(Unpooled.wrappedBuffer(this.burst));
-        while (this.socketCount.get() < target) {
-            Thread.onSpinWait();
-        }
-        return target;
-    }
-
-    private static @NotNull Protocol protocol(final boolean pausing) {
+    static @NotNull Protocol protocol(final boolean pausing, final @NotNull DispatchMode mode) {
         return new PacketRegistry()
-                .declarePhase(CLEAR)
+                .declarePhase(CLEAR, PhaseAttributes.defaults().withDispatchMode(mode))
                 .declarePhase(NEXT, PhaseAttributes.defaults()
                         .withSecurityLevel(pausing ? SecurityLevel.ENCRYPTED : SecurityLevel.PLAINTEXT))
                 .declareInitialPhase(CLEAR)
@@ -265,7 +198,7 @@ public class PausingPhaseBenchmark {
                 .build();
     }
 
-    private static byte @NotNull [] frame() {
+    static byte @NotNull [] frame() {
         final ByteBuf payload = Unpooled.buffer();
         final ByteBuf framed = Unpooled.buffer();
         try {
@@ -283,7 +216,7 @@ public class PausingPhaseBenchmark {
         }
     }
 
-    private static byte @NotNull [] repeat(final byte @NotNull [] one, final int times) {
+    static byte @NotNull [] repeat(final byte @NotNull [] one, final int times) {
         final byte[] all = new byte[one.length * times];
         for (int i = 0; i < times; i++) {
             System.arraycopy(one, 0, all, i * one.length, one.length);
