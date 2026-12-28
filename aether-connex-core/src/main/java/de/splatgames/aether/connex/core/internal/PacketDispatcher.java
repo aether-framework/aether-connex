@@ -757,6 +757,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * encryption handover makes.
      *
      * @return {@code true} for a plaintext phase with a declared transition into an encrypted phase
+     * @since 0.1.2
      */
     public boolean holdsFramesBackForAHandover() {
         return this.pausesReads;
@@ -841,6 +842,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * the peer sent after the packet the handover is bound to.
      *
      * @return the number of frames held back
+     * @since 0.1.2
      */
     public int heldFrames() {
         return this.held.size();
@@ -851,6 +853,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * passing on anything that arrives later, because a handover found them: they were read in the
      * clear after the packet the handover is bound to. Called on the event loop; closing the
      * connection is the caller's.
+     * @since 0.1.2
      */
     public void refuseHeldFrames() {
         this.refused = true;

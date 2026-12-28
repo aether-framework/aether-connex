@@ -35,8 +35,16 @@ is documented below with the migration path it needs.
 
 - A plaintext phase that has a declared transition into an encrypted phase holds further frames back after a packet whose
   listener queued a task on the event loop, until that task has run, and stops reading from the socket meanwhile. A listener on
-  the event loop that queued nothing costs no pause: the next frame is passed on at once. An offloaded phase pauses after every
-  packet, as in 0.1.1; in 0.1.1 the frames of one read of a phase on the event loop were always delivered together.
+  the event loop that queued nothing costs no pause: the next frame is passed on at once. In 0.1.1 the frames of one read of a
+  phase on the event loop were always delivered together.
+- In such a phase with `DispatchMode.ORDERED_OFFLOAD`, the next packet goes to the offload thread only once the listener of the
+  one before it has returned and the event loop has run what it queued. In 0.1.1 all packets of one read were handed to the
+  offload thread together. Each packet now waits for a round trip from the offload thread to the event loop and back, so a burst
+  of many small packets in such a phase is handled much more slowly than in 0.1.1: on a loopback burst of 1000 frames, 20 to 100
+  times as long. Phases that do not lead into an encrypted phase, and phases on the event loop, are not affected.
+- In such a phase, a phase change a listener queues with `execute` takes effect before the next frame of the same read is
+  decoded, because that frame is held back until the queued task has run. In 0.1.1 the frames of that read were still decoded in
+  the old phase.
 - In such a phase, a peer that sends other packets ahead of the switch packet in the same write is accepted again when the
   handover is made by the listener of the switch packet or queued by it before it returns, as in 0.1.0. 0.1.1 refused it with
   `AC3006`. A handover made later, and any handover in a phase whose successor is not declared `ENCRYPTED`, keeps the 0.1.1 rule:
@@ -44,7 +52,8 @@ is documented below with the migration path it needs.
 - `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
   channel to another protocol, passes those frames on to the handlers behind the framework's own, in arrival order and with
   their length prefixes, ahead of the bytes the frame decoder gives up. In 0.1.1 such frames had already been delivered to the
-  listener of the clear phase.
+  listener of the clear phase. If the dispatcher had turned reading off for such a pause, the uninstall turns it on again; a
+  handler that is to keep reading off turns it off after the uninstall, not before it.
 - Frames held back in such a phase count against the phase's offload queue limit, plus one frame, in either dispatch mode. A
   connection that would hold more, because a handler of the application's turned reading on again during the pause, is refused
   with `AC4013`.

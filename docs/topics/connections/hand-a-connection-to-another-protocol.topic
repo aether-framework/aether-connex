@@ -52,6 +52,9 @@
         <p>Call <code>uninstall</code> on the event loop. A listener runs there, unless its phase is
             <a href="run-slow-work-off-the-event-loop.topic">offloaded</a>. Any other thread gets an <code>IllegalStateException</code>, and so does a second
             call for the same channel. From another thread, pass the call to <code>channel.eventLoop().execute</code>.</p>
+        <p>Add your new handler before you call <code>uninstall</code>, so that it gets the bytes Connex passes on. If your handler
+            turns <code>autoRead</code> off, do it after <code>uninstall</code>. If Connex paused reading for a moment,
+            <code>uninstall</code> turns it on again.</p>
     </chapter>
     <chapter title="What remains of the connection" id="what-remains">
         <p>The packet <code>LoginAccepted</code> still leaves, because the collector sent it before the switch. After it, the old

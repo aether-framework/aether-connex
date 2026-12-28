@@ -1054,7 +1054,14 @@ public final class ConnexChannel {
      * behind it, before the decoder's leftover bytes, as the class documentation describes under
      * "Uninstalling, and the frame that was half-way through" - unless a handler reading TLS records
      * was put in front of the framing layer without a handover, in which case they and the decoder's
-     * leftover bytes are discarded and the connection is refused, as described there too.
+     * leftover bytes are discarded and the connection is refused, as described there too. Install
+     * the handlers that are to read what is passed on before calling this method.
+     *
+     * <p>If the dispatcher had turned reading off because it was holding frames back, this call
+     * turns it on again, because nothing of this framework is left to do it later. A handler added
+     * during the pause that turned reading off itself cannot be told apart from that pause - both
+     * are the channel's one {@code autoRead} switch - so a handler that is to keep reading off turns
+     * it off after this call returns.
      *
      * <p>The share of the loop watch this connection's install took is given back here too, after the
      * three removals. A channel that closes without ever being uninstalled gives the same share back
