@@ -1405,10 +1405,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                             + queueLimit + " bytes to wait.",
                     dispatchPhase, this.direction, packetId);
         }
+        // The task holds the packet in a place the backlog can reach: an end of this connection
+        // empties it, so the packet does not stay in the queue of a thread that is busy elsewhere.
+        final OffloadedPacket place =
+                new OffloadedPacket(ctx, packet, dispatchListener, frameBytes, deliverAfterClose, pauseReads);
+        connectionBacklog.park(place);
         try {
-            offloadTo.execute(() -> deliverOffLoop(ctx, packet, dispatchListener, frameBytes, deliverAfterClose,
-                    pauseReads));
+            offloadTo.execute(place);
         } catch (final Throwable theExecutorWouldNotTakeIt) {
+            connectionBacklog.withdraw(place);
             connectionBacklog.release();
             connectionBacklog.releaseBytes(frameBytes);
             throw theExecutorWouldNotTakeIt;
@@ -1460,7 +1465,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * delivery after close}. Ended means the backlog was {@linkplain OrderedOffloadDispatcher.Backlog#end()
      * ended} - by the application's close, by {@link #end}, or by the channel going inactive - or
      * that the channel is no longer open, which covers the time between a close and the event that
-     * reports it.
+     * reports it. A packet that is not delivered after close is no longer there by then: ending the
+     * backlog emptied the place it waited in, so that it does not stay in memory for as long as this
+     * thread takes to get here.
      *
      * <p>The place and the bytes this packet took on this connection's backlog are given back in a
      * {@code finally}, so a listener that threw gives them back exactly as one that returned does,
@@ -1468,7 +1475,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *
      * @param ctx      the context of the connection the packet arrived on, used only to get back
      *                 onto its event loop and never handed outside the framework
-     * @param packet   the packet the codec produced, decoded on the event loop before the handover
+     * @param packet   the packet the codec produced, decoded on the event loop before the handover,
+     *                 or {@code null} if the connection ended while it waited and the phase did not
+     *                 declare delivery after close
      * @param listener the listener the phase this packet arrived in dispatches to
      * @param frameBytes        the bytes the packet took on the backlog
      * @param deliverAfterClose whether the packet is delivered after the connection ended
@@ -1477,14 +1486,14 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *                          returned or the packet was skipped
      */
     private void deliverOffLoop(final @NotNull ChannelHandlerContext ctx,
-                                final @NotNull Packet<?> packet,
+                                final @Nullable Packet<?> packet,
                                 final @NotNull PacketListener listener,
                                 final int frameBytes,
                                 final boolean deliverAfterClose,
                                 final boolean pausedReads) {
         final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
         try {
-            if (deliverAfterClose || !hasEnded(ctx, connectionBacklog)) {
+            if (packet != null && (deliverAfterClose || !hasEnded(ctx, connectionBacklog))) {
                 deliver(packet, listener);
             }
         } catch (final Throwable failure) {
@@ -1500,6 +1509,47 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 // reads through the refused flag rather than turning reading back on.
                 this.readPause.resumeLater(ctx, () -> afterListener(ctx));
             }
+        }
+    }
+
+    /**
+     * One packet on its way to the offload thread: the task that thread runs, and the place the
+     * packet waits in until then.
+     *
+     * <p>It is one object for both, which is what the handover costs the reading thread beside the
+     * node the executor's queue puts it in. Being the place is what lets the backlog empty it when
+     * the connection ends, see {@link OrderedOffloadDispatcher.Backlog#end()}.
+     */
+    private final class OffloadedPacket extends OrderedOffloadDispatcher.Backlog.Waiting<Packet<?>> {
+
+        private final ChannelHandlerContext ctx;
+
+        private final PacketListener listener;
+
+        private final int frameBytes;
+
+        private final boolean pausedReads;
+
+        private OffloadedPacket(final @NotNull ChannelHandlerContext ctx,
+                                final @NotNull Packet<?> packet,
+                                final @NotNull PacketListener listener,
+                                final int frameBytes,
+                                final boolean deliverAfterClose,
+                                final boolean pausedReads) {
+            super(packet, deliverAfterClose);
+            this.ctx = ctx;
+            this.listener = listener;
+            this.frameBytes = frameBytes;
+            this.pausedReads = pausedReads;
+        }
+
+        @Override
+        public void run() {
+            // A dispatcher that hands over has a backlog, see the constructor.
+            final OrderedOffloadDispatcher.Backlog connectionBacklog =
+                    Objects.requireNonNull(PacketDispatcher.this.backlog, "backlog");
+            deliverOffLoop(this.ctx, connectionBacklog.take(this), this.listener, this.frameBytes,
+                    isKeptAfterTheEnd(), this.pausedReads);
         }
     }
 

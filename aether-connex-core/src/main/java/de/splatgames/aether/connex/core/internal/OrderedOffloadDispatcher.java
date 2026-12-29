@@ -45,8 +45,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Stated plainly because the class name promises more than it does. Each thread of the pool is a
  * {@code DefaultEventExecutor}, which Netty documents as executing every submitted task in a serial
  * fashion - a single thread taking one task at a time off a FIFO queue. So the ordering is Netty's,
- * this class implements none of it, and there is no queue, no sequence number and no reordering
- * buffer anywhere below.
+ * this class implements none of it, and there is no queue that orders anything, no sequence number
+ * and no reordering buffer anywhere below.
  *
  * <p>What is left is the part Netty does not settle: which of the pool's children a given
  * connection's work goes to, and that it goes to the same one every time. That choice is made once
@@ -160,7 +160,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * ({@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#offloadQueueLimit()}, one mebibyte
  * unless the phase names another) is refused with the same diagnostic. A packet that arrives while
  * nothing waits is always taken, so one connection holds at most that limit plus one frame, and the
- * pool holds that times the number of offloaded connections the application has accepted. What a
+ * pool holds that times the number of offloaded connections that have not ended. A connection that
+ * has ended holds its waiting packets only in a phase that declared delivery after close, and
+ * otherwise the one packet its listener is being called with. What a
  * decoded packet weighs on the heap is the application's own packets' business; the frame is what
  * can be counted before it is decoded.
  *
@@ -172,8 +174,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * occupying the thread it shares with others, one listener call per packet it left behind. A phase
  * that needs every packet once read declares
  * {@link de.splatgames.aether.connex.api.protocol.PhaseAttributes#withDeliveryAfterClose(boolean)},
- * and its packets are delivered as before. A skipped packet stays in the thread's queue until its
- * turn, which costs a check and no listener call.
+ * and its packets are delivered as before.
+ *
+ * <p>The packet itself is let go of the moment the connection ends and not when its turn comes. The
+ * task in the thread's queue is a {@link Backlog.Waiting place} the connection's {@link Backlog} can
+ * also reach, and {@link Backlog#end()} empties every place whose phase did not declare delivery
+ * after close. What stays in the thread's queue until its turn is the empty task - the same size
+ * whatever the packet was - which costs a check and no listener call. Without that, a thread inside
+ * a long listener call would keep the packets of every connection that came and went meanwhile, one
+ * queue limit for each, with nothing bounding the sum.
  *
  * <p>What the bound is not is backpressure. Nothing here turns a connection's reads off, because
  * backpressure is a property of the connection - what stops it is auto-read - and it belongs where
@@ -739,9 +748,86 @@ public final class OrderedOffloadDispatcher {
         private volatile boolean ended;
 
         /**
+         * The place parked last, which the next one is linked behind. Read and written by the
+         * connection's event loop alone.
+         */
+        private @Nullable Waiting<?> newest;
+
+        /**
+         * Where {@link #end()} starts to walk: the place taken last, or the first one parked while
+         * none has been taken. Every place still waiting is linked behind it, and none before it is
+         * reachable from here, so a place that was taken is not kept by this backlog once a later
+         * one has been.
+         *
+         * <p>Written by the event loop for the first place only, before the task for it is queued,
+         * and by the offload thread from then on; read by whichever thread ends the connection.
+         */
+        private volatile @Nullable Waiting<?> oldest;
+
+        /**
          * Creates an empty backlog for one connection.
          */
         public Backlog() {
+        }
+
+        /**
+         * Links the place of a packet that is about to be handed over, so that {@link #end()} can
+         * empty it.
+         *
+         * <p>Called on the connection's event loop, once per packet and before the place is handed
+         * to the offload thread as its task. The places form a chain in the order they were parked,
+         * which is the order the thread runs them in. It orders nothing itself - the thread's queue
+         * does that - and exists so that the end of the connection can reach the packets the tasks
+         * in that queue hold. If the connection has already ended, the place of a packet that is not
+         * kept after the end is emptied here.
+         *
+         * @param place the place, which has not been parked before
+         * @since 0.1.3
+         */
+        public void park(final @NotNull Waiting<?> place) {
+            final Waiting<?> before = this.newest;
+            this.newest = place;
+            if (before == null) {
+                this.oldest = place;
+            } else {
+                before.next = place;
+            }
+            // Read after the place was linked: an end that ran before the link is seen here, and
+            // one that runs after it finds the place in the chain.
+            if (this.ended && !place.keptAfterTheEnd) {
+                place.packet = null;
+            }
+        }
+
+        /**
+         * Takes the packet out of a place whose turn has come.
+         *
+         * <p>Called by the place's own task when it starts, on the offload thread. The thread runs
+         * the tasks of one connection in the order they were parked, so every place parked before
+         * this one has been taken, and {@link #end()} need not look at them again.
+         *
+         * @param place the place whose task is starting
+         * @param <T>   the type of what waited
+         * @return the packet, or {@code null} if the connection ended while it waited and its phase
+         *         did not declare delivery after close
+         * @since 0.1.3
+         */
+        public <T> @Nullable T take(final @NotNull Waiting<T> place) {
+            this.oldest = place;
+            final T taken = place.packet;
+            place.packet = null;
+            return taken;
+        }
+
+        /**
+         * Empties a place whose task the executor would not take, so that the packet is let go of
+         * although no task will ever take it. The place stays in the chain, empty.
+         *
+         * @param place the place that was parked and then refused
+         * @since 0.1.3
+         */
+        public void withdraw(final @NotNull Waiting<?> place) {
+            place.packet = null;
         }
 
         /**
@@ -828,13 +914,23 @@ public final class OrderedOffloadDispatcher {
 
         /**
          * Records that this connection has ended, so that packets still waiting for it are skipped
-         * unless their phase declared otherwise.
+         * unless their phase declared otherwise, and lets go of those packets at once.
          *
-         * <p>May be called from any thread and any number of times; only the first call changes
-         * anything. A packet whose listener is already running is not interrupted.
+         * <p>Every {@linkplain #park place} whose packet is not kept after the end is emptied here,
+         * so the packet is no longer reachable from the offload thread's queue however long that
+         * thread takes to get to its task. The task and the count the packet took stay until then;
+         * the task finds its place empty, calls no listener and gives the count back.
+         *
+         * <p>May be called from any thread and any number of times. A packet whose listener is
+         * already running is not interrupted.
          */
         public void end() {
             this.ended = true;
+            for (Waiting<?> place = this.oldest; place != null; place = place.next) {
+                if (!place.keptAfterTheEnd) {
+                    place.packet = null;
+                }
+            }
         }
 
         /**
@@ -857,6 +953,58 @@ public final class OrderedOffloadDispatcher {
          */
         public int pending() {
             return this.pending.get();
+        }
+
+        /**
+         * The place of one packet that waits for the offload thread, and the task that thread runs
+         * for it: one object, so that a packet that can be let go of early costs the reading thread
+         * no more than the task did.
+         *
+         * <p>A subclass adds what its {@code run} needs and begins it with
+         * {@link Backlog#take(Waiting)}. The packet is taken out exactly once that way, or let go of
+         * earlier by {@link Backlog#end()}; an empty place is all that an ended connection leaves in
+         * the queue of a thread that is busy elsewhere.
+         *
+         * <p>The packet is written by the event loop that parks the place, by the offload thread
+         * that takes from it, and by whichever thread ends the connection, and the link by the event
+         * loop while the other two read it, so both are volatile. Nothing here needs more than that:
+         * taking and emptying only ever clear the packet, and a task that took its packet a moment
+         * before the connection ended asks {@link Backlog#hasEnded()} afterwards, as it always did.
+         *
+         * @param <T> the type of what waits
+         * @author Erik Pförtner
+         * @see Backlog#park(Waiting)
+         * @since 0.1.3
+         */
+        public abstract static class Waiting<T> implements Runnable {
+
+            private final boolean keptAfterTheEnd;
+
+            private volatile @Nullable T packet;
+
+            private volatile @Nullable Waiting<?> next;
+
+            /**
+             * Creates the place of one packet.
+             *
+             * @param packet          the packet that will wait
+             * @param keptAfterTheEnd whether the packet is still delivered after the connection has
+             *                        ended, which is what a phase that declared delivery after close
+             *                        asks for; such a place is never emptied by {@link Backlog#end()}
+             */
+            protected Waiting(final @NotNull T packet, final boolean keptAfterTheEnd) {
+                this.packet = packet;
+                this.keptAfterTheEnd = keptAfterTheEnd;
+            }
+
+            /**
+             * Returns whether the packet of this place is delivered after its connection has ended.
+             *
+             * @return {@code true} for a packet of a phase that declared delivery after close
+             */
+            protected final boolean isKeptAfterTheEnd() {
+                return this.keptAfterTheEnd;
+            }
         }
     }
 }
