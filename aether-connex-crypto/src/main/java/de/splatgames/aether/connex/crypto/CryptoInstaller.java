@@ -91,7 +91,7 @@ import java.util.Objects;
  * {@link de.splatgames.aether.connex.ConnexChannel#refusePlaintextPiggyBackedOnAHandover(Channel)} -
  * the engine's own seam onto its framing layer, which this module may not reach directly. A
  * connection carrying such bytes is closed and the call raises {@code AC3006}; nothing made out of
- * them is ever decoded or delivered.
+ * them is decoded or delivered afterwards.
  *
  * <p>There is one handover where those waiting bytes are not plaintext at all, and the seam hands
  * them on rather than refusing them: a stage that answers with a TLS handler. A TLS initiator writes
@@ -100,13 +100,28 @@ import java.util.Objects;
  * writes, and it is the first byte of the protected channel rather than traffic sent on the
  * plaintext one. The seam decides that on the handler this end installed and never on what the
  * bytes contain, so a stage answering with anything else - including a handler of an application's
- * own - keeps the refusal above exactly as it was. A handover made after the read that carried the
- * switch packet - from a task on the event loop, as a listener of an offloaded phase must - is
- * refused first if that read produced more than one frame, TLS handler or not: those frames have
- * already been passed on in the clear, and bytes of a record waiting behind them do not change that.
- * What the peer sends in later reads is not read before such a handover has run: an offloaded
- * plaintext phase with a declared transition into an encrypted phase stops the connection from
- * reading while its listener works, until the event loop has run what that listener queued.
+ * own - keeps the refusal above exactly as it was.
+ *
+ * <p>Packets that are already whole frames behind the switch packet are a matter of the phase being
+ * left. A plaintext phase with a declared transition into a phase declared {@code ENCRYPTED} holds
+ * back further frames until the event loop has run what a listener queued: in an offloaded phase
+ * every frame that arrives while one of its packets is with its listener, and in a phase on the
+ * event loop every frame after a packet whose listener queued a task on the event loop. Such a frame
+ * found at the handover is refused the same way and discarded undelivered, TLS handler or not. That
+ * covers a handover made by a listener on the event loop itself, and, in either dispatch mode, one
+ * the listener of the switch packet queued before it returned with {@code execute}, {@code submit}
+ * or {@code lazyExecute} on the event loop, with
+ * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future that
+ * is notified on the event loop before it returned. A handover made later - from a callback after
+ * that listener returned, a task queued with {@code schedule}, another thread, a future listener
+ * notified afterwards - is not covered: what was read in between was delivered in the clear. It is
+ * refused after the fact only when the most recent read that produced a frame produced more than
+ * one; if a later read with a single frame arrived before it, it goes ahead, even though the packets
+ * behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made after
+ * the read also refuses packets the peer bundled ahead of the switch packet in the same read, as in
+ * 0.1.1; only a handover made in the listener itself, during the read, accepts them. A phase none of
+ * whose declared transitions leads into a phase declared {@code ENCRYPTED} holds nothing back and
+ * is always judged by that count of frames.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already
@@ -265,7 +280,9 @@ public final class CryptoInstaller {
      *                                  handed over once
      * @throws de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException {@code AC3006} if
      *                                  the frame decoder was still holding bytes when a handler that
-     *                                  is not protecting the channel arrived, meaning the peer sent
+     *                                  is not protecting the channel arrived, or if frames the peer
+     *                                  sent after the switch packet were held back or, in a phase that
+     *                                  holds nothing back, already delivered, meaning the peer sent
      *                                  more in the clear than the packet this handover was bound to -
      *                                  the channel has already been closed, and the move this call
      *                                  was made ahead of must not be attempted

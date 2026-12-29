@@ -6,7 +6,9 @@ import de.splatgames.aether.connex.api.connection.Connection;
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
+import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
+import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.PacketRegistry;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import de.splatgames.aether.connex.crypto.CoalescedClientHelloTest.Hello;
@@ -46,6 +48,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * of a 22-byte frame, so fewer than 23 bytes of it stay waiting in the cumulation. A handover made
  * after the read then finds bytes waiting and a TLS handler in the handover slot - and has to refuse
  * the connection anyway when that read produced a frame behind the switch packet.
+ *
+ * <p>Where the phase after the switch is declared {@code ENCRYPTED}, that frame is held back until the
+ * handover has run and is refused without ever reaching the listener. Where it is not, nothing is
+ * held back, and the count of frames in the read refuses the connection after the frame was
+ * delivered.
  */
 class SplitClientHelloHandoverTest {
 
@@ -105,6 +112,65 @@ class SplitClientHelloHandoverTest {
                     .as("no protected channel is set up behind a refused handover")
                     .isFalse();
             assertThat(ends.protectedSide).as("nothing reaches the protected phase").isEmpty();
+            assertThat(ends.plaintextSide)
+                    .as("a phase whose successor is not declared ENCRYPTED holds nothing back, so the "
+                            + "refusal comes after the extra packet was delivered")
+                    .containsExactly("extra");
+        } finally {
+            ends.release();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} bytes of the ClientHello behind the extra packet")
+    @ValueSource(ints = {0, 1, 5, PART_OF_THE_CLIENT_HELLO})
+    void aHandoverQueuedBeforeAnEncryptedPhaseRefusesAPacketBehindTheSwitchPacketUndelivered(final int part) {
+        final Ends ends = new Ends(Timing.QUEUED_ON_THE_LOOP, SecurityLevel.ENCRYPTED);
+        try {
+            final byte[] hello = ends.clientHello();
+            final Throwable refusal = catchThrowable(() -> ends.acceptor.writeInbound(oneRead(ends.acceptor,
+                    framed("switch"), framed("extra"), Arrays.copyOfRange(hello, 0, part))));
+            ends.deliver(Arrays.copyOfRange(hello, part, hello.length));
+            ends.pump();
+            ends.sendOverTheProtectedChannel("over-tls");
+
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                    .hasMessageContaining("held back");
+            assertThat(ends.thrownByTheHandover).as("the handover itself raised it").isSameAs(refusal);
+            assertThat(ends.plaintextSide)
+                    .as("the extra packet was held back and discarded, never delivered")
+                    .isEmpty();
+            assertThat(ends.acceptor.isOpen()).isFalse();
+            assertThat(ends.initiatorTls().handshakeFuture().isSuccess()).isFalse();
+            assertThat(ends.protectedSide).isEmpty();
+        } finally {
+            ends.release();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} bytes of the ClientHello behind the switch packet")
+    @ValueSource(ints = {0, 1, PART_OF_THE_CLIENT_HELLO})
+    void aHandoverQueuedBeforeAnEncryptedPhaseRefusesPacketsAheadOfTheSwitchPacket(final int part) {
+        // As in 0.1.1: a handover made after the read judges that read by its frames, so a packet
+        // bundled ahead of the switch packet refuses it - after it was delivered.
+        final Ends ends = new Ends(Timing.QUEUED_ON_THE_LOOP, SecurityLevel.ENCRYPTED);
+        try {
+            final byte[] hello = ends.clientHello();
+            final Throwable refusal = catchThrowable(() -> ends.acceptor.writeInbound(oneRead(ends.acceptor,
+                    framed("earlier"), framed("switch"), Arrays.copyOfRange(hello, 0, part))));
+            ends.deliver(Arrays.copyOfRange(hello, part, hello.length));
+            ends.pump();
+            ends.sendOverTheProtectedChannel("over-tls");
+
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                    .hasMessageContaining("1 further packet(s) in the same read");
+            assertThat(ends.plaintextSide).containsExactly("earlier");
+            assertThat(ends.acceptor.isOpen()).isFalse();
+            assertThat(ends.initiatorTls().handshakeFuture().isSuccess()).isFalse();
+            assertThat(ends.protectedSide).isEmpty();
         } finally {
             ends.release();
         }
@@ -184,7 +250,8 @@ class SplitClientHelloHandoverTest {
 
     private enum Timing {
         DURING_THE_READ,
-        AFTER_THE_READ
+        AFTER_THE_READ,
+        QUEUED_ON_THE_LOOP
     }
 
     // Both ends of one connection: an initiator holding a TLS client handler, and an acceptor whose
@@ -203,10 +270,16 @@ class SplitClientHelloHandoverTest {
 
         private final List<Runnable> deferred = new ArrayList<>();
 
+        private Throwable thrownByTheHandover;
+
         Ends(final @NotNull Timing timing) {
-            ConnexChannel.forProtocol(protocol(), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
+            this(timing, SecurityLevel.PLAINTEXT);
+        }
+
+        Ends(final @NotNull Timing timing, final @NotNull SecurityLevel play) {
+            ConnexChannel.forProtocol(protocol(play), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
                     .install(this.acceptor, (phase, connection) -> HANDSHAKE.equals(phase)
-                            ? new Switcher(this.acceptor, connection, timing, this.plaintextSide, this.deferred)
+                            ? new Switcher(this, connection, timing)
                             : new Recorder(this.protectedSide));
         }
 
@@ -297,41 +370,41 @@ class SplitClientHelloHandoverTest {
 
     private static final class Switcher implements HelloListener {
 
-        private final EmbeddedChannel channel;
+        private final Ends ends;
 
         private final Connection connection;
 
         private final Timing timing;
 
-        private final List<String> plaintextSide;
-
-        private final List<Runnable> deferred;
-
-        Switcher(final @NotNull EmbeddedChannel channel, final @NotNull Connection connection,
-                 final @NotNull Timing timing, final @NotNull List<String> plaintextSide,
-                 final @NotNull List<Runnable> deferred) {
-            this.channel = channel;
+        Switcher(final @NotNull Ends ends, final @NotNull Connection connection, final @NotNull Timing timing) {
+            this.ends = ends;
             this.connection = connection;
             this.timing = timing;
-            this.plaintextSide = plaintextSide;
-            this.deferred = deferred;
         }
 
         @Override
         public void onHello(final Hello packet) {
             if (!"switch".equals(packet.name())) {
-                this.plaintextSide.add(packet.name());
+                this.ends.plaintextSide.add(packet.name());
                 return;
             }
+            final EmbeddedChannel channel = this.ends.acceptor;
             final Runnable move = () -> {
-                CryptoInstaller.handOverBeforeEntering(this.channel, this.connection, PLAY, acceptorStage(),
+                CryptoInstaller.handOverBeforeEntering(channel, this.connection, PLAY, acceptorStage(),
                         CryptoHandover.Role.ACCEPTOR);
                 this.connection.enterPhase(PLAY);
             };
-            if (this.timing == Timing.AFTER_THE_READ) {
-                this.deferred.add(move);
-            } else {
-                move.run();
+            switch (this.timing) {
+                case AFTER_THE_READ -> this.ends.deferred.add(move);
+                case QUEUED_ON_THE_LOOP -> channel.eventLoop().execute(() -> {
+                    try {
+                        move.run();
+                    } catch (final RuntimeException refused) {
+                        this.ends.thrownByTheHandover = refused;
+                        throw refused;
+                    }
+                });
+                default -> move.run();
             }
         }
     }
@@ -352,10 +425,10 @@ class SplitClientHelloHandoverTest {
         return InetSocketAddress.createUnresolved(CERTIFIED_HOST, PORT);
     }
 
-    private static Protocol protocol() {
+    private static Protocol protocol(final @NotNull SecurityLevel play) {
         return new PacketRegistry()
                 .declarePhase(HANDSHAKE)
-                .declarePhase(PLAY)
+                .declarePhase(PLAY, PhaseAttributes.defaults().withSecurityLevel(play))
                 .declareInitialPhase(HANDSHAKE)
                 .declareTransition(HANDSHAKE, PLAY)
                 .register(HANDSHAKE, PacketDirection.TO_ACCEPTOR, HELLO_ID,

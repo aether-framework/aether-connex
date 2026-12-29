@@ -1094,6 +1094,12 @@ public final class Diagnostics {
      * queue there is a peer-driven {@link OutOfMemoryError} with no limit and no diagnostic. It is raised by the packet
      * dispatcher in {@code aether-connex-core}, on the event loop, before the packet is handed over.
      *
+     * <p>A plaintext phase with a declared transition into a phase declared {@code ENCRYPTED} counts
+     * the frames it holds back during a pause against the same byte limit, in either dispatch mode,
+     * so in such a phase this code is also raised on the event loop when more than the limit is held
+     * back, for example when one read from the socket carries more than the limit behind a packet
+     * whose listener queued a task.
+     *
      * <p>The count is the connection's own and never a thread's, so this ends the connection whose
      * peer outran its listener and no other. A connection sharing that thread is unaffected, which
      * is the property that makes this code a report about one conversation rather than about a

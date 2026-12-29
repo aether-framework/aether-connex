@@ -1,3 +1,4 @@
 docs.splatgames.de
 github.com
 plugins.jetbrains.com
+software.splatgames.de

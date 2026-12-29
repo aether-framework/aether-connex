@@ -10,6 +10,83 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+## [0.1.2] - 2026-12-29
+
+### Security
+
+- [GHSA-qfm4-g3v2-hqjj](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-qfm4-g3v2-hqjj) (medium):
+  the fix in 0.1.1 was incomplete. Packets the peer sent behind the packet a deferred TLS handover is bound to could still be
+  handled in the clear before the handover refused the connection with `AC3006`, and packets of reads that came before a queued
+  handover had run were handled in the plaintext phase. In a plaintext phase whose next phase is declared `ENCRYPTED`, such
+  packets are now held back until the handover has run and refused undelivered; the handovers this covers and those that are
+  still refused only after the fact are listed under *Fixed* and in `SECURITY.md`. A handover out of a phase without that
+  declaration logs a warning. Users of 0.1.1 and earlier should upgrade to 0.1.2 and declare the phase that follows a late TLS
+  handover `ENCRYPTED`.
+- [GHSA-9v8q-67vc-rhw2](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-9v8q-67vc-rhw2) (high) and
+  [GHSA-2mjh-j78x-j9pp](https://github.com/aether-framework/aether-connex/security/advisories/GHSA-2mjh-j78x-j9pp) (high):
+  fixed in 0.1.1 by the limit for bytes waiting to be written (`AC4014`) and the byte limit of the offload queue (`AC4013`);
+  0.1.2 keeps these fixes unchanged. Users of 0.1.0 should upgrade to 0.1.2 directly.
+
+### Fixed
+
+- A plaintext phase handled on the event loop that has a declared transition into an encrypted phase now stops reading after a
+  packet whose listener queued a task on the event loop, and reads again once the event loop has run that task. A handover
+  deferred through `channel.eventLoop().execute(...)` from such a listener now runs before Netty reads the socket again in the same
+  pass of its read loop. Before, the packets of those further reads were handled in the clear phase first.
+- In a plaintext phase that has a declared transition into an encrypted phase, packets the peer sent behind the packet a late
+  encryption handover is bound to no longer reach a listener when the handover is made by that packet's listener or queued by it
+  before it returns, with `execute`, `submit` or `lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a
+  future listener notified on the event loop before it returns. The dispatcher holds them back until the event loop has run what
+  the listener queued, and the handover refuses them with `AC3006` and discards them. Before, a handover made after the read
+  refused the connection with `AC3006` only after those packets had been delivered, in either dispatch mode. A handover made
+  later, from a callback, a `schedule` task, another thread or a future listener notified afterwards, is judged as in 0.1.1: it
+  refuses the connection after the fact only when the most recent read that produced a frame produced more than one. If a later
+  read with a single frame arrives before such a handover, the handover goes ahead, even though the packets behind the switch
+  packet were delivered in the clear.
+- The documentation of `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`, `CryptoInstaller`, `SECURITY.md` and the pages on
+  late TLS now says which deferrals of a handover are covered, which are refused only after the fact, and that the guarantee needs
+  the next phase declared `ENCRYPTED`.
+- `ConnexChannel.uninstall` called while Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` that the application put in
+  front of the framing layer after the install, and not by a handover, is in place, and bytes that arrived in the clear are still
+  waiting in the frame decoder or held back, now refuses the connection with `AC3006` and discards those bytes. A TLS handler
+  added after the uninstall, or one of the application's own, is not recognized and receives them in the clear, as before.
+  Before, they were passed on to the handlers behind the framework's own, behind the TLS handler, as though they had come
+  through it.
+
+### Changed
+
+- A plaintext phase that has a declared transition into an encrypted phase holds further frames back after a packet whose
+  listener queued a task on the event loop, until that task has run, and stops reading from the socket meanwhile. A listener on
+  the event loop that queued nothing costs no pause: the next frame is passed on at once. In 0.1.1 the frames of one read of a
+  phase on the event loop were always delivered together.
+- In such a phase with `DispatchMode.ORDERED_OFFLOAD`, the next packet goes to the offload thread only once the listener of the
+  one before it has returned and the event loop has run what it queued. In 0.1.1 all packets of one read were handed to the
+  offload thread together. Each packet now waits for a round trip from the offload thread to the event loop and back, so a burst
+  of many small packets in such a phase is handled much more slowly than in 0.1.1: on a loopback burst of 1000 frames, 10 to 30
+  times as long. Phases that do not lead into an encrypted phase, and phases on the event loop, are not affected.
+- In such a phase, a phase change a listener queues with `execute` takes effect before the next frame of the same read is
+  decoded, because that frame is held back until the queued task has run. In 0.1.1 the frames of that read were still decoded in
+  the old phase.
+- `ConnexChannel.uninstall` called while such a phase holds frames back, for example from a task the listener queued to hand the
+  channel to another protocol, passes those frames on to the handlers behind the framework's own, in arrival order and with
+  their length prefixes, ahead of the bytes the frame decoder gives up. In 0.1.1 such frames had already been delivered to the
+  listener of the clear phase. If the dispatcher had turned reading off for such a pause, the uninstall turns it on again; a
+  handler that is to keep reading off turns it off after the uninstall, not before it.
+- Frames held back in such a phase count against the phase's offload queue limit, plus one frame, in either dispatch mode, and
+  so do the further frames of the read that paused. A connection that would hold more is refused with `AC4013`: one whose
+  handler turned reading on again during the pause, and also one whose single read from the socket carries more than the limit
+  behind a pausing packet. With the default limit of 1 MiB this does not happen to an ordinary read; a phase given a smaller
+  limit needs one of at least the largest read it is to accept, also on the event loop, where 0.1.1 ignored the value.
+- A listener that queues a task for every packet in such a phase on the event loop now waits for that task after each packet,
+  which makes a burst of such packets slower than in 0.1.1.
+- When a listener in such a phase throws, the frames held back behind its packet are discarded undelivered.
+
+### Added
+
+- An encryption handover made out of a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`
+  logs a warning with the code `AC3006`, once per protocol and phase. Packets behind the switch packet are only held back when the
+  next phase is declared `ENCRYPTED`.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added
@@ -202,5 +279,6 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.2]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.2
 [0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0

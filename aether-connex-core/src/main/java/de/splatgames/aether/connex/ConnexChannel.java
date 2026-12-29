@@ -117,14 +117,21 @@ import java.util.regex.Pattern;
  * clear a moment earlier. That method's own documentation says what it refuses and why the timing is
  * the whole of it.
  *
- * <p>A call made after the read that carried the handover's own packet - through
- * {@code channel.eventLoop().execute(...)}, which a listener of an offloaded phase has no
- * alternative to - is supported and still sees what the peer coalesced. What it reads then is not
- * the cumulation, which by that point is empty because the framing layer has already handed those
- * frames on: it is how many frames came out of that read. One is a peer that sent the packet the
- * handover is bound to and nothing else. More than one is a peer that coalesced, whose extra packets
- * reached the application in the clear, and the connection is refused for the same reason and with
- * the same code as bytes caught still waiting.
+ * <p>A call made after the read that carried the handover's own packet depends on the phase. In a
+ * plaintext phase with a declared transition into an encrypted phase, a call made by the listener of
+ * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
+ * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
+ * listener notified on the event loop by then, finds every frame the peer sent behind that packet
+ * held back and undelivered, and refuses them. Every call made after the read - those, and one made
+ * later from a callback, a task queued with {@code schedule}, another thread or a future listener
+ * notified afterwards, in any phase - also reads how many frames came out of the most recent read
+ * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
+ * else, more than one is a peer that coalesced, and the connection is refused with the same code.
+ * For a covered call that read is the one that carried the switch packet, because reading is paused
+ * until the call has run. For a late call the extra packets have reached the application in the
+ * clear, so the refusal comes after the fact; and if a later read with a single frame arrived before
+ * the late call, it goes ahead, even though the packets behind the switch packet were delivered in
+ * the clear, as in 0.1.1.
  *
  * <h2>Uninstalling, and the frame that was half-way through</h2>
  *
@@ -141,6 +148,31 @@ import java.util.regex.Pattern;
  * the application installed behind the framework's own handlers, or, if it installed nothing there,
  * the pipeline's tail, where Netty releases it. Neither is an argument for uninstalling mid-frame;
  * it is what happens when something else already decided the moment.
+ *
+ * <p>A plaintext phase with a declared transition into an encrypted phase holds back further frames
+ * while a listener's queued tasks are pending: in an offloaded phase while one of its packets is with
+ * its listener, and on the event loop after a packet whose listener queued a task. An uninstall
+ * made while frames are held
+ * back - one queued on the event loop by a listener, or one made by the listener of a packet that
+ * was itself held back - passes them on ahead of the decoder's leftover bytes, as one raw read with
+ * each length prefix written back in front of its frame, so the next handler sees the bytes the peer
+ * wrote, in the order it wrote them - unless a handler of the application's own in
+ * {@link PipelineSlots#USER_HANDLER} changed the frames on their way to the dispatcher, in which case
+ * the held frames are passed on as that handler left them and only the decoder's leftover bytes are
+ * raw. Reading, which such a phase turns off while it holds frames back, is turned back on.
+ *
+ * <p>An uninstall is not a way to start TLS. Bytes still held when it runs arrived in the clear, and
+ * a handler reading TLS records that the application put in front of the framing layer beforehand
+ * must not have them handed to the handlers behind it as though they had come through it. An
+ * uninstall that finds such a handler - Netty's {@code SslHandler}, {@code SniHandler} or
+ * {@code OptionalSslHandler}, one that was not there at the install and was not put there
+ * by a handover through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} - while frames are
+ * held back or bytes are waiting in the frame decoder discards both, takes the framework's handlers
+ * out as usual, and then refuses the connection with {@code AC3006}: it is reported into the
+ * pipeline, the channel is closed and the violation is thrown. A TLS handler added after the
+ * uninstall is out of this framework's sight, and so is a TLS handler of the application's own that
+ * is none of those three: the bytes passed on reach them in the clear. Start TLS with a handover
+ * instead.
  *
  * <p>The {@link Connection} handed out by the matching install stops sending once the channel has
  * been uninstalled. A payload written after the frame encoder has gone would reach the wire with no
@@ -940,6 +972,7 @@ public final class ConnexChannel {
             pipeline.addLast(PipelineSlots.FRAME_ENCODER,
                     new FrameEncoder(this.maxFrameLength, prologue));
             pipeline.addLast(PipelineSlots.PACKET_DISPATCHER, dispatcher);
+            dispatcher.trustTheTlsHandlersAheadOfFraming(pipeline, PipelineSlots.FRAME_DECODER);
             channel.attr(INSTALLED).set(connection);
             if (offloadTo != null) {
                 // Remembered only now, because everything above this line can still refuse the
@@ -1026,6 +1059,22 @@ public final class ConnexChannel {
      * gone, and a connection already discarding every send, recoverable by nothing including a second
      * call to this method, which would find no installation to report.
      *
+     * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
+     * behind it, before the decoder's leftover bytes, as the class documentation describes under
+     * "Uninstalling, and the frame that was half-way through" - unless Netty's {@code SslHandler},
+     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer after
+     * the install and without a handover before this call, in which case they and the decoder's
+     * leftover bytes are discarded
+     * and the connection is refused, as described there too. A TLS handler added after this call, or
+     * one of the application's own, is not recognized and receives those bytes in the clear. Install
+     * the handlers that are to read what is passed on before calling this method.
+     *
+     * <p>If the dispatcher had turned reading off because it was holding frames back, this call
+     * turns it on again, because nothing of this framework is left to do it later. A handler added
+     * during the pause that turned reading off itself cannot be told apart from that pause - both
+     * are the channel's one {@code autoRead} switch - so a handler that is to keep reading off turns
+     * it off after this call returns.
+     *
      * <p>The share of the loop watch this connection's install took is given back here too, after the
      * three removals. A channel that closes without ever being uninstalled gives the same share back
      * from its close future, and the one that runs second finds nothing left to give back.
@@ -1043,6 +1092,10 @@ public final class ConnexChannel {
      * @throws IllegalStateException if the channel is not registered with an event loop, if this
      *                               call was not made from that event loop, or if the channel
      *                               carries no installation to remove
+     * @throws ProtocolViolationException with {@code AC3006}, after the handlers are out and the
+     *                                    channel is closed, if bytes that arrived in the clear were
+     *                                    still held behind a TLS handler put in front of the framing
+     *                                    layer without a handover
      */
     public void uninstall(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -1053,12 +1106,25 @@ public final class ConnexChannel {
                     + "framework, so there is nothing to take out of it.");
         }
         final ChannelPipeline pipeline = channel.pipeline();
+        final ProtocolViolationException plaintextAheadOfTls =
+                CumulationCheck.refuseWhatArrivedBeforeALaterTlsHandler(
+                        pipeline, PipelineSlots.FRAME_DECODER, PipelineSlots.PACKET_DISPATCHER);
+        if (plaintextAheadOfTls != null) {
+            channel.config().setAutoRead(false);
+        }
         removeIfPresent(pipeline, PipelineSlots.PACKET_DISPATCHER);
         removeIfPresent(pipeline, PipelineSlots.FRAME_ENCODER);
         removeIfPresent(pipeline, PipelineSlots.FRAME_DECODER);
         connection.detach();
         connection.releaseTheEventLoopWatch();
         channel.attr(INSTALLED).set(null);
+        if (plaintextAheadOfTls != null) {
+            // Reported as the handover seam reports it: fired before the close, so a handler that
+            // reacts still finds the channel open, and thrown after it, for a caller on the loop.
+            pipeline.fireExceptionCaught(plaintextAheadOfTls);
+            channel.close();
+            throw plaintextAheadOfTls;
+        }
     }
 
     /**
@@ -1119,14 +1185,37 @@ public final class ConnexChannel {
      * this call's own handover installed, would let a connection that was handed over to TLS once
      * exempt the leftover bytes of an unrelated, later handover that protects nothing.
      *
-     * <p>A call made after the read that carried the switch packet has ended - through
-     * {@code channel.eventLoop().execute(...)}, which a listener of an offloaded phase has no
-     * alternative to - is refused as above, TLS handler or not, when that read produced more than
-     * one frame. The frames behind the switch packet have then already been passed on in the clear,
-     * and bytes waiting behind them, such as the first part of the peer's first TLS record, do not
-     * make that read any less of a coalesced one. A call made during that read is not: frames ahead
-     * of the switch packet in the same read are ordinary, and whatever came behind it is still
-     * waiting and judged as described above.
+     * <p>Where the phase being left is plaintext and declares a transition into a phase declared
+     * {@link de.splatgames.aether.connex.api.protocol.SecurityLevel#ENCRYPTED}, the packet dispatcher
+     * holds back further frames until the event loop has run what a listener queued: in an offloaded
+     * phase every frame that arrives while a packet of that phase is with its listener, and in a phase
+     * on the event loop every frame after a packet whose listener queued a task. Every frame the
+     * peer sent after the switch
+     * packet is then still held back when this method runs - whether it is called during the read,
+     * from the listener of the switch packet itself, or from a task that listener queued before it
+     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
+     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future
+     * that is notified on the event loop before it returned. Any such frame refuses the channel as
+     * above, TLS handler or not, and the held frames are discarded undelivered.
+     *
+     * <p>A call made outside that window is not covered by holding frames back: one from a callback
+     * that runs after the listener returned, from a task queued with {@code schedule}, from another
+     * thread, or from a future listener notified only later. The frames read in between have been
+     * passed on as plaintext by then, and the call is judged by the paragraph below: it refuses the
+     * connection after the fact only when the most recent read that produced a frame produced more
+     * than one. If a later read with a single frame arrived before the call, the call goes ahead,
+     * even though the packets behind the switch packet were delivered in the clear, as in 0.1.1.
+     *
+     * <p>Any call made after the read that carried the switch packet, in any phase and covered or
+     * not, is refused, TLS handler or not, when the most recent read that produced a frame produced
+     * more than one. For a covered call that is the read that carried the switch packet, because
+     * reading is paused until the call has run. Frames behind the switch packet in a phase that
+     * holds nothing back, or behind a late call, have then already been delivered in the clear, so
+     * this refusal comes after the fact; and it also refuses a peer that bundled packets ahead of the
+     * switch packet, as in 0.1.1. A call made during that read - from the listener of
+     * the switch packet itself - is not: frames ahead of the switch packet in the same read are
+     * ordinary, and whatever came behind it is still waiting or held back and judged as described
+     * above.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
@@ -1149,12 +1238,15 @@ public final class ConnexChannel {
      * @throws de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException {@code AC3006}
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
-     *                               the channel, or if this call is made after the read that carried
-     *                               the switch packet and that read produced more than one frame, in
-     *                               which case those bytes have already been
-     *                               discarded, the decoder refused, the violation fired into the
-     *                               pipeline and the channel closed before this method throws it - no
-     *                               packet made out of them is ever delivered
+     *                               the channel, if the packet dispatcher held back frames the peer sent
+     *                               after the switch packet, or if the phase being left holds nothing
+     *                               back, this call is made after the read that carried the switch
+     *                               packet and the most recent read that produced a frame produced
+     *                               more than one; the waiting
+     *                               bytes and held frames have then been discarded undelivered, the
+     *                               decoder refused, the violation fired into the pipeline and the
+     *                               channel closed before this method throws it - only in the last
+     *                               case were the frames behind the switch packet delivered before
      */
     public static void refusePlaintextPiggyBackedOnAHandover(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -1169,7 +1261,13 @@ public final class ConnexChannel {
         }
         try {
             CumulationCheck.requireAnEmptyCumulation(channel.pipeline(), PipelineSlots.FRAME_DECODER,
-                    PipelineSlots.ENCRYPTION_HANDOVER);
+                    PipelineSlots.ENCRYPTION_HANDOVER, PipelineSlots.PACKET_DISPATCHER);
+            if (channel.pipeline().get(PipelineSlots.PACKET_DISPATCHER)
+                    instanceof final PacketDispatcher dispatcher) {
+                // What the framing layer reads from here on came through the handler this handover
+                // just put in front of it, and an uninstall later passes it on as such.
+                dispatcher.trustTheTlsHandlersAheadOfFraming(channel.pipeline(), PipelineSlots.FRAME_DECODER);
+            }
         } catch (final ProtocolViolationException violation) {
             // Closed here rather than by the check, which holds no channel by design, and closed
             // before the violation leaves this method so that no caller can carry on with a
