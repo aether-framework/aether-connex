@@ -68,7 +68,10 @@ the listener of the switch packet queues it before it returns with `execute`, `s
 `lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a future listener
 notified on the event loop before it returns. A handover made later is not covered: one from a
 callback after that listener returned, from a task queued with `schedule`, from another thread, or
-from a future listener notified afterwards. Packets read in between are handled in the plaintext
+from a future listener notified afterwards. Nor is a handover that the callback of
+`UnexpectedPacketPolicy.custom` makes or queues: that callback is not a listener, and nothing is
+held back behind the packet it was called for. Make the handover in the listener of the switch
+packet. Packets read in between are handled in the plaintext
 phase. Such a handover refuses the connection with `AC3006`, after those packets were delivered,
 only when the most recent read that produced a frame produced more than one. If a later read with a
 single frame arrives before the handover runs, the handover goes ahead, even though the packets

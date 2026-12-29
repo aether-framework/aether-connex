@@ -82,6 +82,8 @@
             listener. Otherwise your listener gets later packets. <code>AC3006</code> follows only if the last read with
             whole packets brought several; else the switch goes ahead. A queued switch also refuses packets ahead of the
             switch packet in its read. A switch in the listener accepts them.</p>
+        <p>The callback of <code>UnexpectedPacketPolicy.custom</code> is not a listener. Connex holds nothing back for a
+            switch that this callback makes or queues, so make the switch in the listener of the switch packet.</p>
     </chapter>
     <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
         <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A
