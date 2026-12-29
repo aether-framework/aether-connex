@@ -45,10 +45,11 @@ import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -136,7 +137,7 @@ class UninstallOnADualModePortSocketTest {
         try {
             for (int repeat = 0; repeat < REPEATS; repeat++) {
                 final Recording app = new Recording(0);
-                final List<String> failures = new CopyOnWriteArrayList<>();
+                final Reported failures = new Reported();
                 final CompletableFuture<Channel> end = new CompletableFuture<>();
                 final Channel listening = listen(connex, placed, end, failures, channel -> {
                     channel.pipeline().addFirst(serverTls.newHandler(channel.alloc()));
@@ -152,9 +153,11 @@ class UninstallOnADualModePortSocketTest {
                 assertThat(acceptor.closeFuture().await(WAIT_SECONDS, TimeUnit.SECONDS))
                         .as("the uninstall refuses the connection").isTrue();
                 assertThat(app.received()).as("bytes passed on behind the TLS handler").isEmpty();
-                assertThat(failures).as("reported to the pipeline").anySatisfy(message -> assertThat(message)
-                        .startsWith("AC3006 The connection was uninstalled behind a TLS handler added in front "
-                                + "of the framing layer"));
+                assertThat(failures.awaitOne(message -> message.startsWith(
+                        "AC3006 The connection was uninstalled behind a TLS handler added in front "
+                                + "of the framing layer")))
+                        .as("the refusal was reported to the pipeline, which heard: %s", failures.all())
+                        .isTrue();
                 peer.close().sync();
                 listening.close().sync();
             }
@@ -180,7 +183,7 @@ class UninstallOnADualModePortSocketTest {
             for (int repeat = 0; repeat < REPEATS; repeat++) {
                 // The frame of "behind" with its length prefix, nine bytes, and the fourteen of the line.
                 final Recording app = new Recording(23);
-                final List<String> failures = new CopyOnWriteArrayList<>();
+                final Reported failures = new Reported();
                 final CompletableFuture<Channel> end = new CompletableFuture<>();
                 final Channel listening = listen(connex, Placed.BEFORE_THE_INSTALL, end, failures, channel -> {
                     channel.pipeline().addLast(app);
@@ -205,11 +208,11 @@ class UninstallOnADualModePortSocketTest {
 
                 assertThat(app.complete().get(WAIT_SECONDS, TimeUnit.SECONDS))
                         .as("bytes passed on to the handler behind the framework, reported to the pipeline: %s",
-                                failures)
+                                failures.all())
                         .isEqualTo(new byte[] {0x08, 0x00, 0x06, 'b', 'e', 'h', 'i', 'n', 'd',
                             'N', 'E', 'X', 'T', ' ', 'P', 'R', 'O', 'T', 'O', 'C', 'O', 'L', '\n'});
                 assertThat(acceptor.isOpen()).as("the connection is not refused").isTrue();
-                assertThat(failures).as("reported to the pipeline").isEmpty();
+                assertThat(failures.all()).as("reported to the pipeline").isEmpty();
                 peer.close().sync();
                 acceptor.close().sync();
                 listening.close().sync();
@@ -229,7 +232,7 @@ class UninstallOnADualModePortSocketTest {
 
     private @NotNull Channel listen(final @NotNull ConnexChannel connex, final @NotNull Placed placed,
                                     final @NotNull CompletableFuture<Channel> end,
-                                    final @NotNull List<String> failures, final @NotNull Leaving leaving,
+                                    final @NotNull Reported failures, final @NotNull Leaving leaving,
                                     final boolean deferred) throws Exception {
         return new ServerBootstrap().group(this.loops)
                 .channel(NioServerSocketChannel.class)
@@ -316,6 +319,35 @@ class UninstallOnADualModePortSocketTest {
         @Override
         public void exceptionCaught(final ChannelHandlerContext ctx, final Throwable cause) {
             ctx.close();
+        }
+    }
+
+    // What reached exceptionCaught on the acceptor's side. A channel can close before the failure
+    // that closed it is reported, so a test waits for the report and does not read it at the close.
+    private static final class Reported {
+
+        private final List<String> messages = new ArrayList<>();
+
+        synchronized void add(final @NotNull String message) {
+            this.messages.add(message);
+            notifyAll();
+        }
+
+        // Waits for a message that matches, and answers whether one came in time.
+        synchronized boolean awaitOne(final @NotNull Predicate<String> matches) throws InterruptedException {
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while (this.messages.stream().noneMatch(matches)) {
+                final long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                if (remaining <= 0) {
+                    return false;
+                }
+                wait(remaining);
+            }
+            return true;
+        }
+
+        synchronized @NotNull List<String> all() {
+            return List.copyOf(this.messages);
         }
     }
 

@@ -40,6 +40,7 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509ExtendedTrustManager;
 import java.net.InetSocketAddress;
 import java.security.KeyStore;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -47,6 +48,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -167,9 +169,11 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
                 assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
                         .as("the handover went ahead").isFalse();
                 endsWithNothingBehindTheSwitchPacketDelivered(ends);
-                assertThat(ends.failures()).as("reported to the pipeline").anySatisfy(message -> assertThat(message)
-                        .startsWith("AC3006 The peer sent 1 further packet(s) after the packet this connection's "
-                                + "encryption handover was bound to, before the channel was taken over."));
+                assertThat(ends.failures().awaitOne(message -> message.startsWith(
+                        "AC3006 The peer sent 1 further packet(s) after the packet this connection's "
+                                + "encryption handover was bound to, before the channel was taken over.")))
+                        .as("the refusal was reported to the pipeline, which heard: %s", ends.failures().all())
+                        .isTrue();
             }
         }
     }
@@ -198,8 +202,12 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
 
                 // The handover goes ahead and hands the waiting bytes to the TLS handler it installed.
                 endsWithNothingBehindTheSwitchPacketDelivered(ends);
-                assertThat(ends.failures()).as("reported to the pipeline")
-                        .anySatisfy(message -> assertThat(message).contains("not an SSL/TLS record: 0800066265"));
+                // The TLS handler closes the channel before its failure is reported, so wait for it.
+                assertThat(ends.failures().awaitOne(
+                        message -> message.contains("not an SSL/TLS record: 0800066265")))
+                        .as("the TLS handler's refusal was reported to the pipeline, which heard: %s",
+                                ends.failures().all())
+                        .isTrue();
             }
         }
     }
@@ -213,17 +221,19 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
                 assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
                         .as("the handover went ahead").isFalse();
                 endsWithNothingBehindTheSwitchPacketDelivered(ends);
-                assertThat(ends.failures()).as("reported to the pipeline").anySatisfy(message -> assertThat(message)
-                        .startsWith("AC3006 The peer sent 1 further packet(s) in the same read as the packet this "
+                assertThat(ends.failures().awaitOne(message -> message.startsWith(
+                        "AC3006 The peer sent 1 further packet(s) in the same read as the packet this "
                                 + "connection's encryption handover was bound to, and this handover was made "
-                                + "after that read had been delivered"));
+                                + "after that read had been delivered")))
+                        .as("the refusal was reported to the pipeline, which heard: %s", ends.failures().all())
+                        .isTrue();
             }
         }
     }
 
     private static void completesTheHandshake(final @NotNull Ends ends) throws Exception {
         assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
-                .as("the handover in the listener went ahead; reported to the pipeline: %s", ends.failures())
+                .as("the handover in the listener went ahead; reported to the pipeline: %s", ends.failures().all())
                 .isTrue();
         final SslHandler tls = (SslHandler) TlsCryptoStage.forInitiator(trustManager)
                 .handoverAt(new CryptoHandover(null, PLAY,
@@ -262,7 +272,7 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
 
     private record Ends(@NotNull Channel listening, @NotNull Channel peer, @NotNull Channel acceptor,
                         @NotNull List<String> clear, @NotNull List<String> encrypted,
-                        @NotNull List<String> failures, @NotNull CompletableFuture<Boolean> handoverRan,
+                        @NotNull Reported failures, @NotNull CompletableFuture<Boolean> handoverRan,
                         @NotNull CompletableFuture<String> firstEncrypted) implements AutoCloseable {
 
         @Override
@@ -309,7 +319,7 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
                 ConnexChannel.forProtocol(protocol(initial), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
         final List<String> clear = new CopyOnWriteArrayList<>();
         final List<String> encrypted = new CopyOnWriteArrayList<>();
-        final List<String> failures = new CopyOnWriteArrayList<>();
+        final Reported failures = new Reported();
         final CompletableFuture<Boolean> handoverRan = new CompletableFuture<>();
         final CompletableFuture<String> firstEncrypted = new CompletableFuture<>();
         final CompletableFuture<Channel> acceptorEnd = new CompletableFuture<>();
@@ -406,11 +416,40 @@ class HandoverInTheListenerOfAHeldPacketSocketTest {
         }
     }
 
+    // What reached exceptionCaught on the acceptor's side. A channel can close before the failure
+    // that closed it is reported, so a test waits for the report and does not read it at the close.
+    private static final class Reported {
+
+        private final List<String> messages = new ArrayList<>();
+
+        synchronized void add(final @NotNull String message) {
+            this.messages.add(message);
+            notifyAll();
+        }
+
+        // Waits for a message that matches, and answers whether one came in time.
+        synchronized boolean awaitOne(final @NotNull Predicate<String> matches) throws InterruptedException {
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while (this.messages.stream().noneMatch(matches)) {
+                final long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                if (remaining <= 0) {
+                    return false;
+                }
+                wait(remaining);
+            }
+            return true;
+        }
+
+        synchronized @NotNull List<String> all() {
+            return List.copyOf(this.messages);
+        }
+    }
+
     private static final class Closing extends ChannelInboundHandlerAdapter {
 
-        private final @Nullable List<String> failures;
+        private final @Nullable Reported failures;
 
-        Closing(final @Nullable List<String> failures) {
+        Closing(final @Nullable Reported failures) {
             this.failures = failures;
         }
 
