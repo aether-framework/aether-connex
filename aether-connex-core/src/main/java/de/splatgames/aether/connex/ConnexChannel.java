@@ -122,9 +122,9 @@ import java.util.regex.Pattern;
  * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
  * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
  * listener notified on the event loop by then, finds every frame the peer sent behind that packet
- * held back and undelivered, and refuses them. Every call made after the read - those, and one made
- * later from a callback, a task queued with {@code schedule}, another thread or a future listener
- * notified afterwards, in any phase - also reads how many frames came out of the most recent read
+ * held back and undelivered, and refuses them. Every call made from a task after the read - a queued
+ * one, and one made later from a callback, a task queued with {@code schedule}, another thread or a
+ * future listener notified afterwards, in any phase - also reads how many frames came out of the most recent read
  * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
  * else, more than one is a peer that coalesced, and the connection is refused with the same code.
  * For a covered call that read is the one that carried the switch packet, because reading is paused
@@ -1212,10 +1212,11 @@ public final class ConnexChannel {
      * reading is paused until the call has run. Frames behind the switch packet in a phase that
      * holds nothing back, or behind a late call, have then already been delivered in the clear, so
      * this refusal comes after the fact; and it also refuses a peer that bundled packets ahead of the
-     * switch packet, as in 0.1.1. A call made during that read - from the listener of
-     * the switch packet itself - is not: frames ahead of the switch packet in the same read are
-     * ordinary, and whatever came behind it is still waiting or held back and judged as described
-     * above.
+     * switch packet, as in 0.1.1. A call made by the listener of the switch packet itself is not -
+     * during that read, or, where the switch packet was itself held back behind an earlier packet of
+     * its read, when the dispatcher passes it on afterwards: frames ahead of the switch packet in the
+     * same read are ordinary, and whatever came behind it is still waiting or held back and judged as
+     * described above.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before

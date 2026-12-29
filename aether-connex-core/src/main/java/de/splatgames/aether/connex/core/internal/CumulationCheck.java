@@ -233,7 +233,10 @@ public final class CumulationCheck {
      * behind the switch packet have already been passed on, so the cumulation cannot show them, and
      * bytes still waiting there do not prove that the switch packet was the last frame of its read.
      * A call made during that read does not ask this: frames ahead of the switch packet in the same
-     * read are ordinary, and what came behind it is still waiting.
+     * read are ordinary, and what came behind it is still waiting. Neither does a call made by the
+     * listener of a packet the dispatcher had held back and passes on after the read: what came behind
+     * that packet is still held back or still waiting, and the four-argument method refuses the
+     * first.
      *
      * @param pipeline              the pipeline of the channel encryption has just been switched on for
      * @param frameDecoderSlot      the name of the pipeline slot the frame decoder is installed under,
@@ -277,7 +280,9 @@ public final class CumulationCheck {
      * after the read is then asked for the count of frames in the read as well, exactly as by the
      * three-argument method: holding back cannot tell a handover queued by the switch packet's own
      * listener from a later one, so frames bundled ahead of the switch packet are accepted only from
-     * a call made during the read.
+     * a call made in the listener of the switch packet itself - during the read, or, where the
+     * dispatcher had held the switch packet back, while it passes that packet on. In the second case
+     * frames still held back refuse the connection whatever phase it is in.
      *
      * <p>Where the phase does not hold frames back, or no dispatcher is installed under the slot,
      * this is exactly the check of the three-argument method; where it does, it is that check after
@@ -392,7 +397,13 @@ public final class CumulationCheck {
         if (dispatcher != null && dispatcher.isAClearPhaseWithoutAnEncryptedNextPhase()) {
             reportAnUndeclaredHandoverOnce(dispatcher);
         }
-        if (dispatcher != null && holdsBack && dispatcher.heldFrames() > 0) {
+        // Whether this call is made by the listener of a packet that was held back and is being passed
+        // on now, from a task, after the read that carried it. It is then made in the listener of the
+        // packet the handover is bound to, exactly as a call during the read is, and judged the same
+        // way: every frame the peer sent behind that packet is still held back - the dispatcher holds
+        // every frame that arrives while one is held - or still waiting in the cumulation.
+        final boolean inTheListenerOfAHeldPacket = dispatcher != null && dispatcher.isDeliveringAHeldFrame();
+        if (dispatcher != null && (holdsBack || inTheListenerOfAHeldPacket) && dispatcher.heldFrames() > 0) {
             final int heldBack = dispatcher.heldFrames();
             dispatcher.refuseHeldFrames();
             decoder.discardCumulationAndRefuse();
@@ -403,7 +414,7 @@ public final class CumulationCheck {
                             + "the handover is bound to, then wait for this end to answer over the "
                             + "protected channel before sending anything else.");
         }
-        if (!decoder.isDeliveringARead()) {
+        if (!decoder.isDeliveringARead() && !inTheListenerOfAHeldPacket) {
             // Asked of every handover made after the read, also in a phase that holds frames back.
             // Holding back keeps what came behind the switch packet from a listener - the check
             // above refuses it undelivered - but it cannot tell a handover queued by the switch
@@ -430,6 +441,15 @@ public final class CumulationCheck {
             // During the read the count is not asked: it counts every frame handed on so far, and a
             // switch packet that came behind other frames of the same read is ordinary. What followed
             // the switch packet is then still in the cumulation, and the checks below see it.
+            //
+            // Nor is it asked of a call made by the listener of a packet that was held back. That
+            // packet is passed on from a task, after its read, because the listener of a packet ahead
+            // of it queued a task or another thread used the event loop meanwhile - which the peer
+            // neither causes nor sees. The count would refuse a peer that sent a packet and the switch
+            // packet together and then waited, depending on the load of the event loop. What followed
+            // the switch packet is still held back or still in the cumulation: the check above has
+            // refused the first, and the checks below see the second. Only the synchronous dispatch of
+            // the held frame counts; a handover its listener queues is a task and is asked the count.
             final int frames = decoder.framesInTheRead();
             if (frames > 1) {
                 decoder.discardCumulationAndRefuse();

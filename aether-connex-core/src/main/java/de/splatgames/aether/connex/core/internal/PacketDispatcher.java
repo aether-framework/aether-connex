@@ -458,6 +458,17 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private long heldBytes;
 
     /**
+     * Whether a frame that was held back is being dispatched at this moment, on the event loop:
+     * {@link #afterListener} sets it around its own synchronous call of {@link #dispatch} and nowhere
+     * else. While it is set, the listener of that frame is on the call stack - or its codec is - and
+     * every frame that arrived behind it is still in {@link #held}, so a handover made now stands
+     * where one made during the read stands. A task runs only after that call has returned and never
+     * sees it set, and neither does a listener on the offload thread, whose packet is merely handed
+     * over inside the call.
+     */
+    private boolean deliveringAHeldFrame;
+
+    /**
      * Whether something terminal has already ended this connection.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -828,6 +839,26 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Answers, on the event loop, whether the caller is reached from inside the dispatch of a frame
+     * that was held back: from the listener of that frame, where its phase is handled on the event
+     * loop, or from its codec.
+     *
+     * <p>Asked by the check a late encryption handover makes. A held frame is dispatched from a task,
+     * after the read that carried it, so the frame decoder no longer says that a read is being
+     * delivered; but a handover made by the listener of that frame is made in the listener of the
+     * packet it is bound to all the same. Everything the peer sent behind that packet is still held
+     * back here, or still waiting in the frame decoder, so the check has it in front of it and need
+     * not judge by the count of frames in the read, which also counts the frames ahead of the packet.
+     * A handover that a listener queued runs as a task of its own and finds this {@code false}.
+     *
+     * @return {@code true} while a held frame is being dispatched synchronously on the call stack
+     * @since 0.1.3
+     */
+    public boolean isDeliveringAHeldFrame() {
+        return this.deliveringAHeldFrame;
+    }
+
+    /**
      * Discards the frames held back without passing any of them on, and stops this dispatcher from
      * passing on anything that arrives later, because a handover found them: they were read in the
      * clear after the packet the handover is bound to. Called on the event loop; closing the
@@ -874,7 +905,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         while (!this.readPause.isHolding() && (frame = pollHeld()) != null) {
             try {
                 if (!this.refused && !this.stopped) {
-                    dispatch(ctx, frame);
+                    // Set around this one synchronous call only, so that a handover made by the
+                    // listener of this frame is judged as one made in the listener of its packet,
+                    // and one made from any task - a queued one included - is not.
+                    this.deliveringAHeldFrame = true;
+                    try {
+                        dispatch(ctx, frame);
+                    } finally {
+                        this.deliveringAHeldFrame = false;
+                    }
                 }
             } finally {
                 frame.release();

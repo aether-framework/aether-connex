@@ -117,9 +117,11 @@ import java.util.Objects;
  * notified afterwards - is not covered: what was read in between was delivered in the clear. It is
  * refused after the fact only when the most recent read that produced a frame produced more than
  * one; if a later read with a single frame arrived before it, it goes ahead, even though the packets
- * behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made after
- * the read also refuses packets the peer bundled ahead of the switch packet in the same read, as in
- * 0.1.1; only a handover made in the listener itself, during the read, accepts them. A phase none of
+ * behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made from a
+ * task after the read also refuses packets the peer bundled ahead of the switch packet in the same
+ * read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
+ * whether that listener runs during the read or, because its packet was held back behind an earlier
+ * one, after it. A phase none of
  * whose declared transitions leads into a phase declared {@code ENCRYPTED} holds nothing back and
  * is always judged by that count of frames.
  *

@@ -47,8 +47,9 @@ import java.util.Objects;
  * frames held back refuses the connection with {@code AC3006} and discards them undelivered; whatever
  * the peer sent after them is read by whatever handler that handover put ahead of the framing layer,
  * never as plaintext. Frames the peer sent ahead of the switch packet are passed on before it, as
- * always; a handover made after the read still refuses a peer that bundled them with the switch
- * packet, as in 0.1.1, and only one made in the listener during the read accepts them.
+ * always; a handover made from a task after the read still refuses a peer that bundled them with the
+ * switch packet, as in 0.1.1, and only one made in the listener of the switch packet accepts them -
+ * during the read, or when the switch packet was itself held back and is passed on afterwards.
  *
  * <h2>Which phases</h2>
  *
