@@ -122,9 +122,11 @@ import java.util.regex.Pattern;
  * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
  * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
  * listener notified on the event loop by then, finds every frame the peer sent behind that packet
- * held back and undelivered, and refuses them. Every call made from a task after the read - a queued
- * one, and one made later from a callback, a task queued with {@code schedule}, another thread or a
- * future listener notified afterwards, in any phase - also reads how many frames came out of the most recent read
+ * held back and undelivered, and refuses them. The phase that counts is the one the connection is in
+ * when the listener of the switch packet has returned: the phase that packet arrived in, or one its
+ * listener entered before it returned. Every call made from a task after the read - a queued one,
+ * and one made later from a callback, a task queued with {@code schedule}, another thread or a future
+ * listener notified afterwards, in any phase - also reads how many frames came out of the most recent read
  * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
  * else, more than one is a peer that coalesced, and the connection is refused with the same code.
  * For a covered call that read is the one that carried the switch packet, because reading is paused
@@ -1189,8 +1191,11 @@ public final class ConnexChannel {
      * {@link de.splatgames.aether.connex.api.protocol.SecurityLevel#ENCRYPTED}, the packet dispatcher
      * holds back further frames until the event loop has run what a listener queued: in an offloaded
      * phase every frame that arrives while a packet of that phase is with its listener, and in a phase
-     * on the event loop every frame after a packet whose listener queued a task. Every frame the
-     * peer sent after the switch
+     * on the event loop every frame after a packet whose listener queued a task. Whether the frames
+     * behind a packet are held back is decided when its listener has returned, by the phase the
+     * connection is in then: a listener that moved the connection into such a phase out of another
+     * has the frames behind its own packet held back too, whether or not it queued a task. Every frame
+     * the peer sent after the switch
      * packet is then still held back when this method runs - whether it is called during the read,
      * from the listener of the switch packet itself, or from a task that listener queued before it
      * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
@@ -1205,6 +1210,14 @@ public final class ConnexChannel {
      * connection after the fact only when the most recent read that produced a frame produced more
      * than one. If a later read with a single frame arrived before the call, the call goes ahead,
      * even though the packets behind the switch packet were delivered in the clear, as in 0.1.1.
+     *
+     * <p>Nor is a call covered that a task makes after the task itself moved the connection into such
+     * a phase, out of a plaintext phase without a declared transition into an encrypted phase. The
+     * packet that call is bound to was handled in the earlier phase, which holds nothing back, so the
+     * frames behind it were passed on while the task waited. The call is judged by the count of
+     * frames like any late call, and a warning with the code {@code AC3006} that names both phases is
+     * logged once per protocol and pair of phases. A listener that enters the phase itself, before it
+     * returns, is covered.
      *
      * <p>Any call made after the read that carried the switch packet, in any phase and covered or
      * not, is refused, TLS handler or not, when the most recent read that produced a frame produced

@@ -106,7 +106,10 @@ import java.util.Objects;
  * left. A plaintext phase with a declared transition into a phase declared {@code ENCRYPTED} holds
  * back further frames until the event loop has run what a listener queued: in an offloaded phase
  * every frame that arrives while one of its packets is with its listener, and in a phase on the
- * event loop every frame after a packet whose listener queued a task on the event loop. Such a frame
+ * event loop every frame after a packet whose listener queued a task on the event loop. The phase
+ * that decides is the one the connection is in when the listener of a packet has returned: a listener
+ * that moves the connection into such a phase out of another has the frames behind its own packet
+ * held back too, whether or not it queued a task. Such a frame
  * found at the handover is refused the same way and discarded undelivered, TLS handler or not. That
  * covers a handover made by a listener on the event loop itself, and, in either dispatch mode, one
  * the listener of the switch packet queued before it returned with {@code execute}, {@code submit}
@@ -123,7 +126,9 @@ import java.util.Objects;
  * whether that listener runs during the read or, because its packet was held back behind an earlier
  * one, after it. A phase none of
  * whose declared transitions leads into a phase declared {@code ENCRYPTED} holds nothing back and
- * is always judged by that count of frames.
+ * is always judged by that count of frames. So is a handover made by a task that itself moved the
+ * connection out of such a phase into one that holds frames back: the packet it is bound to was
+ * handled in the phase that holds nothing back.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already

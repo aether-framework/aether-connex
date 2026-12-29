@@ -58,7 +58,9 @@ import java.util.Objects;
  * made from without the next phase refusing the channel. An offloaded phase pauses when it hands a
  * packet to the offload thread; a phase handled on the event loop pauses once its listener has
  * returned, so the read loop stops after the read in progress. Every other phase reads on while its
- * listener works, as before.
+ * listener works, as before - with one exception: a packet of another phase whose listener moved the
+ * connection into a phase that pauses, pauses it as well once that listener has returned, whether or
+ * not it queued a task, because it may have queued the handover in the same call.
  *
  * <p>A listener on the event loop that queued nothing costs no pause. The number of tasks waiting on
  * the event loop is read before the packet is handed to the listener and again after it returned;

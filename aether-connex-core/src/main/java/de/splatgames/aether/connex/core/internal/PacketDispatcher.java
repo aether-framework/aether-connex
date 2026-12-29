@@ -122,6 +122,14 @@ import java.util.Objects;
  * {@code channel.eventLoop().execute(...)} among it. A handover that finds frames held back refuses
  * them undelivered. {@link ReadPause} has the reason and the rules.
  *
+ * <p>Whether the frames behind a packet are held back is decided when its listener has returned, by
+ * the phase the connection is in then, never by the phase alone in which the packet arrived. A packet
+ * that arrived in a phase without such a transition, and whose listener - or whose codec - moved the
+ * connection into a phase that has one, pauses the connection exactly as a packet of that phase whose
+ * listener queued a task does, without asking whether a task was queued: the tasks waiting on the
+ * event loop are counted only before a packet of such a phase is handed over, and this one arrived
+ * in another.
+ *
  * <p>That is sound only because the phase cannot change underneath it. Which table decodes the next
  * frame is settled while the previous packet is being handled, so a listener that moved the
  * connection on would be asking for frames already decoded against the phase it is leaving to have
@@ -424,6 +432,21 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * listener of one of its packets queued, resolved on entry through {@link ReadPause#pausesReads}.
      */
     private boolean pausesReads;
+
+    /**
+     * The plaintext phase without a declared transition into an encrypted phase out of which this
+     * connection entered a phase that {@link #pausesReads}, for as long as it stays in phases that do
+     * and the hold behind a packet has not been decided since; {@code null} otherwise.
+     *
+     * <p>Written by {@link #enterPhase} and cleared by {@link #dispatch} where it decides whether the
+     * frames behind a packet are held back. A listener, or a codec, that moves the connection does so
+     * inside a dispatch, which clears this field right afterwards, so it stays set only when the phase
+     * was entered outside the dispatch of a packet - by a task - and no packet has been dispatched in
+     * it since. A handover made then is bound to a packet that was handled in the phase named here,
+     * behind which nothing was held back, although the phase it is made out of holds frames back;
+     * {@link CumulationCheck} reports it once. Touched on the event loop only.
+     */
+    private @Nullable PhaseId unheldPhaseEnteredFrom;
 
     // Whether what the framing layer reads comes through TLS: a handler reading TLS records was ahead
     // of it at the install, or a handover passed the check for plaintext waiting behind it. Once set,
@@ -794,6 +817,23 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Returns the plaintext phase without a declared transition into an encrypted phase out of which
+     * this connection was moved into the phase it is in, if the phase it is in holds frames back, it
+     * was entered outside the dispatch of a packet - by a task, not by a listener or a codec - and no
+     * packet has been dispatched since. Asked on the event loop by the check a late encryption
+     * handover makes: a handover made then, outside a read, is bound to a packet that was handled in
+     * the phase returned here, so the frames behind that packet were not held back, and the check
+     * reports it once.
+     *
+     * @return that phase, or {@code null} if the phase this connection is in was not entered that way
+     *         or a packet has been dispatched since
+     * @since 0.1.3
+     */
+    public @Nullable PhaseId unheldPhaseThisPhaseWasEnteredFrom() {
+        return this.unheldPhaseEnteredFrom;
+    }
+
+    /**
      * Records whether a handler reading TLS records is ahead of the frame decoder right now, and if so
      * that whatever this connection reads from here on comes through TLS. Called on the event loop by
      * the install, and by a handover once its check for plaintext waiting behind it has passed.
@@ -1033,6 +1073,16 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final int index = this.table.phaseIndex(phase);
         final PhaseAttributes declared = this.protocol.attributes(phase);
         final PacketListener target = this.listeners[index];
+        final boolean pauses = ReadPause.pausesReads(this.protocol, phase, declared);
+        final PhaseId leaving = this.phase;
+        if (!pauses) {
+            this.unheldPhaseEnteredFrom = null;
+        } else if (leaving != null && !this.pausesReads
+                && this.protocol.securityLevel(leaving) == SecurityLevel.PLAINTEXT) {
+            // Remembered until dispatch decides the hold behind a packet, which is at once when a
+            // listener or a codec made this call. See the field.
+            this.unheldPhaseEnteredFrom = leaving;
+        }
         this.phase = phase;
         this.phaseIndex = index;
         this.policy = declared.policy();
@@ -1040,7 +1090,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.offloadQueueLimit = declared.offloadQueueLimit();
         this.deliversAfterClose = declared.deliversAfterClose();
         this.listener = target;
-        this.pausesReads = ReadPause.pausesReads(this.protocol, phase, declared);
+        this.pausesReads = pauses;
     }
 
     /**
@@ -1151,15 +1201,35 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
             if (dispatchModeOfThisFrame == DispatchMode.ORDERED_OFFLOAD && offloadTo != null
                     && connectionBacklog != null) {
+                // Whether the frames behind this packet are held back is decided here, after the codec
+                // ran, and not by the phase alone in which the frame arrived: a codec that moved the
+                // connection into a phase that pauses has the packet paused for as well. An offloaded
+                // listener cannot move the connection itself; it is refused with AC4012.
+                final boolean pausesReadsBehindThisFrame = pausesReadsForThisFrame || this.pausesReads;
+                if (pausesReadsBehindThisFrame) {
+                    this.unheldPhaseEnteredFrom = null;
+                }
                 handOver(ctx, packet, dispatchListener, offloadTo, connectionBacklog, dispatchPhase,
                         packetId, frameBytes, queueLimitOfThisFrame, deliverAfterCloseOfThisFrame,
-                        pausesReadsForThisFrame);
+                        pausesReadsBehindThisFrame);
             } else {
                 final int waitingBefore = pausesReadsForThisFrame ? ReadPause.waitingTasks(ctx.executor()) : 0;
                 try {
                     deliver(packet, dispatchListener);
                 } finally {
-                    if (pausesReadsForThisFrame && ReadPause.mayHaveQueued(ctx.executor(), waitingBefore)) {
+                    // Decided now that the listener has returned, with the phase it left the
+                    // connection in. A packet of a phase that pauses does so if a task may have been
+                    // queued meanwhile. A packet of any other phase whose listener, or whose codec,
+                    // moved the connection into a phase that pauses always does: the tasks waiting
+                    // were not counted before it, and the listener may have queued the handover in
+                    // the same call. Deciding by the phase the frame arrived in would pass the frames
+                    // behind this packet on in the phase just entered, ahead of that handover.
+                    final boolean enteredAPhaseThatPauses = !pausesReadsForThisFrame && this.pausesReads;
+                    if (pausesReadsForThisFrame || enteredAPhaseThatPauses) {
+                        this.unheldPhaseEnteredFrom = null;
+                    }
+                    if (enteredAPhaseThatPauses
+                            || pausesReadsForThisFrame && ReadPause.mayHaveQueued(ctx.executor(), waitingBefore)) {
                         // After the listener returned, so reading it turned off itself stays off, and
                         // with the resume queued behind whatever it queued: a handover deferred
                         // through channel.eventLoop().execute(...) runs before any further frame is

@@ -2,6 +2,7 @@ package de.splatgames.aether.connex.core.internal;
 
 import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
 import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
+import de.splatgames.aether.connex.api.protocol.PhaseId;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
@@ -384,6 +385,46 @@ public final class CumulationCheck {
         }
     }
 
+    /**
+     * Warns, once per protocol, pair of phase names and virtual machine, that an encryption handover
+     * was made in a plaintext phase that holds frames back, but which the connection entered outside
+     * the listener of a packet, out of a plaintext phase none of whose declared transitions leads into
+     * an encrypted phase, and in which no packet has been handled since.
+     *
+     * <p>The packet such a handover is bound to was handled in the earlier phase, where nothing is
+     * held back: the listener of that packet queued a task, and the task entered the phase and handed
+     * over. The frames the peer sent behind that packet were delivered while the task waited. In
+     * substance this is the handover out of an undeclared phase that
+     * {@link #reportAnUndeclaredHandoverOnce(PacketDispatcher)} reports, with the phase change moved
+     * into the task, and it is judged the same way: allowed, refused only by the count of frames in
+     * the most recent read, and reported. A listener that enters the phase itself before it returns
+     * is not reported: the dispatcher holds the frames behind its packet back from that moment.
+     *
+     * @param dispatcher the dispatcher of the connection being handed over
+     * @param left       the phase the connection was in before it entered the one it is handed over in
+     */
+    private static void reportAHandoverInAPhaseEnteredByATaskOnce(final @NotNull PacketDispatcher dispatcher,
+                                                                  final @NotNull PhaseId left) {
+        final String phase = dispatcher.phase().name();
+        final boolean first;
+        synchronized (REPORTED_PHASES) {
+            first = REPORTED_PHASES.computeIfAbsent(dispatcher.protocol(), unused -> new HashSet<>())
+                    .add(left.name() + " -> " + phase);
+        }
+        if (first) {
+            LOGGER.warn("[{}] An encryption handover was made in the plaintext phase '{}' before any packet "
+                    + "was handled in it. The connection was moved there out of the phase '{}' outside the "
+                    + "listener of a packet, and none of the declared transitions of '{}' leads into a phase "
+                    + "declared ENCRYPTED. The packet the handover is bound to was therefore handled in '{}', "
+                    + "and frames the peer sends behind it are delivered to the listener before the handover "
+                    + "runs. Enter '{}' in the listener of that packet, before it returns, or declare a "
+                    + "transition from '{}' into the phase declared ENCRYPTED, so that they are held back and "
+                    + "refused undelivered. Reported once per protocol and pair of phases.",
+                    Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id(), phase, left.name(), left.name(),
+                    left.name(), phase, left.name());
+        }
+    }
+
     private static void check(final @NotNull ChannelPipeline pipeline,
                               final @NotNull String frameDecoderSlot,
                               final @NotNull String encryptionHandoverSlot,
@@ -396,6 +437,14 @@ public final class CumulationCheck {
         final boolean holdsBack = dispatcher != null && dispatcher.holdsFramesBackForAHandover();
         if (dispatcher != null && dispatcher.isAClearPhaseWithoutAnEncryptedNextPhase()) {
             reportAnUndeclaredHandoverOnce(dispatcher);
+        } else if (dispatcher != null && !decoder.isDeliveringARead() && !dispatcher.isDeliveringAHeldFrame()) {
+            // Made from a task, in a phase that holds frames back. If a task also entered that phase,
+            // and no packet was handled in it since, the packet this handover is bound to was handled
+            // in the phase before it, where nothing was held back.
+            final PhaseId left = dispatcher.unheldPhaseThisPhaseWasEnteredFrom();
+            if (left != null) {
+                reportAHandoverInAPhaseEnteredByATaskOnce(dispatcher, left);
+            }
         }
         // Whether this call is made by the listener of a packet that was held back and is being passed
         // on now, from a task, after the read that carried it. It is then made in the listener of the
