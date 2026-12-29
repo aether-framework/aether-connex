@@ -217,6 +217,38 @@ public final class EncryptionGate {
     }
 
     /**
+     * Returns whether a handler that refuses anything which is not a TLS record - an
+     * {@link SslHandler}, or an {@code SslClientHelloHandler} such as {@code SniHandler} - is ahead of
+     * the frame decoder right now.
+     *
+     * <p>Asked by the frame decoder when the first bytes reach it. Bytes that reach it behind such a
+     * handler came out of that handler, so they came through TLS. {@code OptionalSslHandler} does not
+     * count, for the reason given under {@link #handlerAtHandoverSlotProtects}; by the time bytes
+     * reach the frame decoder it has left the pipeline anyway, replaced by an {@link SslHandler} for
+     * a peer that started TLS and by nothing for a peer that did not.
+     *
+     * @param pipeline         the pipeline being asked about
+     * @param frameDecoderSlot the slot the frame decoder is installed under
+     * @return whether a handler ahead of that slot refuses anything that is not a TLS record
+     * @throws NullPointerException if an argument is {@code null}
+     * @since 0.1.3
+     */
+    static boolean refusesPlaintextAheadOf(final @NotNull ChannelPipeline pipeline,
+                                           final @NotNull String frameDecoderSlot) {
+        Objects.requireNonNull(pipeline, "pipeline");
+        Objects.requireNonNull(frameDecoderSlot, "frameDecoderSlot");
+        for (final Map.Entry<String, ChannelHandler> entry : pipeline) {
+            if (entry.getKey().equals(frameDecoderSlot)) {
+                return false;
+            }
+            if (refusesAnythingThatIsNotATlsRecord(entry.getValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns the handlers ahead of the frame decoder that read TLS records - an {@link SslHandler},
      * an {@code SslClientHelloHandler} such as {@code SniHandler}, or an {@code OptionalSslHandler} -
      * in pipeline order.

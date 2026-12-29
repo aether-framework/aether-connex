@@ -167,9 +167,14 @@ import java.util.regex.Pattern;
  * a handler reading TLS records that the application put in front of the framing layer beforehand
  * must not have them handed to the handlers behind it as though they had come through it. An
  * uninstall that finds such a handler - Netty's {@code SslHandler}, {@code SniHandler} or
- * {@code OptionalSslHandler}, one that was not there at the install and was not put there
- * by a handover through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} - while frames are
- * held back or bytes are waiting in the frame decoder discards both, takes the framework's handlers
+ * {@code OptionalSslHandler} - ahead of the framing layer while frames are held back or bytes are
+ * waiting in the frame decoder asks whether this connection reads through TLS. It does if a handover
+ * through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} put the handler there, or if one of
+ * those three handlers was there at the install and the first bytes the framing layer read reached it
+ * behind an {@code SslHandler} or a {@code SniHandler}. An {@code OptionalSslHandler} at the install
+ * therefore counts for a peer that started TLS, and not for a peer that went on in the clear, for
+ * which it left the pipeline again. If the connection does not read through TLS, the uninstall
+ * discards both, takes the framework's handlers
  * out as usual, and then refuses the connection with {@code AC3006}: it is reported into the
  * pipeline, the channel is closed and the violation is thrown. A TLS handler added after the
  * uninstall is out of this framework's sight, and so is a TLS handler of the application's own that
@@ -974,7 +979,7 @@ public final class ConnexChannel {
             pipeline.addLast(PipelineSlots.FRAME_ENCODER,
                     new FrameEncoder(this.maxFrameLength, prologue));
             pipeline.addLast(PipelineSlots.PACKET_DISPATCHER, dispatcher);
-            dispatcher.trustTheTlsHandlersAheadOfFraming(pipeline, PipelineSlots.FRAME_DECODER);
+            dispatcher.rememberTheTlsHandlersOfTheInstall(pipeline, PipelineSlots.FRAME_DECODER);
             channel.attr(INSTALLED).set(connection);
             if (offloadTo != null) {
                 // Remembered only now, because everything above this line can still refuse the
@@ -1064,9 +1069,10 @@ public final class ConnexChannel {
      * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
      * behind it, before the decoder's leftover bytes, as the class documentation describes under
      * "Uninstalling, and the frame that was half-way through" - unless Netty's {@code SslHandler},
-     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer after
-     * the install and without a handover before this call, in which case they and the decoder's
-     * leftover bytes are discarded
+     * {@code SniHandler} or {@code OptionalSslHandler} is in front of the framing layer at this call
+     * although the connection does not read through TLS - no handover put it there, and either none
+     * of the three was there at the install or the first bytes the framing layer read did not come
+     * through one - in which case they and the decoder's leftover bytes are discarded
      * and the connection is refused, as described there too. A TLS handler added after this call, or
      * one of the application's own, is not recognized and receives those bytes in the clear. Install
      * the handlers that are to read what is passed on before calling this method.
@@ -1097,7 +1103,8 @@ public final class ConnexChannel {
      * @throws ProtocolViolationException with {@code AC3006}, after the handlers are out and the
      *                                    channel is closed, if bytes that arrived in the clear were
      *                                    still held behind a TLS handler put in front of the framing
-     *                                    layer without a handover
+     *                                    layer without a handover, on a connection that did not read
+     *                                    through TLS from its first bytes
      */
     public void uninstall(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");

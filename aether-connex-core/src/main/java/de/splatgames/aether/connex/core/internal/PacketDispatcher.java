@@ -448,15 +448,20 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     private @Nullable PhaseId unheldPhaseEnteredFrom;
 
-    // Whether what the framing layer reads comes through TLS: a handler reading TLS records was ahead
-    // of it at the install, or a handover passed the check for plaintext waiting behind it. Once set,
-    // a TLS handler that later replaces itself - SniHandler and OptionalSslHandler do - changes
-    // nothing. While it is not set, a TLS handler ahead of the framing layer was put there by the
-    // application, and what this connection holds arrived in the clear before it.
+    // Whether a handover passed the check for plaintext waiting behind it, so that what the framing
+    // layer reads from then on comes through the TLS handler that handover put ahead of it.
     private boolean readsThroughTls;
 
-    // The slot the frame decoder sits in, learnt from the first trustTheTlsHandlersAheadOfFraming
-    // call; null for a dispatcher used without the install, which then refuses nothing at removal.
+    // Whether a handler reading TLS records was ahead of the frame decoder at the install. Not enough
+    // by itself to say that this connection reads through TLS: an OptionalSslHandler leaves the
+    // pipeline again for a peer that starts none, so the frame decoder is asked as well what stood
+    // ahead of it when the first bytes reached it. While neither this and the decoder's answer nor
+    // readsThroughTls holds, a TLS handler ahead of the framing layer was put there by the
+    // application, and what this connection holds arrived in the clear before it.
+    private boolean tlsHandlerAheadAtInstall;
+
+    // The slot the frame decoder sits in, learnt from rememberTheTlsHandlersOfTheInstall; null for a
+    // dispatcher used without the install, which then refuses nothing at removal.
     private @Nullable String frameDecoderSlot;
 
     /**
@@ -836,7 +841,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     /**
      * Records whether a handler reading TLS records is ahead of the frame decoder right now, and if so
      * that whatever this connection reads from here on comes through TLS. Called on the event loop by
-     * the install, and by a handover once its check for plaintext waiting behind it has passed.
+     * a handover once its check for plaintext waiting behind it has passed.
      *
      * @param pipeline         the connection's pipeline
      * @param frameDecoderSlot the slot the frame decoder is installed under
@@ -851,11 +856,39 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Records, at the install and on the event loop, the slot the frame decoder sits in and whether a
+     * handler reading TLS records - Netty's {@code SslHandler}, {@code SniHandler} or
+     * {@code OptionalSslHandler} - is ahead of it.
+     *
+     * <p>Such a handler at the install is one of two things an uninstall asks before it passes on
+     * what this connection holds behind a TLS handler; the other is what stood ahead of the frame
+     * decoder when the first bytes reached it. Both are needed: a handler at the install may leave
+     * again without the connection ever reading through TLS, as an {@code OptionalSslHandler} does for
+     * a peer that starts none.
+     *
+     * @param pipeline         the connection's pipeline, with the framework's handlers in it
+     * @param frameDecoderSlot the slot the frame decoder is installed under
+     * @since 0.1.3
+     */
+    public void rememberTheTlsHandlersOfTheInstall(final @NotNull ChannelPipeline pipeline,
+                                                  final @NotNull String frameDecoderSlot) {
+        this.frameDecoderSlot = frameDecoderSlot;
+        this.tlsHandlerAheadAtInstall = !EncryptionGate.tlsHandlersAheadOf(pipeline, frameDecoderSlot).isEmpty();
+    }
+
+    /**
      * Answers whether a handler reading TLS records sits ahead of the frame decoder although this
-     * connection was neither protected at its install nor handed over through a checked handover -
-     * one the application added itself, typically right before handing the channel to another
-     * protocol. Bytes this connection holds arrived in the clear before that handler existed, and
-     * passing them on behind it would present them as though they had come through TLS.
+     * connection neither reads through TLS since its first bytes nor was handed over through a checked
+     * handover - one the application added itself, typically right before handing the channel to
+     * another protocol. Bytes this connection holds arrived in the clear before that handler existed,
+     * and passing them on behind it would present them as though they had come through TLS.
+     *
+     * <p>A connection reads through TLS since its first bytes when a handler reading TLS records was
+     * ahead of the frame decoder at the install and a handler that refuses anything else -
+     * {@code SslHandler}, or {@code SniHandler} - was ahead of it when the first bytes reached it. An
+     * {@code OptionalSslHandler} at the install is therefore trusted for a peer that started TLS, for
+     * which it replaced itself by an {@code SslHandler}, and not for a peer that did not, for which
+     * it left the pipeline.
      *
      * @param pipeline         the connection's pipeline
      * @param frameDecoderSlot the slot the frame decoder is installed under
@@ -864,7 +897,16 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     public boolean hasAnUntrustedTlsHandlerAheadOfFraming(final @NotNull ChannelPipeline pipeline,
                                                          final @NotNull String frameDecoderSlot) {
-        return !this.readsThroughTls && !EncryptionGate.tlsHandlersAheadOf(pipeline, frameDecoderSlot).isEmpty();
+        if (this.readsThroughTls || EncryptionGate.tlsHandlersAheadOf(pipeline, frameDecoderSlot).isEmpty()) {
+            return false;
+        }
+        if (!this.tlsHandlerAheadAtInstall) {
+            return true;
+        }
+        // A pipeline with something else under the decoder's slot has no first bytes to ask about, and
+        // is judged by the install alone.
+        return pipeline.get(frameDecoderSlot) instanceof final FrameDecoder decoder
+                && !decoder.readsThroughTls(pipeline, frameDecoderSlot);
     }
 
     /**
