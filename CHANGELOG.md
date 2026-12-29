@@ -10,6 +10,45 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+### Fixed
+
+- Whether the frames behind a packet are held back is now decided when the listener of that packet has returned, by the phase
+  the connection is in then. A listener that moves the connection into a plaintext phase with a declared transition into an
+  encrypted phase and queues the handover before it returns, in one call, now has the frames behind its packet held back, and
+  the handover refuses them with `AC3006` and discards them. Before, the phase in which the packet arrived decided: the next
+  packet was handled in the phase just entered, and the handover went ahead when that packet had come in a later read.
+- A handover made in the listener of the switch packet is no longer refused with `AC3006` because of packets ahead of the
+  switch packet in the same read when the switch packet itself had been held back. That happened when the listener of an
+  earlier packet of the read queued a task on the event loop, or another thread queued one meanwhile, so the same bytes from
+  the peer were accepted or refused depending on the load of the event loop. Packets behind the switch packet are refused
+  undelivered as before, and a handover the listener queues still refuses packets ahead of the switch packet.
+- `ConnexChannel.uninstall` behind a TLS handler now also refuses the connection with `AC3006`, and discards the bytes still
+  waiting or held back, when an `OptionalSslHandler` was in the pipeline at the install and the peer started no TLS. Before, a
+  TLS handler in the pipeline at the install counted as proof that the connection reads through TLS, and those bytes were passed
+  on behind the TLS handler the application added later. A connection whose peer did start TLS through the
+  `OptionalSslHandler` is uninstalled as before.
+- Packets of an offloaded phase that still wait when their connection ends are now released at that moment, unless the phase
+  declared `withDeliveryAfterClose(true)`. Before, they were skipped but stayed in memory until the offload thread reached
+  them, so a thread inside a long listener call kept up to one offload queue limit of packets for every connection that had
+  come and gone meanwhile. Which packets are skipped, and the order of those that are delivered, is unchanged.
+
+### Changed
+
+- A packet whose listener moves the connection into a plaintext phase with a declared transition into an encrypted phase
+  stops the connection from reading until the event loop has run what that listener queued, whether or not it queued
+  anything. Further frames of the same read are held back meanwhile and then decoded in the phase entered.
+- For `ConnexChannel.uninstall`, a connection reads through TLS when a handover put the TLS handler in front of the framing
+  layer, or when Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` was in front of the framing layer at the install
+  and the first bytes the framing layer read reached it behind an `SslHandler` or a `SniHandler`. In 0.1.2 the handler at
+  the install was enough.
+
+### Added
+
+- A handover made by a task that itself moved the connection into a plaintext phase with a declared transition into an
+  encrypted phase, out of a plaintext phase without one, logs a warning with the code `AC3006`, once per protocol and pair of
+  phases. The packet such a handover is bound to was handled in the earlier phase, where nothing is held back. A listener that
+  enters the phase itself before it returns is not reported.
+
 ## [0.1.2] - 2026-12-29
 
 ### Security

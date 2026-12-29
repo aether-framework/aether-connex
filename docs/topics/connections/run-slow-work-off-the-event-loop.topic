@@ -83,7 +83,8 @@
             <a href="when-packets-arrive-too-fast.topic">a connection that falls too far behind is closed</a>.</p>
     </chapter>
     <chapter title="When the connection ends during the work" id="connection-ends">
-        <p>Readings that still wait when the connection ends are skipped, also after <code>close()</code>. A call that runs
+        <p>Readings that still wait when the connection ends are skipped, also after <code>close()</code>. Their memory is
+            free at once, also while the thread is still busy with another call. A call that runs
             finishes. The station sends every reading without an answer again. To handle them all, declare the phase with
             <code>withDeliveryAfterClose(true)</code>, but only after the login.</p>
         <p>When you close the server, the threads finish their calls and end. Until then, they keep the program alive.</p>

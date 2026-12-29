@@ -59,7 +59,10 @@ point to a packet. A peer that sends that packet and keeps sending puts the rest
 anything is protecting the channel. In a plaintext phase with a declared transition into a phase
 declared `ENCRYPTED`, no packet the peer sent after the switch packet reaches a listener before the
 handover has run: those bytes go to the handler the handover installed, or the handover refuses them
-with `AC3006`, discards them undelivered and latches the framing layer into its refused state. This
+with `AC3006`, discards them undelivered and latches the framing layer into its refused state. The
+phase that must declare the transition is the one the connection is in when the listener of the
+switch packet returns: the phase the switch packet arrived in, or a phase that listener entered
+before it returned. This
 holds when a listener on the event loop makes the handover itself, and in either dispatch mode when
 the listener of the switch packet queues it before it returns with `execute`, `submit` or
 `lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a future listener
@@ -69,20 +72,31 @@ from a future listener notified afterwards. Packets read in between are handled 
 phase. Such a handover refuses the connection with `AC3006`, after those packets were delivered,
 only when the most recent read that produced a frame produced more than one. If a later read with a
 single frame arrives before the handover runs, the handover goes ahead, even though the packets
-behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made after
-the read also refuses packets the peer bundled ahead of the switch packet in the same read, as in
-0.1.1; only a handover made in the listener itself accepts them. In an offloaded phase, wait for
+behind the switch packet were delivered in the clear, as in 0.1.1. A queued handover
+also refuses packets the peer bundled ahead of the switch packet in the same read, as in
+0.1.1; only a handover made in the listener of the switch packet itself accepts them, whether that
+listener runs during the read or, because the packet was held back behind an earlier one, after it.
+In an offloaded phase, wait for
 the asynchronous result inside the listener and queue the handover before returning. The guarantee
 requires the `ENCRYPTED` declaration: where none of the declared transitions of the plaintext phase
 leads into a phase declared `ENCRYPTED`, nothing is held back, and every handover made after the
 read is judged only by that count of frames. The framework logs a warning with the code `AC3006`
-the first time a handover is made out of such a phase, once per protocol and phase. Leaving the
+the first time a handover is made out of such a phase, once per protocol and phase. A task that
+first moves the connection out of such a phase into one with the declaration and then makes the
+handover is the same case: the switch packet was handled where nothing is held back. The framework
+logs the warning for it once per protocol and pair of phases; the listener of the switch packet has
+to enter the phase itself, before it returns. Leaving the
 framework with `uninstall` is no way to start TLS: an uninstall that finds Netty's `SslHandler`,
-`SniHandler` or `OptionalSslHandler` put in front of the framing layer after the install and not by
-a handover, while bytes that arrived in the clear are still waiting or held back, refuses the
-connection with `AC3006` rather than pass those bytes on behind it. A TLS handler added
-after the uninstall, and a TLS handler of the application's own, are not recognized: the bytes
-reach them in the clear. This is
+`SniHandler` or `OptionalSslHandler` in front of the framing layer while bytes are still waiting or
+held back refuses the connection with `AC3006` rather than pass those bytes on behind it, unless
+the connection reads through TLS. It reads through TLS if a handover put the handler there, or if
+one of those three handlers was in front of the framing layer at the install and the first bytes
+the framing layer read reached it behind an `SslHandler` or a `SniHandler`. With an
+`OptionalSslHandler` at the install, that is a peer that started TLS; a peer that did not is read
+in the clear, and the uninstall refuses. Not refused are a connection that read through TLS at first and whose TLS
+handler was taken out and replaced later, a TLS handler added
+after the uninstall, and a TLS handler of the application's own: the bytes
+reach the handlers behind them in the clear. This is
 the family of attacks in which a third party appends its own commands ahead of the switch and has
 them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
 family, and CVE-2011-0411 before it.
