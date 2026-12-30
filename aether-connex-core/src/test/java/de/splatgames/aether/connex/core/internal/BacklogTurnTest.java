@@ -98,6 +98,35 @@ class BacklogTurnTest {
         assertThat(this.ran).containsExactly("p0", "p1", "p2");
     }
 
+    @Test
+    void aStepThatIsNoPacketIsDroppedAtTheEndAndNeverRun() throws Exception {
+        keepTheThreadBusy();
+        final OrderedOffloadDispatcher.Backlog backlog = new OrderedOffloadDispatcher.Backlog();
+        handOver(backlog, 2, false);
+        backlog.execute(this.thread, () -> this.ran.add("step"));
+
+        backlog.end();
+        backlog.execute(this.thread, () -> this.ran.add("step after the end"));
+
+        assertThat(this.skipped).containsExactly("p0", "p1");
+        assertThat(this.thread.pendingTasks()).as("the empty entry the end left behind").isEqualTo(1);
+        letTheThreadGoOn();
+        assertThat(this.ran).as("nothing of an ended connection is run").isEmpty();
+    }
+
+    @Test
+    void aStepThatIsNoPacketStaysBetweenThePacketsKeptForAfterTheEnd() throws Exception {
+        keepTheThreadBusy();
+        final OrderedOffloadDispatcher.Backlog backlog = new OrderedOffloadDispatcher.Backlog();
+        handOver(backlog, 1, true);
+        backlog.execute(this.thread, () -> this.ran.add("step"));
+
+        backlog.end();
+
+        letTheThreadGoOn();
+        assertThat(this.ran).containsExactly("p0", "step");
+    }
+
     // A task of the test holds the thread until the test lets it go on.
     private void keepTheThreadBusy() throws InterruptedException {
         final CountDownLatch busy = new CountDownLatch(1);

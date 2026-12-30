@@ -864,6 +864,7 @@ public final class OrderedOffloadDispatcher {
             return place.claim();
         }
 
+
         /**
          * Takes a place and the bytes for a packet that was {@linkplain #reclaim(Reclaimer)
          * reclaimed} and goes back to the offload thread, without a limit: the packet was inside
@@ -1073,9 +1074,13 @@ public final class OrderedOffloadDispatcher {
          * unless their phase declared otherwise, and lets go of those packets at once.
          *
          * <p>Every {@linkplain #park place} whose packet is not kept after the end is emptied here,
-         * so the packet is no longer reachable from the offload thread's queue however long that
-         * thread takes to get to its task. The task and the count the packet took stay until then;
-         * the task finds its place empty, calls no listener and gives the count back.
+         * and its task is taken out of this connection's line and told that it was
+         * {@linkplain Waiting#skipped() skipped}, so that it gives back the count its packet took.
+         * If no packet is kept, the steps that are no packet are dropped too, and the entry this
+         * connection has in the queue of its offload thread is cut off from it: however long that
+         * thread takes to get to the entry, it keeps nothing of the connection reachable. If a
+         * packet is kept for after the end, the entry and the line stay until the thread has
+         * handled it.
          *
          * <p>May be called from any thread and any number of times. A packet whose listener is
          * already running is not interrupted.
@@ -1090,16 +1095,28 @@ public final class OrderedOffloadDispatcher {
             // The steps of those packets leave this connection's line, so that nothing of an ended
             // connection waits behind whatever keeps the thread busy. A step is settled exactly
             // once: here, or by the turn that would have run it.
+            boolean aPacketIsKept = false;
             for (final Iterator<Runnable> waiting = this.steps.iterator(); waiting.hasNext();) {
-                if (waiting.next() instanceof final Waiting<?> place && !place.keptAfterTheEnd && place.settle()) {
+                if (!(waiting.next() instanceof final Waiting<?> place)) {
+                    continue;
+                }
+                if (place.keptAfterTheEnd) {
+                    aPacketIsKept = true;
+                } else if (place.settle()) {
                     waiting.remove();
                     place.skipped();
                 }
             }
+            if (!aPacketIsKept) {
+                // What is left is no packet: a step that lets the connection read again behind the
+                // packets ahead of it. An ended connection reads nothing more, so the step is dropped
+                // and not run. Where a packet is kept, it stays, in its place between the packets.
+                this.steps.removeIf(step -> !(step instanceof Waiting<?>));
+            }
             // With nothing left to run, the turn that may be waiting in the thread's queue is cut off
-            // from this connection and stays there as an empty entry. With something left - a packet
-            // kept for after the end, or a step that is no packet - the turn keeps its place in the
-            // queue, so that what is delivered after the end comes in the order it would have come.
+            // from this connection and stays there as an empty entry. With a packet kept for after
+            // the end left, the turn keeps its place in the queue, so that what is delivered after
+            // the end comes in the order it would have come.
             // One end at a time, so that no turn of an earlier end stays queued with the connection
             // still behind it. A step handed over while this runs is found by the second look, or
             // finds the new turn itself.
@@ -1133,7 +1150,9 @@ public final class OrderedOffloadDispatcher {
          * end can take it away - see {@link #end()}.
          *
          * <p>A packet handed over after the end that is not kept for it is settled at once and never
-         * waits.
+         * waits. A step that is no packet is dropped without being run when the connection has ended
+         * and none of its packets is kept for after the end: such a step exists to let the connection
+         * read again behind the packets ahead of it, and an ended connection reads nothing more.
          *
          * @param thread the offload thread of this connection, the same on every call
          * @param step   what to run there
@@ -1151,6 +1170,12 @@ public final class OrderedOffloadDispatcher {
                     this.steps.remove(step);
                     place.skipped();
                 }
+                return;
+            }
+            if (this.ended && !(step instanceof Waiting<?>)
+                    && this.steps.stream().noneMatch(Waiting.class::isInstance)) {
+                // As at the end: with no packet kept, a step that is no packet is not run any more.
+                this.steps.remove(step);
                 return;
             }
             try {
