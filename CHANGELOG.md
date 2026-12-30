@@ -10,7 +10,7 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
-## [0.1.3] - 2026-12-30
+## [0.1.3] - Unreleased
 
 ### Security
 
@@ -20,9 +20,11 @@ is documented below with the migration path it needs.
   they had come in a later read. They are now held back until the handover has run and refused undelivered with `AC3006`. The
   phase that must declare the transition is the one the connection is in when the listener of the switch packet returns; the
   handovers this covers and those that are not covered are listed under *Fixed* and in `SECURITY.md`. The same holds for a
-  listener of an offloaded phase that asks for that phase with `requestPhase` or `sendAndRequestPhase`, or has the event loop
-  enter it and waits: packets behind the switch packet that already waited for the offload thread were handed to the listener
-  of the phase being left, and are now taken back and refused with the frames held back.
+  listener of an offloaded phase that calls `requestPhase` or `sendAndRequestPhase` for that phase itself, on its offload
+  thread, or has the event loop enter the phase and waits: packets behind the switch packet that already waited for the
+  offload thread were handed to the listener of the phase being left, and are now taken back and refused with the frames held
+  back. A `requestPhase` or `sendAndRequestPhase` that another thread calls is not covered, also when the listener waits for
+  that call; nor is a task that enters the phase without the listener waiting for it.
 - `ConnexChannel.uninstall` behind a TLS handler did not refuse bytes that arrived in the clear when an `OptionalSslHandler`
   was in front of the framing layer at the install and the peer started no TLS. They were passed on behind the TLS handler
   the application added later. The uninstall now refuses the connection with `AC3006` and discards them.
@@ -41,7 +43,10 @@ is documented below with the migration path it needs.
   the packets of the phase being left that still wait for the offload thread are no longer handed to their listener ahead of
   a handover queued behind the move. They are taken back, reading stops until the event loop has run what the listener queued,
   and a handover refuses them with `AC3006` like frames held back. Before, they were delivered in the clear, and the handover
-  went ahead when they had come in a read of their own.
+  went ahead when they had come in a read of their own. This holds for a move the listener of the switch packet asked for
+  itself, on its offload thread, with `requestPhase` or `sendAndRequestPhase`, and for one it had the event loop make while it
+  waited. After a `requestPhase` or `sendAndRequestPhase` called by another thread, also one the listener waits for, the
+  offload thread can hand over the packets behind the switch packet before the move is made.
 - A handover made in the listener of the switch packet is no longer refused with `AC3006` because of packets ahead of the
   switch packet in the same read when the switch packet itself had been held back. That happened when the listener of an
   earlier packet of the read queued a task on the event loop, or another thread queued one meanwhile, so the same bytes from
@@ -62,8 +67,12 @@ is documented below with the migration path it needs.
 - A packet whose listener moves the connection into a plaintext phase with a declared transition into an encrypted phase
   stops the connection from reading until the event loop has run what that listener queued, whether or not it queued
   anything. Further frames of the same read are held back meanwhile and then decoded in the phase entered.
-- Packets taken back from the offload thread by such a move, when no handover refuses them, are handed to the listener of the
-  phase they were decoded in after that pause, in their order and ahead of the frames held back.
+- Packets taken back from the offload thread by such a move, when no handover refuses them, are handed to the offload thread
+  again after that pause, in their order, for the listener of the phase they were decoded in, before the frames held back are
+  decoded. A frame held back for a phase on the event loop can reach its listener before they reach theirs. When the application
+  closes the connection or the connection is refused before that, they are discarded with the frames held back, also in a
+  phase that declared `withDeliveryAfterClose(true)`. When the channel had already closed at the moment the listener asked
+  for the move, nothing is taken back, and the packets are skipped or, with `withDeliveryAfterClose(true)`, delivered.
 - For `ConnexChannel.uninstall`, a connection reads through TLS when a handover put the TLS handler in front of the framing
   layer, or when Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` was in front of the framing layer at the install
   and the first bytes the framing layer read reached it behind an `SslHandler` or a `SniHandler`. In 0.1.2 the handler at

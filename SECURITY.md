@@ -62,11 +62,14 @@ handover has run: those bytes go to the handler the handover installed, or the h
 with `AC3006`, discards them undelivered and latches the framing layer into its refused state. The
 phase that must declare the transition is the one the connection is in when the listener of the
 switch packet returns: the phase the switch packet arrived in, or a phase that listener entered
-before it returned. A listener of an offloaded phase cannot enter a phase itself. It asks for the
-phase with `requestPhase` or `sendAndRequestPhase`, or has a task on the event loop enter it and
-waits for that task, and then queues the handover; packets of the phase being left that still wait
-for the offload thread are then taken back and judged like the frames held back. Such a listener
-that has a task enter the phase and does not wait for it is not covered. This
+before it returned. A listener of an offloaded phase cannot enter a phase itself. It calls
+`requestPhase` or `sendAndRequestPhase` itself, on the offload thread it runs on, or has a task on
+the event loop enter the phase and waits for that task, and then queues the handover; packets of
+the phase being left that still wait for the offload thread are then taken back and judged like the
+frames held back. Not covered for such a listener: a `requestPhase` or `sendAndRequestPhase` that
+another thread calls, also when the listener waits for that call, as with an asynchronous callback
+or a future it waits for; and a task that enters the phase without the listener waiting for it.
+Packets behind the switch packet are then handled in the phase being left. This
 holds when a listener on the event loop makes the handover itself, and in either dispatch mode when
 the listener of the switch packet queues it before it returns with `execute`, `submit` or
 `lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a future listener
