@@ -29,7 +29,9 @@ is documented below with the migration path it needs.
   handover made after the listener of the switch packet had returned without queueing it - from a callback, a task queued
   with `schedule`, another thread or a future listener notified later -, a handover queued in a plaintext phase none of
   whose declared transitions leads into an `ENCRYPTED` phase, and a handover made by a task that moved the connection out of
-  such a phase itself. Such a handover now refuses the connection with `AC3006`, whether or not the peer sent anything.
+  such a phase itself. Such a handover now refuses the connection with `AC3006`, whether or not the peer sent anything. A
+  handover queued after the listener returned was also accepted when it ran while the connection had paused behind a later
+  packet, which had then been handled in the clear; it is refused now.
   `SECURITY.md` lists where a handover is bound to a packet.
 - `ConnexChannel.uninstall` behind a TLS handler did not refuse bytes that arrived in the clear when an `OptionalSslHandler`
   was in front of the framing layer at the install and the peer started no TLS. They were passed on behind the TLS handler
@@ -75,6 +77,15 @@ is documented below with the migration path it needs.
 
 ### Changed
 
+- A TLS handover through `CryptoInstaller` that is queued on the event loop belongs to a packet only if it was queued while
+  the listener of that packet ran. The pause behind a packet now ends with a task queued the moment its listener returns,
+  where it used to last until the event loop had nothing more waiting. Two things that 0.1.2 accepted are therefore refused
+  with `AC3006`: a handover queued with `executeAfterEventLoopIteration`, and any handover queued after the listener
+  returned, also one that runs while the connection is still paused or has paused behind a later packet. A task that
+  already waited on the event loop when the listener was called is refused in the same way. These changes are part of the
+  security fix above: without them a handover queued late could not be told from the handover of a later packet. Queue
+  the handover from the listener with `execute`, `submit` or `lazyExecute`, or in a future listener notified before the
+  listener returns.
 - A TLS handover through `CryptoInstaller` that is made from a task, in a phase read in the clear, after the connection has
   handled a packet and while it is not paused behind one, now refuses the connection with `AC3006`. An application whose
   listener returns and makes the handover later, or queues it in a phase without a declared transition into an `ENCRYPTED`

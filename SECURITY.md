@@ -67,10 +67,13 @@ framing layer into its refused state. A handover is bound to a packet in three c
   peer sent behind the packet has then not been passed on. This holds in every plaintext phase.
 - **It is queued on the event loop before that listener or callback returns, in a plaintext phase
   with a declared transition into a phase declared `ENCRYPTED`:** with `execute`, `submit` or
-  `lazyExecute`, with `executeAfterEventLoopIteration`, or in a future listener notified on the
-  event loop before the listener returns. In such a phase the connection stops reading behind a
-  packet until the event loop has run what was queued for it, in either dispatch mode, and what
-  arrived meanwhile is held back. The phase that must declare the transition is the one the
+  `lazyExecute`, or in a future listener notified on the event loop before the listener returns.
+  In such a phase the connection stops reading behind a packet until the event loop has run what
+  was queued while the listener of that packet ran, in either dispatch mode, and what arrived
+  meanwhile is held back. The order of the event loop's queue decides what belongs to that
+  listener call: the pause ends with a task that is queued the moment the listener returns, so
+  everything queued later runs behind it; and a task that already waited when the listener was
+  called, or when an offloaded listener was entered, is not counted either. The phase that must declare the transition is the one the
   connection is in when the listener returns: the phase the packet arrived in, or a phase the
   listener entered or asked for before it returned. A listener of an offloaded phase cannot enter a
   phase itself; it asks for it with `requestPhase` or `sendAndRequestPhase`. From the moment of such
@@ -82,8 +85,10 @@ framing layer into its refused state. A handover is bound to a packet in three c
 
 Every other handover in a phase read in the clear is refused with `AC3006`, whether or not the peer
 sent anything behind the switch packet. That is a handover made after the listener returned without
-having queued it: from a callback, from a task queued with `schedule`, from another thread, or from
-a future listener notified later. It is also a handover that is queued, not made in the listener,
+having queued it: from a callback, from a task queued with `schedule` or with
+`executeAfterEventLoopIteration`, from another thread, or from a future listener notified later.
+Such a handover is refused also when it runs while the connection has paused behind a later
+packet. It is also a handover that is queued, not made in the listener,
 in a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`,
 and one that a task makes after it moved the connection out of such a phase itself. Nothing is held
 back for such a handover, so what the peer sent before it was handled as packets of the plaintext
@@ -93,12 +98,11 @@ declaration, once per protocol and phase, and for the task once per protocol and
 In an offloaded phase, wait for an asynchronous result inside the listener and queue the handover
 before returning.
 
-A handover that is not made in a listener is bound to the packet whose listener or callback was
-called last. One that another thread queues, and that runs while the connection is paused behind a
-later packet, is the handover of that later packet: packets ahead of it were handled in the
-plaintext phase, and nothing the peer sent behind it is delivered. Which packet a thread that the
-framework does not run meant its handover for is known to the application alone; see *What is on
-you*.
+A handover must be made by the listener of the switch packet or queued by it before it returns
+(`execute`, `submit`, `lazyExecute`, or a future listener notified before it returns). Handovers
+made by other threads are not supported. Connex refuses them, except one queued at the moment
+another packet's listener is running, which Connex cannot tell apart from that listener's own
+handover and binds to that packet.
 
 A queued handover also refuses packets the peer bundled ahead of the switch packet in the same
 read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
@@ -162,15 +166,13 @@ them. A wrong error family is worse than a foreign type.
   for a TLS handler of a type other than Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler`
   in front of the framing layer at an `uninstall`, and for a connection that read through TLS at
   first and whose TLS handler was taken out and replaced later.
-- **Queueing the handover from the listener of the switch packet.** The framework binds a queued
-  handover to the packet whose listener or callback was called last. A handover that the listener
-  of the switch packet queues itself, before it returns, is bound to the switch packet. A handover
-  that another thread queues on the event loop is refused when it runs after the connection has
-  gone on reading, which is the ordinary case once that listener has returned; it is accepted as
-  the handover of a later packet when it happens to run while the connection is paused behind
-  that packet, and that packet was then handled in the plaintext phase. Do not let a thread other
-  than the one the listener runs on queue the handover, unless the listener waits for it before it
-  returns.
+- **Making the handover from the listener of the switch packet.** A handover must be made by the
+  listener of the switch packet or queued by it before it returns (`execute`, `submit`,
+  `lazyExecute`, or a future listener notified before it returns). Handovers made by other threads
+  are not supported. Connex refuses them, except one queued at the moment another packet's listener
+  is running, which Connex cannot tell apart from that listener's own handover and binds to that
+  packet. In an offloaded phase, a listener that needs an asynchronous result waits for it and
+  queues the handover before it returns.
 - **Delivery after close, and listeners that never return.** A phase declared with
   `PhaseAttributes.withDeliveryAfterClose(true)` keeps the packets that wait for its listener, and
   the connection with them, in memory after the connection has ended, until the offload thread has
@@ -309,9 +311,8 @@ These are documented behavior rather than vulnerabilities:
 - **Plaintext handled around a TLS handler you installed without `CryptoInstaller`.** The framework
   binds a handover to a packet only where it makes the handover. The cases are listed under *What
   is on you*.
-- **A packet handled ahead of a handover that a thread other than the listener's queued.** The
-  framework binds such a handover to the packet handled last when it runs, or refuses it; which
-  packet the application meant is not known to it. See *What is on you*.
+- **A handover made by a thread other than the one the listener of the switch packet runs on.** It
+  is not supported; see *What is on you*.
 - **A vulnerability in Netty, the JDK's TLS stack, or a `TrustManager` you supplied.** Report those
   to their own projects; if a version floor here would have prevented it, that part *is* ours.
 
