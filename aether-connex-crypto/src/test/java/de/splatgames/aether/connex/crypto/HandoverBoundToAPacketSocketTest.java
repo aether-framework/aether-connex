@@ -39,6 +39,7 @@ import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.Promise;
+import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -53,11 +54,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,6 +109,10 @@ class HandoverBoundToAPacketSocketTest {
     private static TlsCryptoStage acceptorTls;
 
     private EventLoopGroup loops;
+
+    // Set by the cases in which the handover is not the business of the listener of the switch
+    // packet: the listener of HELLO to install in place of the one that switches.
+    private Function<Channel, HelloListener> bystander;
 
     @BeforeAll
     static void issueACertificate() throws Exception {
@@ -314,6 +321,150 @@ class HandoverBoundToAPacketSocketTest {
         }
     }
 
+    static Stream<Arguments> transportsAndModes() {
+        return Stream.of(Transport.values())
+                .flatMap(transport -> Stream.of(DispatchMode.values()).map(mode -> Arguments.of(transport, mode)));
+    }
+
+    /**
+     * The listener of the switch packet returns and queues nothing. Another thread queues the
+     * handover later, after the listener of a later packet has returned, while the connection is
+     * still paused behind that packet. The handover is refused: it was queued after that listener
+     * returned, so it runs behind the end of that packet's pause.
+     */
+    @ParameterizedTest(name = "{0}, hello {1}")
+    @MethodSource("transportsAndModes")
+    void aHandoverQueuedAfterTheListenerOfALaterPacketReturnedIsRefused(final @NotNull Transport transport,
+                                                                        final @NotNull DispatchMode mode)
+            throws Exception {
+        startTheLoops(transport);
+        final AtomicReference<Runnable> callback = new AtomicReference<>();
+        final Way way = Way.ANOTHER_THREAD_QUEUES_IT_AFTER_THE_LISTENER_RETURNED;
+        final ConnexChannel connex = ConnexChannel.forProtocol(protocol(mode, way, callback),
+                PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
+        try {
+            for (int trial = 0; trial < TRIALS; trial++) {
+                final List<String> handled = new CopyOnWriteArrayList<>();
+                final CountDownLatch switchHandled = new CountDownLatch(1);
+                final CountDownLatch theLoopIsHeld = new CountDownLatch(1);
+                final CountDownLatch theHandoverIsQueued = new CountDownLatch(1);
+                this.bystander = channel -> packet -> {
+                    handled.add(packet.name());
+                    if ("switch".equals(packet.name())) {
+                        switchHandled.countDown();
+                    } else {
+                        // Keeps the event loop from running what is queued behind this task until
+                        // the test has queued the handover there.
+                        channel.eventLoop().execute(() -> {
+                            theLoopIsHeld.countDown();
+                            await(theHandoverIsQueued);
+                        });
+                    }
+                };
+                final Ends ends = connect(connex, transport, way, Read.THE_SAME_WRITE, callback);
+                try {
+                    ends.peer().writeAndFlush(Unpooled.wrappedBuffer(framed(HELLO_ID, "switch"))).sync();
+                    await(switchHandled);
+                    awaitReadingAgain(ends.acceptor());
+                    ends.peer().writeAndFlush(Unpooled.wrappedBuffer(framed(HELLO_ID, "later"))).sync();
+                    await(theLoopIsHeld);
+                    // The listener of the later packet has returned once the end of its pause waits
+                    // on the event loop, behind the task that holds the loop.
+                    awaitATaskWaitingOn(ends.acceptor());
+                    ends.acceptor().eventLoop().execute(ends.handover());
+                    theHandoverIsQueued.countDown();
+
+                    assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("the handover went ahead").isFalse();
+                    assertThat(ends.acceptor().closeFuture().await(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("the connection ends").isTrue();
+                    assertThat(ends.failures()).as("what the pipeline was told")
+                            .anySatisfy(failure -> assertThat(failure).contains("AC3006"));
+                    assertThat(handled).containsExactly("switch", "later");
+                } finally {
+                    ends.close();
+                }
+            }
+        } finally {
+            connex.shutdownOffloadedDelivery().await(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    /**
+     * What a handover of another thread is bound to. The listener of the switch packet returns and
+     * queues nothing; another thread queues the handover while the listener of a later packet is
+     * running. Nothing tells that handover from one the running listener queued itself, so it is the
+     * handover of the later packet: it goes ahead, and the later packet was handled in the clear.
+     * An application must not let another thread queue the handover.
+     */
+    @ParameterizedTest(name = "{0}, hello {1}")
+    @MethodSource("transportsAndModes")
+    void aHandoverAnotherThreadQueuesWhileALaterListenerRunsIsBoundToThatPacket(
+            final @NotNull Transport transport, final @NotNull DispatchMode mode) throws Exception {
+        startTheLoops(transport);
+        final AtomicReference<Runnable> callback = new AtomicReference<>();
+        final Way way = Way.ANOTHER_THREAD_QUEUES_IT_AFTER_THE_LISTENER_RETURNED;
+        final ConnexChannel connex = ConnexChannel.forProtocol(protocol(mode, way, callback),
+                PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
+        try {
+            for (int trial = 0; trial < TRIALS; trial++) {
+                final List<String> handled = new CopyOnWriteArrayList<>();
+                final CountDownLatch switchHandled = new CountDownLatch(1);
+                final CountDownLatch theListenerRuns = new CountDownLatch(1);
+                final CountDownLatch theHandoverIsQueued = new CountDownLatch(1);
+                this.bystander = channel -> packet -> {
+                    handled.add(packet.name());
+                    if ("switch".equals(packet.name())) {
+                        switchHandled.countDown();
+                    } else {
+                        theListenerRuns.countDown();
+                        await(theHandoverIsQueued);
+                    }
+                };
+                final Ends ends = connect(connex, transport, way, Read.THE_SAME_WRITE, callback);
+                try {
+                    ends.peer().writeAndFlush(Unpooled.wrappedBuffer(framed(HELLO_ID, "switch"))).sync();
+                    await(switchHandled);
+                    awaitReadingAgain(ends.acceptor());
+                    ends.peer().writeAndFlush(Unpooled.wrappedBuffer(framed(HELLO_ID, "later"))).sync();
+                    await(theListenerRuns);
+                    ends.acceptor().eventLoop().execute(ends.handover());
+                    theHandoverIsQueued.countDown();
+
+                    assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("the handover went ahead, failures: %s", ends.failures()).isTrue();
+                    assertThat(handled).containsExactly("switch", "later");
+                } finally {
+                    ends.close();
+                }
+            }
+        } finally {
+            connex.shutdownOffloadedDelivery().await(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void await(final @NotNull CountDownLatch latch) {
+        try {
+            if (!latch.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Waited " + WAIT_SECONDS + " seconds in vain.");
+            }
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting.", interrupted);
+        }
+    }
+
+    // Returns once a task waits on the acceptor's event loop. The loop is held by a task of the
+    // test meanwhile, so the count only grows.
+    private static void awaitATaskWaitingOn(final @NotNull Channel acceptor) {
+        final SingleThreadEventExecutor loop = (SingleThreadEventExecutor) acceptor.eventLoop();
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (loop.pendingTasks() == 0) {
+            assertThat(System.nanoTime()).as("the end of the pause is queued").isLessThan(until);
+            Thread.onSpinWait();
+        }
+    }
+
     private void startTheLoops(final @NotNull Transport transport) {
         if (transport == Transport.EPOLL) {
             Epoll.ensureAvailability();
@@ -362,6 +513,7 @@ class HandoverBoundToAPacketSocketTest {
         final CompletableFuture<Runnable> handover = new CompletableFuture<>();
         final AtomicReference<Promise<Void>> later = new AtomicReference<>();
         final boolean sockets = transport != Transport.LOCAL;
+        final Function<Channel, HelloListener> bystanding = this.bystander;
         final ServerBootstrap acceptor = new ServerBootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollServerSocketChannel.class
                         : sockets ? NioServerSocketChannel.class : LocalServerChannel.class)
@@ -369,6 +521,9 @@ class HandoverBoundToAPacketSocketTest {
                     @Override
                     protected void initChannel(final Channel channel) {
                         final Connection installed = connex.install(channel, (phase, connection) -> {
+                            if (HELLO.equals(phase) && bystanding != null) {
+                                return bystanding.apply(channel);
+                            }
                             if (HELLO.equals(phase)) {
                                 return new Switching(channel, connection, way, clear, handoverRan,
                                         listenerReturned, later);

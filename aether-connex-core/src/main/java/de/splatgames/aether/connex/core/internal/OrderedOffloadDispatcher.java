@@ -798,6 +798,14 @@ public final class OrderedOffloadDispatcher {
         private volatile Turn turn = new Turn(this);
 
         /**
+         * The place of the packet this connection paused for when it handed the packet over, until
+         * the event loop has run the task the offload thread queues when it takes the packet to call
+         * its listener. Written and read by the event loop; cleared by whichever thread ends the
+         * connection.
+         */
+        private volatile @Nullable Waiting<?> awaited;
+
+        /**
          * The offload thread of this connection, known from the first step handed over.
          */
         private volatile @Nullable EventExecutor thread;
@@ -864,6 +872,44 @@ public final class OrderedOffloadDispatcher {
             return place.claim();
         }
 
+        /**
+         * Records, on the event loop and before the place is handed to the offload thread, that the
+         * connection pauses behind the packet in this place. Until
+         * {@link #theListenerWasEntered(Waiting)} is called for it, {@link #awaitsTheListener()}
+         * answers {@code true}.
+         *
+         * @param place the place of the packet the connection pauses behind
+         * @since 0.1.3
+         */
+        public void awaitTheListenerOf(final @NotNull Waiting<?> place) {
+            this.awaited = place;
+        }
+
+        /**
+         * Records that the listener of the packet in this place has been entered. Called on the
+         * event loop, by a task the offload thread queued there when it took the packet: what the
+         * event loop ran before that task was queued before the listener was entered.
+         *
+         * @param place the place whose packet was taken
+         * @since 0.1.3
+         */
+        public void theListenerWasEntered(final @NotNull Waiting<?> place) {
+            if (this.awaited == place) {
+                this.awaited = null;
+            }
+        }
+
+        /**
+         * Answers whether the connection paused behind a packet whose listener has not been entered
+         * yet: the packet still waits for the offload thread. A task the event loop runs meanwhile
+         * was not queued by that listener.
+         *
+         * @return {@code true} between the hand-over of such a packet and the task queued at its take
+         * @since 0.1.3
+         */
+        public boolean awaitsTheListener() {
+            return this.awaited != null;
+        }
 
         /**
          * Takes a place and the bytes for a packet that was {@linkplain #reclaim(Reclaimer)
@@ -946,6 +992,8 @@ public final class OrderedOffloadDispatcher {
          */
         public void reclaim(final @NotNull Reclaimer reclaimer) {
             final int request = this.suspendedBy;
+            // Whatever was awaited is taken back with the rest or is with its listener already.
+            this.awaited = null;
             for (Waiting<?> place = this.oldest; place != null; place = place.next) {
                 final Object packet = place.claim();
                 if (packet != null) {
@@ -1087,6 +1135,7 @@ public final class OrderedOffloadDispatcher {
          */
         public void end() {
             this.ended = true;
+            this.awaited = null;
             for (Waiting<?> place = this.oldest; place != null; place = place.next) {
                 if (!place.keptAfterTheEnd) {
                     place.claim();

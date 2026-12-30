@@ -120,20 +120,17 @@ import java.util.regex.Pattern;
  * <p>A call made after the read that carried the handover's own packet depends on the phase. In a
  * plaintext phase with a declared transition into an encrypted phase, a call made by the listener of
  * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
- * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
+ * {@code lazyExecute} on the event loop, or in a future
  * listener notified on the event loop by then, finds every frame the peer sent behind that packet
  * held back and undelivered, and refuses them. The phase that counts is the one the connection is in
  * when the listener of the switch packet has returned: the phase that packet arrived in, or one its
- * listener entered before it returned. Every call made from a task after the read - a queued one,
- * and one made later from a callback, a task queued with {@code schedule}, another thread or a future
- * listener notified afterwards, in any phase - also reads how many frames came out of the most recent read
- * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
- * else, more than one is a peer that coalesced, and the connection is refused with the same code.
- * For a covered call that read is the one that carried the switch packet, because reading is paused
- * until the call has run. For a late call the extra packets have reached the application in the
- * clear, so the refusal comes after the fact; and if a later read with a single frame arrived before
- * the late call, it goes ahead, even though the packets behind the switch packet were delivered in
- * the clear, as in 0.1.1.
+ * listener entered before it returned. A call made from a task within the pause of its packet also
+ * reads how many frames came out of the read that carried the switch packet: one is a peer that
+ * sent the packet the handover is bound to and nothing else, more than one is a peer that coalesced,
+ * and the connection is refused with the same code. A call made later - from a callback, a task
+ * queued with {@code schedule} or {@code executeAfterEventLoopIteration}, another thread or a future
+ * listener notified afterwards - and a call a task makes in a plaintext phase without that
+ * transition are bound to no packet and refused with the same code, whatever the peer sent.
  *
  * <h2>Uninstalling, and the frame that was half-way through</h2>
  *
@@ -1205,10 +1202,19 @@ public final class ConnexChannel {
      * the peer sent after the switch
      * packet is then still held back when this method runs - whether it is called during the read,
      * from the listener of the switch packet itself, or from a task that listener queued before it
-     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
-     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future
-     * that is notified on the event loop before it returned. Any such frame refuses the channel as
-     * above, TLS handler or not, and the held frames are discarded undelivered.
+     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, or in
+     * a listener of a future that is notified on the event loop before it returned. Any such frame
+     * refuses the channel as above, TLS handler or not, and the held frames are discarded
+     * undelivered.
+     *
+     * <p>The window of a packet is the call of its listener, told by the order of the event loop's
+     * queue. It ends with a task queued the moment the listener returned, so whatever is queued
+     * later runs outside it, also while the connection has paused behind a later packet; a task
+     * queued with {@code SingleThreadEventLoop.executeAfterEventLoopIteration} runs behind that task
+     * as well. A task that already waited on the event loop when the listener was called, or when
+     * the listener of an offloaded phase was entered, is outside it too. A task that another thread
+     * queues while the listener of a packet runs cannot be told from one that listener queued, and
+     * belongs to that packet.
      *
      * <p>A call made outside that window is bound to no packet: one from a callback that runs after
      * the listener returned, from a task queued with {@code schedule}, from another thread, or from a

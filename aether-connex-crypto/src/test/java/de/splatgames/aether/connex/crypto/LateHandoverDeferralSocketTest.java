@@ -153,7 +153,7 @@ class LateHandoverDeferralSocketTest {
         EXECUTE(true),
         SUBMIT(true),
         LAZY_EXECUTE(true),
-        AFTER_ITERATION(true),
+        AFTER_ITERATION(false),
         FUTURE_LISTENER_ON_THE_LOOP(true),
         SCHEDULE_ZERO(false),
         SCHEDULE_ONE_MILLISECOND(false),

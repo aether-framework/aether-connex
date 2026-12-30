@@ -7,7 +7,6 @@ import de.splatgames.aether.connex.api.protocol.SecurityLevel;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.SingleThreadEventLoop;
 import io.netty.util.concurrent.EventExecutor;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
@@ -81,16 +80,17 @@ import java.util.Objects;
  * turned it off, so an application that turned reading off itself is not overruled.
  *
  * <p>What counts as queued is a task added with {@code execute}, {@code submit} or
- * {@code lazyExecute}, or with {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, and a
- * listener of a future notified on the event loop before the listener returned: the resume is
- * queued with {@code execute} and, while anything else waits, again as a tail task, so it runs
- * behind all of them. A task added with {@code schedule}, a handover from a callback after the
- * listener returned, from another thread, or from a future listener notified later comes after the
- * resume, which has passed the held frames on as plaintext. Such a handover finds no pause
- * outstanding, and that is what tells it from one the listener queued: it is refused with
- * {@code AC3006} whatever the peer sent. A handover made from a task while a pause is outstanding is
- * also judged by the count of frames of the read that carried the switch packet, so it refuses
- * frames the peer bundled ahead of the switch packet.
+ * {@code lazyExecute} before the listener returned, and a listener of a future notified on the event
+ * loop before the listener returned: the resume is queued with {@code execute} the moment the
+ * listener has returned, so it runs behind all of them and ahead of everything queued later. A task
+ * added with {@code schedule} or with {@code SingleThreadEventLoop.executeAfterEventLoopIteration},
+ * a handover from a callback after the listener returned, from another thread, or from a future
+ * listener notified later comes after the resume, which has released the pause of that packet. That
+ * is what tells such a handover from one the listener queued: it is refused with {@code AC3006}
+ * whatever the peer sent, also when the connection has paused behind a later packet by then. A
+ * handover made from a task within the pause of its packet is also judged by the count of frames of
+ * the read that carried the switch packet, so it refuses frames the peer bundled ahead of the switch
+ * packet.
  * The documented route queues it from the listener itself, before it returns.
  *
  * <h2>Thread safety</h2>
@@ -195,37 +195,23 @@ final class ReadPause {
     /**
      * Queues the given step on the event loop, from the offload thread or from the event loop itself,
      * once the listener of a packet that paused has returned. Queued after whatever that listener
-     * queued itself with {@code execute}, {@code submit}, {@code lazyExecute} or
-     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, so a handover it queued that way
-     * has run by the time the step does; on the event loop it runs as a task of its own, never
-     * inline. A task the listener scheduled with {@code schedule} is not waited for.
+     * queued itself with {@code execute}, {@code submit} or {@code lazyExecute}, so a handover it
+     * queued that way has run by the time the step does; on the event loop it runs as a task of its
+     * own, never inline. A task the listener scheduled with {@code schedule} or added with
+     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration} is not waited for, and neither is
+     * a task anybody queues after the listener returned.
      *
      * @param ctx  the dispatcher's context
      * @param step what to run on the event loop, which calls {@link #release()} first
      */
     void resumeLater(final @NotNull ChannelHandlerContext ctx, final @NotNull Runnable step) {
         try {
-            final EventExecutor loop = ctx.executor();
-            if (loop instanceof final SingleThreadEventLoop single) {
-                // Queued with execute first, so it runs behind every task queued with execute before
-                // it - a handover among them - even when the loop's time budget cuts its task queue
-                // short. When it runs and the loop has nothing else waiting, in its task queue or among
-                // its tail tasks, everything queued before it has run and the step runs at once: on
-                // the loop's own thread the count only grows behind its back, so zero is exact. Else
-                // it is queued again as a tail task, so it also runs behind every tail task queued
-                // before it, which the loop runs only after its task queue. Either way it runs before
-                // the loop reads the socket again, and a listener that queues a task for every packet
-                // does not cost a pass of the loop for each one.
-                loop.execute(() -> {
-                    if (single.pendingTasks() == 0) {
-                        step.run();
-                    } else {
-                        single.executeAfterEventLoopIteration(step);
-                    }
-                });
-            } else {
-                loop.execute(step);
-            }
+            // Queued with execute and nothing more: it runs behind every task queued with execute,
+            // submit or lazyExecute before it - a handover among them - and ahead of every task
+            // queued after it. That order is what binds a queued handover to the packet whose
+            // listener has just returned: a task that is queued later, becomes due later or is a
+            // tail task runs behind this step and finds the pause released.
+            ctx.executor().execute(step);
         } catch (final RuntimeException theLoopIsGone) {
             // The event loop has stopped, and the channel with it: there is nothing left to resume.
         }

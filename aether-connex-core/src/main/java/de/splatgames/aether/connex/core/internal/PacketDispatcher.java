@@ -534,6 +534,18 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private boolean dispatchedAFrame;
 
     /**
+     * Whether a task this dispatcher queued behind what waited on the event loop before a listener
+     * call has not run yet, see {@link #fenceOffWhatWaitsOnTheLoop(ChannelHandlerContext)}.
+     */
+    private boolean fencePending;
+
+    /**
+     * Whether the protocol declares a plaintext phase with a transition into an encrypted phase, so
+     * that a handover can be queued behind a packet at all. Without one, nothing is fenced off.
+     */
+    private final boolean aPhaseHoldsBack;
+
+    /**
      * The moves into a phase that holds frames back that other threads have asked for and the event
      * loop has not made yet. Written by any thread, read by the event loop before it passes a frame
      * on. See {@link #aMoveWasAskedFor()}.
@@ -699,6 +711,11 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.direction = direction;
         this.offload = offload;
         this.backlog = backlog;
+        boolean aPhaseHoldsBack = false;
+        for (final PhaseId declared : protocol.phases()) {
+            aPhaseHoldsBack |= ReadPause.pausesReads(protocol, declared, protocol.attributes(declared));
+        }
+        this.aPhaseHoldsBack = aPhaseHoldsBack;
         enterPhase(initialPhase);
     }
 
@@ -973,11 +990,39 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * <p>Outside that window a handover made from a task cannot be bound to a packet: whatever the
      * peer sent since the packet it was meant for has been read and handled.
      *
-     * @return {@code true} while a pause of this connection has not been released
+     * <p>The window is the listener call of that packet, told by the order of the event loop's
+     * queue: it ends with a task queued the moment the listener returned, so a task queued later
+     * runs outside it, also while a later packet is paused for. It has not begun while tasks queued
+     * before the listener was called are still ahead on the event loop, nor while a packet handed
+     * to the offload thread has not been taken by it.
+     *
+     * @return {@code true} while a pause of this connection has not been released and what the event
+     *         loop runs was queued during the listener call of the packet paused for
      * @since 0.1.3
      */
     public boolean isInsideTheWindowOfAPacket() {
-        return this.readPause.isHolding();
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+        return this.readPause.isHolding() && !this.fencePending
+                && (connectionBacklog == null || !connectionBacklog.awaitsTheListener());
+    }
+
+    // Puts a task behind everything that waits on the event loop now, before a listener or a callback
+    // is called there for a packet read in the clear. Until that task has run, what the loop runs was
+    // queued before the call and so not by it; a handover among it is bound to no packet.
+    private void fenceOffWhatWaitsOnTheLoop(final @NotNull ChannelHandlerContext ctx) {
+        if (!this.aPhaseHoldsBack || this.fencePending || !readsInTheClear()) {
+            return;
+        }
+        final EventExecutor loop = ctx.executor();
+        if (ReadPause.waitingTasks(loop) == 0) {
+            return;
+        }
+        this.fencePending = true;
+        try {
+            loop.execute(() -> this.fencePending = false);
+        } catch (final RuntimeException theLoopIsGone) {
+            // Nothing runs on it any more, a handover included.
+        }
     }
 
     /**
@@ -1504,6 +1549,9 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                     this.table.codec(dispatchPhaseIndex, this.direction, packetId);
             if (codec == null) {
                 final boolean callsBack = dispatchPolicy instanceof UnexpectedPacketPolicy.Custom;
+                if (callsBack) {
+                    fenceOffWhatWaitsOnTheLoop(ctx);
+                }
                 final int waitingBefore = callsBack && pausesReadsForThisFrame
                         ? ReadPause.waitingTasks(ctx.executor()) : 0;
                 try {
@@ -1549,6 +1597,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                         packetId, frameBytes, queueLimitOfThisFrame, deliverAfterCloseOfThisFrame,
                         pausesReadsBehindThisFrame);
             } else {
+                fenceOffWhatWaitsOnTheLoop(ctx);
                 final int waitingBefore = pausesReadsForThisFrame ? ReadPause.waitingTasks(ctx.executor()) : 0;
                 try {
                     deliver(packet, dispatchListener);
@@ -1704,6 +1753,11 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final OffloadedPacket place =
                 new OffloadedPacket(ctx, packet, dispatchListener, frameBytes, deliverAfterClose, pauseReads);
         connectionBacklog.park(place);
+        if (pauseReads) {
+            // Until the offload thread takes the packet, what the event loop runs was not queued by
+            // its listener.
+            connectionBacklog.awaitTheListenerOf(place);
+        }
         try {
             connectionBacklog.execute(offloadTo, place);
         } catch (final Throwable theExecutorWouldNotTakeIt) {
@@ -1855,7 +1909,18 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             // A dispatcher that hands over has a backlog, see the constructor.
             final OrderedOffloadDispatcher.Backlog connectionBacklog =
                     Objects.requireNonNull(PacketDispatcher.this.backlog, "backlog");
-            deliverOffLoop(this.ctx, connectionBacklog.take(this), this.listener, this.frameBytes,
+            final Packet<?> packet = connectionBacklog.take(this);
+            if (packet != null && this.pausedReads) {
+                // Queued before the listener is called: what the event loop runs ahead of this task
+                // was queued before the listener was entered, and what the listener queues comes
+                // behind it.
+                try {
+                    this.ctx.executor().execute(() -> connectionBacklog.theListenerWasEntered(this));
+                } catch (final RuntimeException theLoopIsGone) {
+                    // Nothing runs on it any more, a handover included.
+                }
+            }
+            deliverOffLoop(this.ctx, packet, this.listener, this.frameBytes,
                     isKeptAfterTheEnd(), this.pausedReads);
         }
     }

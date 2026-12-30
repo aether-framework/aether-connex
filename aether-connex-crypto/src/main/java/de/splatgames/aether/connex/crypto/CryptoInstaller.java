@@ -113,12 +113,13 @@ import java.util.Objects;
  * found at the handover is refused the same way and discarded undelivered, TLS handler or not. That
  * covers a handover made by a listener on the event loop itself, and, in either dispatch mode, one
  * the listener of the switch packet queued before it returned with {@code execute}, {@code submit}
- * or {@code lazyExecute} on the event loop, with
- * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future that
+ * or {@code lazyExecute} on the event loop, or in a listener of a future that
  * is notified on the event loop before it returned. The callback of
  * {@code UnexpectedPacketPolicy.custom} counts as a listener on the event loop for this. A handover
- * made later - from a callback after that listener returned, a task queued with {@code schedule},
- * another thread, a future listener notified afterwards - is bound to no packet: what was read in
+ * made later - from a callback after that listener returned, a task queued with {@code schedule}
+ * or with {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, another thread, a future
+ * listener notified afterwards - is bound to no packet, also when it runs while the connection has
+ * paused behind a later packet: what was read in
  * between was handled in the clear before anything said a handover would come. Since 0.1.3 it is
  * refused with {@code AC3006} whether or not the peer sent anything, where 0.1.2 refused it only when
  * the most recent read that produced a frame had produced more than one. A handover made from a task
