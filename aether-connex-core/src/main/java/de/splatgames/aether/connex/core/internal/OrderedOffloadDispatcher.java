@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
@@ -725,6 +726,12 @@ public final class OrderedOffloadDispatcher {
     public static final class Backlog {
 
         /**
+         * Ends a suspension only if it is still the one a reclaim started under, in one step.
+         */
+        private static final AtomicIntegerFieldUpdater<Backlog> SUSPENDED_BY =
+                AtomicIntegerFieldUpdater.newUpdater(Backlog.class, "suspendedBy");
+
+        /**
          * How many packets this connection has handed over and not yet had handled.
          *
          * <p>An atomic rather than a plain field because the two threads one connection has both
@@ -766,10 +773,17 @@ public final class OrderedOffloadDispatcher {
         private volatile @Nullable Waiting<?> oldest;
 
         /**
-         * Whether the tasks of this connection leave their packets in place, see {@link #suspend()}.
-         * Written by the offload thread and by the event loop, read by both.
+         * Whether the tasks of this connection leave their packets in place, see {@link #suspend()}:
+         * zero while they do not, and otherwise the number of the request that asked for it, so that a
+         * {@link #reclaim(Reclaimer)} ends only the request it started under and not one that arrived
+         * while it walked. Written by the offload thread and by the event loop, read by both.
          */
-        private volatile boolean suspended;
+        private volatile int suspendedBy;
+
+        /**
+         * How many times {@link #suspend()} was called. Read and written by the offload thread alone.
+         */
+        private int suspensions;
 
         /**
          * Creates an empty backlog for one connection.
@@ -820,7 +834,7 @@ public final class OrderedOffloadDispatcher {
          * @since 0.1.3
          */
         public <T> @Nullable T take(final @NotNull Waiting<T> place) {
-            if (this.suspended) {
+            if (this.suspendedBy != 0) {
                 // Left where it is, and oldest with it, so that the event loop finds it: see suspend().
                 return null;
             }
@@ -857,22 +871,44 @@ public final class OrderedOffloadDispatcher {
          * @since 0.1.3
          */
         public void suspend() {
-            this.suspended = true;
+            int request = ++this.suspensions;
+            if (request == 0) {
+                request = ++this.suspensions;
+            }
+            this.suspendedBy = request;
         }
 
         /**
-         * Returns whether {@link #suspend()} was called and nothing has been reclaimed since.
+         * Takes a {@link #suspend()} back, on the offload thread that asked for it: the tasks of this
+         * connection take their packets again.
+         *
+         * <p>For a listener call that finds, after it suspended, that the connection has closed
+         * underneath. The event loop has then already been through the end of the connection, or is
+         * about to see the suspension there; nothing will make the move the listener asked for, and
+         * without this the packets a phase keeps for delivery after close would wait for a reclaim
+         * that never comes.
+         *
+         * @since 0.1.3
+         */
+        public void resume() {
+            this.suspendedBy = 0;
+        }
+
+        /**
+         * Returns whether {@link #suspend()} was called and that request has neither been reclaimed
+         * nor taken back since.
          *
          * @return {@code true} while waiting packets are left in their places
          * @since 0.1.3
          */
         public boolean isSuspended() {
-            return this.suspended;
+            return this.suspendedBy != 0;
         }
 
         /**
          * Takes every packet that still waits out of its place and hands it to the caller, oldest
-         * first, and lets later packets be taken by their tasks again.
+         * first, and lets later packets be taken by their tasks again, unless {@link #suspend()} was
+         * called while this walked: that request stays, for the reclaim of the move it asked for.
          *
          * <p>Called on the connection's event loop, which is also the only thread that parks, so
          * nothing is added while this walks. The offload thread may take from a place at the same
@@ -884,13 +920,18 @@ public final class OrderedOffloadDispatcher {
          * @since 0.1.3
          */
         public void reclaim(final @NotNull Reclaimer reclaimer) {
+            final int request = this.suspendedBy;
             for (Waiting<?> place = this.oldest; place != null; place = place.next) {
                 final Object packet = place.claim();
                 if (packet != null) {
                     reclaimer.reclaimed(place, packet);
                 }
             }
-            this.suspended = false;
+            // Only the request this walk started under. A listener that suspended while it ran asked
+            // for another move, and its packets stay in place for the reclaim of that move.
+            if (request != 0) {
+                SUSPENDED_BY.compareAndSet(this, request, 0);
+            }
         }
 
         /**

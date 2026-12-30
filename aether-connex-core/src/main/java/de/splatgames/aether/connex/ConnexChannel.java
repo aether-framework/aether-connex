@@ -2366,7 +2366,8 @@ public final class ConnexChannel {
          * offload thread would hand those packets to the listener of the phase being left as soon as
          * this call returns, in the clear and ahead of the handover. Only the offload thread itself
          * does this, because only there is it certain that no such packet is being handed over at
-         * this moment.
+         * this moment. A call made by any other thread keeps nothing back, also when the listener on
+         * the offload thread waits for it: that case is documented as not covered.
          *
          * @param next the phase asked for
          */
@@ -2376,6 +2377,13 @@ public final class ConnexChannel {
             if (offloadThread != null && waiting != null && offloadThread.inEventLoop()
                     && PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
                 waiting.suspend();
+                if (!this.channel.isOpen()) {
+                    // Closed underneath: nothing will make the move, and the end of the connection
+                    // may already have been handled on the event loop, so nothing would take the
+                    // suspension away. A channel is closed before that end is announced, so either
+                    // this sees it closed or the event loop sees the suspension.
+                    waiting.resume();
+                }
             }
         }
 
