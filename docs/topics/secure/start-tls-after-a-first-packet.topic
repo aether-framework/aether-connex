@@ -72,6 +72,7 @@
             packet, and the switch ends the connection with <code>AC3006</code>. This needs the next phase declared
             <code>ENCRYPTED</code>, and the connection in the phase before it when the listener returns. If another clear
             phase comes first, enter the phase before the encrypted one in the listener, not in the queued task.
+            In an offloaded phase, call <code>requestPhase</code> in the listener and queue the switch after it.
             Queued before it returns, these count:</p>
         <list>
             <li><code>execute</code>, <code>submit</code> or <code>lazyExecute</code> on the event loop</li>
