@@ -72,8 +72,7 @@
             packet, and the switch ends the connection with <code>AC3006</code>. This needs the next phase declared
             <code>ENCRYPTED</code>, and the connection in the phase before it when the listener returns. If another clear
             phase comes first, enter the phase before the encrypted one in the listener, not in the queued task.
-            In an offloaded phase, call <code>requestPhase</code> in the listener itself and queue the switch after it.
-            A <code>requestPhase</code> that another thread calls does not count, also when the listener waits for it.
+            In an offloaded phase, call <code>requestPhase</code> in the listener and queue the switch after it.
             Queued before it returns, these count:</p>
         <list>
             <li><code>execute</code>, <code>submit</code> or <code>lazyExecute</code> on the event loop</li>
@@ -81,11 +80,12 @@
             <li>a future listener run on the event loop by then</li>
         </list>
         <p>A callback, a <code>schedule</code> task or another thread is too late, so an offloaded phase waits inside the
-            listener. Otherwise your listener gets later packets. <code>AC3006</code> follows only if the last read with
-            whole packets brought several; else the switch goes ahead. A queued switch also refuses packets ahead of the
-            switch packet in its read. A switch in the listener accepts them.</p>
-        <p>The callback of <code>UnexpectedPacketPolicy.custom</code> is not a listener. Connex holds nothing back for a
-            switch that this callback makes or queues, so make the switch in the listener of the switch packet.</p>
+            listener. A switch that comes too late ends the connection with <code>AC3006</code>, whatever the peer sent.
+            So does a queued switch in a phase that does not lead into a phase declared <code>ENCRYPTED</code>.
+            A queued switch also refuses packets ahead of the switch packet in its read. A switch in the listener
+            accepts them.</p>
+        <p>The callback of <code>UnexpectedPacketPolicy.custom</code> counts like a listener on the event loop: it can
+            make the switch or queue it.</p>
     </chapter>
     <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
         <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A

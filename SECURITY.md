@@ -56,57 +56,66 @@ forget.
 
 **Plaintext coalesced onto an encryption handover is refused.** A late handover binds its switch
 point to a packet. A peer that sends that packet and keeps sending puts the rest on the wire before
-anything is protecting the channel. In a plaintext phase with a declared transition into a phase
-declared `ENCRYPTED`, no packet the peer sent after the switch packet reaches a listener before the
-handover has run: those bytes go to the handler the handover installed, or the handover refuses them
-with `AC3006`, discards them undelivered and latches the framing layer into its refused state. The
-phase that must declare the transition is the one the connection is in when the listener of the
-switch packet returns: the phase the switch packet arrived in, or a phase that listener entered
-before it returned. A listener of an offloaded phase cannot enter a phase itself. It calls
-`requestPhase` or `sendAndRequestPhase` itself, on the offload thread it runs on, or has a task on
-the event loop enter the phase and waits for that task, and then queues the handover; packets of
-the phase being left that still wait for the offload thread are then taken back and judged like the
-frames held back. Not covered for such a listener: a `requestPhase` or `sendAndRequestPhase` that
-another thread calls, also when the listener waits for that call, as with an asynchronous callback
-or a future it waits for; and a task that enters the phase without the listener waiting for it.
-Packets behind the switch packet are then handled in the phase being left. This
-holds when a listener on the event loop makes the handover itself, and in either dispatch mode when
-the listener of the switch packet queues it before it returns with `execute`, `submit` or
-`lazyExecute` on the event loop, with `executeAfterEventLoopIteration`, or in a future listener
-notified on the event loop before it returns. A handover made later is not covered: one from a
-callback after that listener returned, from a task queued with `schedule`, from another thread, or
-from a future listener notified afterwards. Nor is a handover that the callback of
-`UnexpectedPacketPolicy.custom` makes or queues: that callback is not a listener, and nothing is
-held back behind the packet it was called for. Make the handover in the listener of the switch
-packet. Packets read in between are handled in the plaintext
-phase. Such a handover refuses the connection with `AC3006`, after those packets were delivered,
-only when the most recent read that produced a frame produced more than one. If a later read with a
-single frame arrives before the handover runs, the handover goes ahead, even though the packets
-behind the switch packet were delivered in the clear, as in 0.1.1. A queued handover
-also refuses packets the peer bundled ahead of the switch packet in the same read, as in
-0.1.1; only a handover made in the listener of the switch packet itself accepts them, whether that
-listener runs during the read or, because the packet was held back behind an earlier one, after it.
-In an offloaded phase, wait for
-the asynchronous result inside the listener and queue the handover before returning. The guarantee
-requires the `ENCRYPTED` declaration: where none of the declared transitions of the plaintext phase
-leads into a phase declared `ENCRYPTED`, nothing is held back, and every handover made after the
-read is judged only by that count of frames. The framework logs a warning with the code `AC3006`
-the first time a handover is made out of such a phase, once per protocol and phase. A task that
-first moves the connection out of such a phase into one with the declaration and then makes the
-handover is the same case: the switch packet was handled where nothing is held back. The framework
-logs the warning for it once per protocol and pair of phases; the listener of the switch packet has
-to enter the phase itself, before it returns. Leaving the
-framework with `uninstall` is no way to start TLS: an uninstall that finds Netty's `SslHandler`,
-`SniHandler` or `OptionalSslHandler` in front of the framing layer while bytes are still waiting or
-held back refuses the connection with `AC3006` rather than pass those bytes on behind it, unless
-the connection reads through TLS. It reads through TLS if a handover put the handler there, or if
-one of those three handlers was in front of the framing layer at the install and the first bytes
-the framing layer read reached it behind an `SslHandler` or a `SniHandler`. With an
-`OptionalSslHandler` at the install, that is a peer that started TLS; a peer that did not is read
-in the clear, and the uninstall refuses. Not refused are a connection that read through TLS at first and whose TLS
-handler was taken out and replaced later, a TLS handler added
-after the uninstall, and a TLS handler of the application's own: the bytes
-reach the handlers behind them in the clear. This is
+anything is protecting the channel. A handover made through `CryptoInstaller` in a phase that is
+read in the clear is therefore accepted only where it is bound to a packet, and then no packet the
+peer sent behind that packet reaches a listener: those bytes go to the handler the handover
+installed, or the handover refuses them with `AC3006`, discards them undelivered and latches the
+framing layer into its refused state. A handover is bound to a packet in three cases:
+
+- **It is made while the packet is handled on the event loop:** in the listener of the packet, in a
+  phase on the event loop, or in the callback of `UnexpectedPacketPolicy.custom` for it. What the
+  peer sent behind the packet has then not been passed on. This holds in every plaintext phase.
+- **It is queued on the event loop before that listener or callback returns, in a plaintext phase
+  with a declared transition into a phase declared `ENCRYPTED`:** with `execute`, `submit` or
+  `lazyExecute`, with `executeAfterEventLoopIteration`, or in a future listener notified on the
+  event loop before the listener returns. In such a phase the connection stops reading behind a
+  packet until the event loop has run what was queued for it, in either dispatch mode, and what
+  arrived meanwhile is held back. The phase that must declare the transition is the one the
+  connection is in when the listener returns: the phase the packet arrived in, or a phase the
+  listener entered or asked for before it returned. A listener of an offloaded phase cannot enter a
+  phase itself; it asks for it with `requestPhase` or `sendAndRequestPhase`. From the moment of such
+  a call for a phase with the declaration, whichever thread makes it, packets that still wait for
+  the offload thread are no longer handed to their listener and frames the event loop reads are
+  held back, until the move is made and the event loop has run what was queued behind it. The
+  packets taken back are judged like the frames held back.
+- **It is made before the connection has handled any packet.**
+
+Every other handover in a phase read in the clear is refused with `AC3006`, whether or not the peer
+sent anything behind the switch packet. That is a handover made after the listener returned without
+having queued it: from a callback, from a task queued with `schedule`, from another thread, or from
+a future listener notified later. It is also a handover that is queued, not made in the listener,
+in a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`,
+and one that a task makes after it moved the connection out of such a phase itself. Nothing is held
+back for such a handover, so what the peer sent before it was handled as packets of the plaintext
+phase; the connection is closed and does not go on into TLS behind them. The framework also logs a
+warning with the code `AC3006` the first time a handover is made out of a phase without the
+declaration, once per protocol and phase, and for the task once per protocol and pair of phases.
+In an offloaded phase, wait for an asynchronous result inside the listener and queue the handover
+before returning.
+
+A handover that is not made in a listener is bound to the packet whose listener or callback was
+called last. One that another thread queues, and that runs while the connection is paused behind a
+later packet, is the handover of that later packet: packets ahead of it were handled in the
+plaintext phase, and nothing the peer sent behind it is delivered. Which packet a thread that the
+framework does not run meant its handover for is known to the application alone; see *What is on
+you*.
+
+A queued handover also refuses packets the peer bundled ahead of the switch packet in the same
+read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
+whether that listener runs during the read or, because the packet was held back behind an earlier
+one, after it.
+
+Leaving the framework with `uninstall` is no way to start TLS: an uninstall that finds Netty's
+`SslHandler`, `SniHandler` or `OptionalSslHandler` in front of the framing layer while bytes are
+still waiting or held back refuses the connection with `AC3006` rather than pass those bytes on
+behind it, unless the connection reads through TLS. It reads through TLS if a handover put the
+handler there, or if one of those three handlers was in front of the framing layer at the install
+and the first bytes the framing layer read reached it behind an `SslHandler` or a `SniHandler`.
+With an `OptionalSslHandler` at the install, that is a peer that started TLS; a peer that did not
+is read in the clear, and the uninstall refuses. TLS that the application starts without
+`CryptoInstaller` is not covered by any of this; see *What is on you*.
+
+This is
 the family of attacks in which a third party appends its own commands ahead of the switch and has
 them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
 family, and CVE-2011-0411 before it.
@@ -144,6 +153,31 @@ them. A wrong error family is worse than a foreign type.
 - **`core.internal` is a promise plus a test, not a wall.** There is no `module-info.java`, so
   nothing at run time stops your code — or a dependency's — importing an internal type. That trade
   was made deliberately and is stated in the README.
+- **Starting TLS through `CryptoInstaller`.** The handover checks are made by the handover of
+  `CryptoInstaller`, and by nothing else. A TLS handler the application puts into the pipeline
+  itself is not a handover the framework is told of, so it cannot bind it to a packet: bytes that
+  arrived in the clear before that handler can reach the listeners, or the handlers behind the
+  framework's own, as though they had come through it. That holds for a TLS handler put in front
+  of the framing layer without `CryptoInstaller`, for one added after `ConnexChannel.uninstall`,
+  for a TLS handler of a type other than Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler`
+  in front of the framing layer at an `uninstall`, and for a connection that read through TLS at
+  first and whose TLS handler was taken out and replaced later.
+- **Queueing the handover from the listener of the switch packet.** The framework binds a queued
+  handover to the packet whose listener or callback was called last. A handover that the listener
+  of the switch packet queues itself, before it returns, is bound to the switch packet. A handover
+  that another thread queues on the event loop is refused when it runs after the connection has
+  gone on reading, which is the ordinary case once that listener has returned; it is accepted as
+  the handover of a later packet when it happens to run while the connection is paused behind
+  that packet, and that packet was then handled in the plaintext phase. Do not let a thread other
+  than the one the listener runs on queue the handover, unless the listener waits for it before it
+  returns.
+- **Delivery after close, and listeners that never return.** A phase declared with
+  `PhaseAttributes.withDeliveryAfterClose(true)` keeps the packets that wait for its listener, and
+  the connection with them, in memory after the connection has ended, until the offload thread has
+  handed them over. One connection keeps at most its offload queue limit this way; nothing bounds
+  the sum over the connections that come and go while the thread is busy. Do not declare it for a
+  phase that peers reach before they are authenticated. A listener of an offloaded phase that never
+  returns keeps its thread, and what waits for that thread, for good.
 - **Your own codecs.** A hand-written codec that reads without a bound is outside every guarantee
   above. `aether-connex-codec` gives you combinators that carry theirs.
 
@@ -272,12 +306,20 @@ These are documented behavior rather than vulnerabilities:
   says so.
 - **A peer being disconnected for sending a packet its phase does not register.** That is the
   default policy doing its job.
+- **Plaintext handled around a TLS handler you installed without `CryptoInstaller`.** The framework
+  binds a handover to a packet only where it makes the handover. The cases are listed under *What
+  is on you*.
+- **A packet handled ahead of a handover that a thread other than the listener's queued.** The
+  framework binds such a handover to the packet handled last when it runs, or refuses it; which
+  packet the application meant is not known to it. See *What is on you*.
 - **A vulnerability in Netty, the JDK's TLS stack, or a `TrustManager` you supplied.** Report those
   to their own projects; if a version floor here would have prevented it, that part *is* ours.
 
 A way to make a bounded read allocate past its maximum, to have a packet delivered in a phase that
-does not register it, to get plaintext coalesced onto a handover treated as decrypted, or to leak a
-buffer per frame **is** in scope.
+does not register it, to have a packet the peer sent behind the packet a handover through
+`CryptoInstaller` is bound to delivered to a listener or treated as decrypted, to have such a
+handover accepted where the section above says it is refused, or to leak a buffer per frame **is**
+in scope.
 
 ---
 

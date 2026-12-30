@@ -20,16 +20,23 @@ is documented below with the migration path it needs.
   they had come in a later read. They are now held back until the handover has run and refused undelivered with `AC3006`. The
   phase that must declare the transition is the one the connection is in when the listener of the switch packet returns; the
   handovers this covers and those that are not covered are listed under *Fixed* and in `SECURITY.md`. The same holds for a
-  listener of an offloaded phase that calls `requestPhase` or `sendAndRequestPhase` for that phase itself, on its offload
-  thread, or has the event loop enter the phase and waits: packets behind the switch packet that already waited for the
-  offload thread were handed to the listener of the phase being left, and are now taken back and refused with the frames held
-  back. A `requestPhase` or `sendAndRequestPhase` that another thread calls is not covered, also when the listener waits for
-  that call; nor is a task that enters the phase without the listener waiting for it.
+  listener of an offloaded phase that asks for that phase with `requestPhase` or `sendAndRequestPhase`, or has the event
+  loop enter the phase and waits: packets behind the switch packet that already waited for the offload thread were handed to
+  the listener of the phase being left, and are now taken back and refused with the frames held back. This holds whichever
+  thread makes the call, from the moment of the call.
+- A deferred TLS handover that no packet binds went ahead in 0.1.2 unless the most recent read that produced a frame had
+  produced more than one, although packets the peer sent behind the switch packet had been handled in the clear. That was a
+  handover made after the listener of the switch packet had returned without queueing it - from a callback, a task queued
+  with `schedule`, another thread or a future listener notified later -, a handover queued in a plaintext phase none of
+  whose declared transitions leads into an `ENCRYPTED` phase, and a handover made by a task that moved the connection out of
+  such a phase itself. Such a handover now refuses the connection with `AC3006`, whether or not the peer sent anything.
+  `SECURITY.md` lists where a handover is bound to a packet.
 - `ConnexChannel.uninstall` behind a TLS handler did not refuse bytes that arrived in the clear when an `OptionalSslHandler`
   was in front of the framing layer at the install and the peer started no TLS. They were passed on behind the TLS handler
   the application added later. The uninstall now refuses the connection with `AC3006` and discards them.
 - Packets of an offloaded phase that waited for their listener stayed in memory after their connection had ended, until the
-  offload thread reached them. They are now released when the connection ends.
+  offload thread reached them. They are now released when the connection ends, and so is everything else of the connection
+  that waited for the thread with them: its listener, its channel and the tasks of its packets.
 - Users of 0.1.2 and earlier should upgrade to 0.1.3.
 
 ### Fixed
@@ -43,10 +50,9 @@ is documented below with the migration path it needs.
   the packets of the phase being left that still wait for the offload thread are no longer handed to their listener ahead of
   a handover queued behind the move. They are taken back, reading stops until the event loop has run what the listener queued,
   and a handover refuses them with `AC3006` like frames held back. Before, they were delivered in the clear, and the handover
-  went ahead when they had come in a read of their own. This holds for a move the listener of the switch packet asked for
-  itself, on its offload thread, with `requestPhase` or `sendAndRequestPhase`, and for one it had the event loop make while it
-  waited. After a `requestPhase` or `sendAndRequestPhase` called by another thread, also one the listener waits for, the
-  offload thread can hand over the packets behind the switch packet before the move is made.
+  went ahead when they had come in a read of their own. This holds for a move asked for with `requestPhase` or
+  `sendAndRequestPhase` by any thread, from the moment of the call, and for one the listener had the event loop make while it
+  waited. A frame the event loop reads between such a call and the move, for a phase on the event loop, is held back as well.
 - A handover made in the listener of the switch packet is no longer refused with `AC3006` because of packets ahead of the
   switch packet in the same read when the switch packet itself had been held back. That happened when the listener of an
   earlier packet of the read queued a task on the event loop, or another thread queued one meanwhile, so the same bytes from
@@ -60,10 +66,30 @@ is documented below with the migration path it needs.
 - Packets of an offloaded phase that still wait when their connection ends are now released at that moment, unless the phase
   declared `withDeliveryAfterClose(true)`. Before, they were skipped but stayed in memory until the offload thread reached
   them, so a thread inside a long listener call kept up to one offload queue limit of packets for every connection that had
-  come and gone meanwhile. Which packets are skipped, and the order of those that are delivered, is unchanged.
+  come and gone meanwhile. Which packets are skipped is unchanged, and so is the order in which those of one connection are
+  delivered.
+- The tasks of those packets no longer stay in the queue of the offload thread until it reaches them. Each of them kept the
+  channel, the listener and the connection's state reachable, up to 8192 per connection, for every connection that had ended
+  behind a busy thread. A connection now has one entry in that queue, and once the connection has ended and nothing of it
+  is left to deliver, that entry holds nothing of it.
 
 ### Changed
 
+- A TLS handover through `CryptoInstaller` that is made from a task, in a phase read in the clear, after the connection has
+  handled a packet and while it is not paused behind one, now refuses the connection with `AC3006`. An application whose
+  listener returns and makes the handover later, or queues it in a phase without a declared transition into an `ENCRYPTED`
+  phase, has to queue the handover before the listener returns and declare the transition. In 0.1.2 such a handover went
+  ahead when the peer had sent nothing more.
+- The callback of `UnexpectedPacketPolicy.custom` counts as a listener on the event loop for a handover. In a plaintext phase
+  with a declared transition into an encrypted phase, the connection stops reading behind the packet the callback was called
+  for until the event loop has run what the callback queued.
+- A `requestPhase` or `sendAndRequestPhase` for a plaintext phase with a declared transition into an encrypted phase, called
+  from a thread that is neither the event loop nor the offload thread of the connection, now stops the connection's waiting
+  packets from being handed to their listener until the move is made, as a call on the offload thread does.
+- Packets of an offloaded phase reach the offload thread through one queue entry per connection. A thread that several
+  connections share handles the waiting packets of one connection, up to 8192 in a row, before it turns to the next
+  connection. Before, it handled the packets of all its connections in the order they had arrived. The order within a
+  connection is unchanged.
 - A packet whose listener moves the connection into a plaintext phase with a declared transition into an encrypted phase
   stops the connection from reading until the event loop has run what that listener queued, whether or not it queued
   anything. Further frames of the same read are held back meanwhile and then decoded in the phase entered.
