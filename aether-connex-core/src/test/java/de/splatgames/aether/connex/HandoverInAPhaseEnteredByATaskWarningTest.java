@@ -5,6 +5,7 @@ import de.splatgames.aether.connex.CumulationCheckTest.SwitchCodec;
 import de.splatgames.aether.connex.CumulationCheckTest.SwitchListener;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
 import de.splatgames.aether.connex.api.protocol.PhaseId;
@@ -21,9 +22,11 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * A handover made by a task that first moves the connection into the plaintext phase with the
@@ -51,16 +54,22 @@ class HandoverInAPhaseEnteredByATaskWarningTest {
         final Protocol protocol = protocol(hello, login);
 
         final List<RecordedLogs.Line> lines;
+        final List<Throwable> refusals = new ArrayList<>();
         try (RecordedLogs logs = RecordedLogs.capturing(CumulationCheck.class, Level.WARN)) {
             for (int connection = 0; connection < 2; connection++) {
-                onAFreshChannel(protocol, (channel, installed) -> packet ->
+                onAFreshChannel(protocol, false, (channel, installed) -> packet ->
                         channel.eventLoop().execute(() -> {
                             installed.enterPhase(login);
-                            ConnexChannel.refusePlaintextPiggyBackedOnAHandover(channel);
+                            refusals.add(catchThrowable(
+                                    () -> ConnexChannel.refusePlaintextPiggyBackedOnAHandover(channel)));
                         }), "switch");
             }
             lines = logs.lines();
         }
+
+        assertThat(refusals).as("the handover of either connection is refused").hasSize(2)
+                .allSatisfy(refusal -> assertThat(refusal).isInstanceOf(ProtocolViolationException.class)
+                        .hasMessageContaining("AC3006"));
 
         assertThat(lines).as("two connections, one line").hasSize(1);
         assertThat(lines.getFirst().level()).isEqualTo(Level.WARN);
@@ -68,11 +77,11 @@ class HandoverInAPhaseEnteredByATaskWarningTest {
                 + "plaintext phase 'late-login' before any packet was handled in it. The connection was moved "
                 + "there out of the phase 'late-hello' outside the listener of a packet, and none of the "
                 + "declared transitions of 'late-hello' leads into a phase declared ENCRYPTED. The packet the "
-                + "handover is bound to was therefore handled in 'late-hello', and frames the peer sends "
-                + "behind it are delivered to the listener before the handover runs. Enter 'late-login' in "
-                + "the listener of that packet, before it returns, or declare a transition from 'late-hello' "
-                + "into the phase declared ENCRYPTED, so that they are held back and refused undelivered. "
-                + "Reported once per protocol and pair of phases.");
+                + "handover is bound to was therefore handled in 'late-hello', where nothing is held back, "
+                + "and the handover is refused. Enter 'late-login' in the listener of that packet, before it "
+                + "returns, or declare a transition from 'late-hello' into the phase declared ENCRYPTED, so "
+                + "that what the peer sends behind that packet is held back. Reported once per protocol and "
+                + "pair of phases.");
     }
 
     @Test
@@ -145,14 +154,26 @@ class HandoverInAPhaseEnteredByATaskWarningTest {
     // An embedded channel runs the tasks a listener queued before the write returns.
     private static void onAFreshChannel(final @NotNull Protocol protocol, final @NotNull Listening listening,
                                         final @NotNull String... names) {
+        onAFreshChannel(protocol, true, listening, names);
+    }
+
+    private static void onAFreshChannel(final @NotNull Protocol protocol, final boolean goesAhead,
+                                        final @NotNull Listening listening, final @NotNull String... names) {
         final EmbeddedChannel channel = new EmbeddedChannel();
         try {
             ConnexChannel.forProtocol(protocol, PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
                     .install(channel, (phase, connection) -> listening.on(channel, connection));
             for (final String name : names) {
-                channel.writeInbound(framed(name));
+                if (goesAhead) {
+                    channel.writeInbound(framed(name));
+                } else {
+                    // The refusal is also fired into the pipeline, and an embedded channel throws
+                    // what its pipeline was told out of the write.
+                    assertThat(catchThrowable(() -> channel.writeInbound(framed(name))))
+                            .isInstanceOf(ProtocolViolationException.class);
+                }
             }
-            assertThat(channel.isOpen()).as("nothing was waiting, so the handover goes ahead").isTrue();
+            assertThat(channel.isOpen()).as("whether the handover goes ahead").isEqualTo(goesAhead);
         } finally {
             channel.finishAndReleaseAll();
         }

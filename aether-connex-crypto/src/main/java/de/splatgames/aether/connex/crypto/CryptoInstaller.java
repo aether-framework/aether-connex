@@ -115,20 +115,22 @@ import java.util.Objects;
  * the listener of the switch packet queued before it returned with {@code execute}, {@code submit}
  * or {@code lazyExecute} on the event loop, with
  * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future that
- * is notified on the event loop before it returned. A handover made later - from a callback after
- * that listener returned, a task queued with {@code schedule}, another thread, a future listener
- * notified afterwards - is not covered: what was read in between was delivered in the clear. It is
- * refused after the fact only when the most recent read that produced a frame produced more than
- * one; if a later read with a single frame arrived before it, it goes ahead, even though the packets
- * behind the switch packet were delivered in the clear, as in 0.1.1. A covered handover made from a
- * task after the read also refuses packets the peer bundled ahead of the switch packet in the same
- * read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
- * whether that listener runs during the read or, because its packet was held back behind an earlier
- * one, after it. A phase none of
- * whose declared transitions leads into a phase declared {@code ENCRYPTED} holds nothing back and
- * is always judged by that count of frames. So is a handover made by a task that itself moved the
- * connection out of such a phase into one that holds frames back: the packet it is bound to was
- * handled in the phase that holds nothing back.
+ * is notified on the event loop before it returned. The callback of
+ * {@code UnexpectedPacketPolicy.custom} counts as a listener on the event loop for this. A handover
+ * made later - from a callback after that listener returned, a task queued with {@code schedule},
+ * another thread, a future listener notified afterwards - is bound to no packet: what was read in
+ * between was handled in the clear before anything said a handover would come. Since 0.1.3 it is
+ * refused with {@code AC3006} whether or not the peer sent anything, where 0.1.2 refused it only when
+ * the most recent read that produced a frame had produced more than one. A handover made from a task
+ * while the connection is paused behind a packet also refuses packets the peer bundled ahead of the
+ * switch packet in the same read, as in 0.1.1; only a handover made in the listener of the switch
+ * packet itself accepts them, whether that listener runs during the read or, because its packet was
+ * held back behind an earlier one, after it. A phase none of whose declared transitions leads into a
+ * phase declared {@code ENCRYPTED} holds nothing back, so a handover there is accepted only in a
+ * listener on the event loop, during the dispatch of its packet, and refused when it is made from a
+ * task. So is a handover made by a task that itself moved the connection out of such a phase into
+ * one that holds frames back: the packet it is bound to was handled in the phase that holds nothing
+ * back. A handover made before the connection has handled any packet is accepted.
  *
  * <p>It is asked after the handler is installed rather than before, although the cumulated bytes are
  * the same either way - nothing is read between the two lines. A stage that has answered has already

@@ -203,12 +203,12 @@ class SplitClientHelloHandoverTest {
 
     @ParameterizedTest(name = "{0} bytes of the ClientHello behind the switch packet")
     @ValueSource(ints = {0, 1, PART_OF_THE_CLIENT_HELLO})
-    void aHandoverAfterTheReadOfOnlyTheSwitchPacketAndPartOfTheClientHelloCompletesTheHandshake(final int part) {
-        final Ends ends = new Ends(Timing.AFTER_THE_READ);
+    void aHandoverQueuedInTheReadOfOnlyTheSwitchPacketAndPartOfTheClientHelloCompletesTheHandshake(
+            final int part) {
+        final Ends ends = new Ends(Timing.QUEUED_ON_THE_LOOP, SecurityLevel.ENCRYPTED);
         try {
             final byte[] hello = ends.clientHello();
             ends.acceptor.writeInbound(oneRead(ends.acceptor, framed("switch"), Arrays.copyOfRange(hello, 0, part)));
-            ends.runTheDeferredHandover();
             ends.deliver(Arrays.copyOfRange(hello, part, hello.length));
             ends.pump();
             ends.sendOverTheProtectedChannel("over-tls");
@@ -218,6 +218,32 @@ class SplitClientHelloHandoverTest {
                             + "refused, whichever way the link split the ClientHello")
                     .isTrue();
             assertThat(ends.protectedSide).containsExactly("over-tls");
+        } finally {
+            ends.release();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} bytes of the ClientHello behind the switch packet")
+    @ValueSource(ints = {0, 1, PART_OF_THE_CLIENT_HELLO})
+    void aHandoverAfterTheReadThatTheListenerDidNotQueueIsRefusedWhateverThePeerSent(final int part) {
+        // The listener returned without queueing anything, so reading went on behind its packet and
+        // nothing binds a handover made afterwards to it. The peer sent nothing it should not have,
+        // and the handover is refused all the same: it would also be made had the peer sent more.
+        final Ends ends = new Ends(Timing.AFTER_THE_READ);
+        try {
+            final byte[] hello = ends.clientHello();
+            ends.acceptor.writeInbound(oneRead(ends.acceptor, framed("switch"), Arrays.copyOfRange(hello, 0, part)));
+
+            final Throwable refusal = catchThrowable(ends::runTheDeferredHandover);
+            assertThat(catchThrowable(ends.acceptor::checkException))
+                    .as("the refusal is fired into the pipeline too, where a deferred caller can see it")
+                    .isSameAs(refusal);
+
+            assertThat(refusal)
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id())
+                    .hasMessageContaining("outside the listener of a packet");
+            assertThat(ends.acceptor.isOpen()).as("the connection is closed").isFalse();
         } finally {
             ends.release();
         }

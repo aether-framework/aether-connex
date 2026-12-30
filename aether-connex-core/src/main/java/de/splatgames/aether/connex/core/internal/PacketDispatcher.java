@@ -528,6 +528,19 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private boolean stopped;
 
     /**
+     * Whether a frame has been dispatched on this connection, to a listener or to the policy for
+     * unexpected packets. Until then a handover has no packet it could have come too late for.
+     */
+    private boolean dispatchedAFrame;
+
+    /**
+     * The moves into a phase that holds frames back that other threads have asked for and the event
+     * loop has not made yet. Written by any thread, read by the event loop before it passes a frame
+     * on. See {@link #aMoveWasAskedFor()}.
+     */
+    private final MovesAskedFor movesAsked = new MovesAskedFor();
+
+    /**
      * How many more unexpected packets this connection will write a log line about.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -951,6 +964,96 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * Answers whether nothing the peer sent can have reached a listener since the packet whose
+     * listener was called last: reading is still paused for that packet, so every frame behind it is
+     * held back or unread. It is so from the moment a packet of a phase that holds frames back pauses
+     * the connection until the event loop has run what its listener queued, and from a move into
+     * such a phase that took packets back from the offload thread until the pause of that move ends.
+     *
+     * <p>Outside that window a handover made from a task cannot be bound to a packet: whatever the
+     * peer sent since the packet it was meant for has been read and handled.
+     *
+     * @return {@code true} while a pause of this connection has not been released
+     * @since 0.1.3
+     */
+    public boolean isInsideTheWindowOfAPacket() {
+        return this.readPause.isHolding();
+    }
+
+    /**
+     * Answers whether this connection has not yet passed any frame on: no listener and no policy for
+     * unexpected packets has been called for it.
+     *
+     * @return {@code true} until the first frame is dispatched
+     * @since 0.1.3
+     */
+    public boolean hasDispatchedNothing() {
+        return !this.dispatchedAFrame;
+    }
+
+    /**
+     * Answers whether what this connection reads in its current phase can have travelled in the
+     * clear: the phase is declared below {@link SecurityLevel#ENCRYPTED}, and no checked handover has
+     * put a handler reading TLS records ahead of the frame decoder yet.
+     *
+     * @return {@code true} if packets of the current phase may have arrived unprotected
+     * @since 0.1.3
+     */
+    public boolean readsInTheClear() {
+        return !this.readsThroughTls && !this.protocol.securityLevel(this.phase).isAtLeast(SecurityLevel.ENCRYPTED);
+    }
+
+    /**
+     * Records that a thread other than the event loop asked for a move into a phase that holds
+     * frames back, before that thread's call returns. Until the event loop has made the move, a
+     * frame that would be handed to a listener on the event loop is held back instead: the peer sent
+     * it behind the packet the move was asked for, and its listener would run ahead of the move.
+     * Frames of an offloaded phase are handed to the backlog as before, which the same call
+     * suspended.
+     *
+     * <p>Any thread may call this. Each call is answered by exactly one call of
+     * {@link #theMoveAskedForWasCarriedOut(ChannelHandlerContext)}.
+     *
+     * @since 0.1.3
+     */
+    public void aMoveWasAskedFor() {
+        this.movesAsked.asked();
+    }
+
+    /**
+     * Records, on the event loop, that a move asked for through {@link #aMoveWasAskedFor()} has been
+     * made, declined or discarded, and pauses the connection until the event loop has run what was
+     * queued up to now. Frames held back since the move was asked for are passed on after that
+     * pause, in the phase the connection is in by then, unless a handover queued meanwhile refuses
+     * them; and such a handover finds the connection paused, which is what tells it from one made
+     * later.
+     *
+     * @param ctx the context of this dispatcher, or {@code null} if it has left the pipeline, in
+     *            which case only the request is counted off
+     * @since 0.1.3
+     */
+    public void theMoveAskedForWasCarriedOut(final @Nullable ChannelHandlerContext ctx) {
+        this.movesAsked.answered();
+        if (ctx == null || ctx.isRemoved()) {
+            return;
+        }
+        if (this.pausesReads) {
+            // What followed the request is held back, so this is not the move a task made on its own.
+            this.unheldPhaseEnteredFrom = null;
+        }
+        this.readPause.pause(ctx.channel());
+        this.readPause.resumeLater(ctx, () -> afterListener(ctx));
+    }
+
+    // Whether a frame arriving now would be handed to a listener on the event loop although another
+    // thread asked for a move into a phase that holds frames back and the move is not made yet.
+    private boolean waitsForAMoveAskedFor() {
+        return this.movesAsked.isOutstanding()
+                && !(this.dispatchMode == DispatchMode.ORDERED_OFFLOAD && this.offload != null
+                && this.backlog != null);
+    }
+
+    /**
      * Discards the frames held back without passing any of them on, and stops this dispatcher from
      * passing on anything that arrives later, because a handover found them: they were read in the
      * clear after the packet the handover is bound to. Called on the event loop; closing the
@@ -997,7 +1100,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         // First what was taken back from the offload thread: it was read ahead of the held frames.
         handBackWhatWasReclaimed();
         ByteBuf frame;
-        while (!this.readPause.isHolding() && (frame = pollHeld()) != null) {
+        while (!this.readPause.isHolding() && !waitsForAMoveAskedFor() && (frame = pollHeld()) != null) {
             try {
                 if (!this.refused && !this.stopped) {
                     // Set around this one synchronous call only, so that a handover made by the
@@ -1330,7 +1433,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             ctx.fireChannelRead(message);
             return;
         }
-        if (!this.refused && !this.stopped && (this.readPause.isHolding() || !this.held.isEmpty())) {
+        if (!this.refused && !this.stopped
+                && (this.readPause.isHolding() || !this.held.isEmpty() || waitsForAMoveAskedFor())) {
             // Held back, not dispatched: a packet of a phase that can lead into encryption is still
             // with its listener, and a handover it queued has not run yet. Kept in arrival order
             // behind what is already held, and owned here until passed on or discarded.
@@ -1392,13 +1496,30 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final int queueLimitOfThisFrame = this.offloadQueueLimit;
         final boolean deliverAfterCloseOfThisFrame = this.deliversAfterClose;
         final int frameBytes = frame.readableBytes();
+        this.dispatchedAFrame = true;
         try {
             final PacketBuffer buffer = PacketBuffer.wrapping(frame);
             final int packetId = buffer.readVarInt();
             final Codec<? extends Packet<?>> codec =
                     this.table.codec(dispatchPhaseIndex, this.direction, packetId);
             if (codec == null) {
-                unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
+                final boolean callsBack = dispatchPolicy instanceof UnexpectedPacketPolicy.Custom;
+                final int waitingBefore = callsBack && pausesReadsForThisFrame
+                        ? ReadPause.waitingTasks(ctx.executor()) : 0;
+                try {
+                    unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
+                } finally {
+                    // The callback of a custom policy is called on the event loop for a packet of the
+                    // peer, as a listener is, and is judged the same way: what the peer sent behind
+                    // that packet is held back until the event loop has run what the callback queued.
+                    final boolean enteredAPhaseThatPauses = !pausesReadsForThisFrame && this.pausesReads;
+                    if (callsBack && !this.refused && !this.stopped && (enteredAPhaseThatPauses
+                            || pausesReadsForThisFrame && ReadPause.mayHaveQueued(ctx.executor(), waitingBefore))) {
+                        this.unheldPhaseEnteredFrom = null;
+                        this.readPause.pause(ctx.channel());
+                        this.readPause.resumeLater(ctx, () -> afterListener(ctx));
+                    }
+                }
                 return;
             }
             final Packet<?> packet = decodeNamingThePacket(codec, buffer, dispatchPhase, packetId);

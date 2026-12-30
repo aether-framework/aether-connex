@@ -781,9 +781,9 @@ public final class OrderedOffloadDispatcher {
         private volatile int suspendedBy;
 
         /**
-         * How many times {@link #suspend()} was called. Read and written by the offload thread alone.
+         * How many times {@link #suspend()} was called. Any thread may call it, so the count is atomic.
          */
-        private int suspensions;
+        private final AtomicInteger suspensions = new AtomicInteger();
 
         /**
          * Creates an empty backlog for one connection.
@@ -860,20 +860,22 @@ public final class OrderedOffloadDispatcher {
          * Stops this connection's waiting packets from being handed to their listener until the
          * event loop has {@linkplain #reclaim(Reclaimer) reclaimed} them.
          *
-         * <p>Called on the connection's offload thread, by the listener call that asks for a move
-         * into a phase that holds frames back. Everything the peer sent behind that listener's
-         * packet and the event loop has already handed over waits on this same thread, behind the
-         * call. Their tasks start once the call returns, which can be before the event loop has
-         * made the move; with this set they take nothing, and the packets stay in their places for
-         * the event loop to judge. Set on the thread that runs those tasks, so none of them can be
-         * in between.
+         * <p>Called by the thread that asks for a move into a phase that holds frames back, before
+         * its call returns: the listener of a packet on the connection's offload thread, or any
+         * other thread, also one such a listener waits for. Everything the peer sent behind that
+         * moment and the event loop has already handed over waits for the offload thread. Their
+         * tasks can start before the event loop has made the move; with this set they take nothing,
+         * and the packets stay in their places for the event loop to judge. When the offload thread
+         * itself calls, or a listener on it waits for the call, none of those tasks can be in
+         * between. A packet a task took before another thread's call was handled before the move
+         * was asked for.
          *
          * @since 0.1.3
          */
         public void suspend() {
-            int request = ++this.suspensions;
+            int request = this.suspensions.incrementAndGet();
             if (request == 0) {
-                request = ++this.suspensions;
+                request = this.suspensions.incrementAndGet();
             }
             this.suspendedBy = request;
         }

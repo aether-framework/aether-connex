@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * Frames held back while a packet of a clear phase that leads into an encrypted phase is with its
@@ -138,11 +139,11 @@ class HeldFramesHandoverTest {
         }
     }
 
-    // The documented limit: a handover queued after the listener returned does not see what was
-    // passed on in between.
+    // A handover queued after the listener returned is bound to no packet: what the peer sent in
+    // between was handled before anything said a handover would come. It is refused.
     @ParameterizedTest
     @EnumSource(CryptoHandover.Role.class)
-    void aHandoverQueuedAfterTheListenerReturnedIsNotCovered(final CryptoHandover.Role role) {
+    void aHandoverQueuedAfterTheListenerReturnedIsRefused(final CryptoHandover.Role role) {
         final End end = new End(role, SecurityLevel.ENCRYPTED, Queue.LATER);
         try {
             assertThat(end.read(framed("switch"))).isNull();
@@ -150,9 +151,14 @@ class HeldFramesHandoverTest {
             end.runTheLaterHandover();
 
             assertThat(end.plaintextSide)
-                    .as("a packet read before a later handover runs is handled in the clear phase")
+                    .as("a packet read before any handover was asked for is a packet of the clear phase")
                     .containsExactly("later");
-            assertThat(end.channel.isOpen()).isTrue();
+            assertThat(catchThrowable(end.channel::checkException))
+                    .as("the later handover is refused")
+                    .isInstanceOf(ProtocolViolationException.class)
+                    .hasMessageContaining("AC3006")
+                    .hasMessageContaining("outside the listener of a packet");
+            assertThat(end.channel.isOpen()).isFalse();
         } finally {
             end.release();
         }

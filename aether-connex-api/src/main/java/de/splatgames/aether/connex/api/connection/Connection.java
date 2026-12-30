@@ -420,12 +420,15 @@ public interface Connection {
      * {@link #sendAndRequestPhase(Packet, PhaseId)} sends the answer and makes the move as one step,
      * with nothing read in between, and is what such a conversation calls instead of the two.
      *
-     * <p>One case is stricter. When the listener of an offloaded phase calls this itself, on the
-     * offload thread it runs on, for a plaintext phase with a declared transition into an encrypted
-     * phase, the packets of the phase being left that still wait for that thread are not handed to
-     * their listener: they are taken back when the move is made and judged like frames held back
-     * behind a handover. That holds only for a call the listener makes itself. A call made by any
-     * other thread keeps nothing back, also when a listener waits for it to return.
+     * <p>One case is stricter. When this is called from a thread other than the event loop for a
+     * plaintext phase with a declared transition into an encrypted phase, what the peer sent behind
+     * the moment of the call is kept from the listeners of the phase being left: packets that still
+     * wait for the offload thread are not handed to their listener, and frames the event loop reads
+     * are held back. When the move is made they are judged like frames held back behind a handover,
+     * and a handover queued on the event loop behind the call refuses them. That holds whichever
+     * thread makes the call: the listener of an offloaded phase, on the offload thread it runs on,
+     * or any other thread, also one a listener waits for. A packet whose listener was already called
+     * when the call was made is not taken back.
      *
      * <p>The default implementation is {@link #enterPhase(PhaseId)}, which is correct for every
      * implementation that never hands a packet to another thread: there is no thread for the

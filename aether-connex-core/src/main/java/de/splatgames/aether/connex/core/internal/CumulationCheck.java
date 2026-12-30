@@ -285,9 +285,18 @@ public final class CumulationCheck {
      * dispatcher had held the switch packet back, while it passes that packet on. In the second case
      * frames still held back refuse the connection whatever phase it is in.
      *
-     * <p>Where the phase does not hold frames back, or no dispatcher is installed under the slot,
-     * this is exactly the check of the three-argument method; where it does, it is that check after
-     * the one for held frames.
+     * <p>Last, a call made from a task is asked whether anything binds it to a packet. It is bound
+     * while the connection is paused behind the packet whose listener was called last - the pause of
+     * a phase that holds frames back, which lasts until the event loop has run what that listener
+     * queued, or the pause of a move into such a phase that another thread asked for - and before the
+     * connection has handled any packet. A call made from a task outside that, in a phase read in the
+     * clear, is refused with {@code AC3006} whatever the peer sent: reading went on behind the packet
+     * it was meant for, or was never stopped for it, so what the peer sent behind that packet was
+     * handled in the clear, or would have been. That is every handover made from a task in a phase
+     * that holds nothing back, and every handover made after the pause of its packet has ended.
+     *
+     * <p>Where no dispatcher is installed under the slot, this is exactly the check of the
+     * three-argument method.
      *
      * @param pipeline               the pipeline of the channel encryption has just been switched on for
      * @param frameDecoderSlot       the name of the pipeline slot the frame decoder is installed under
@@ -296,8 +305,9 @@ public final class CumulationCheck {
      *                               under, which is {@code PipelineSlots.PACKET_DISPATCHER} at every real
      *                               call site
      * @throws NullPointerException       if any argument is {@code null}
-     * @throws ProtocolViolationException {@code AC3006}, if the dispatcher held back a frame, or for any
-     *                                    reason the three-argument method gives
+     * @throws ProtocolViolationException {@code AC3006}, if the dispatcher held back a frame, if the
+     *                                    call is made from a task that nothing binds to a packet, or
+     *                                    for any reason the three-argument method gives
      * @since 0.1.2
      */
     public static void requireAnEmptyCumulation(final @NotNull ChannelPipeline pipeline,
@@ -376,11 +386,12 @@ public final class CumulationCheck {
         }
         if (first) {
             LOGGER.warn("[{}] An encryption handover was made in the plaintext phase '{}', but none of "
-                    + "that phase's declared transitions leads into a phase declared ENCRYPTED. Frames the "
-                    + "peer sends behind the packet the handover is bound to are then delivered to the "
-                    + "listener before the connection is refused. Declare the phase that follows with "
-                    + "SecurityLevel.ENCRYPTED and the transition into it, so that they are held back and "
-                    + "refused undelivered. Reported once per protocol and phase.",
+                    + "that phase's declared transitions leads into a phase declared ENCRYPTED. Nothing is "
+                    + "held back in such a phase, so a handover made there after the listener of a packet "
+                    + "has returned is refused; only one made in a listener on the event loop goes ahead. "
+                    + "Declare the phase that follows with SecurityLevel.ENCRYPTED and the transition into "
+                    + "it, so that a handover the listener queues is accepted and what the peer sends "
+                    + "behind its packet is held back. Reported once per protocol and phase.",
                     Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id(), phase);
         }
     }
@@ -416,13 +427,30 @@ public final class CumulationCheck {
                     + "was handled in it. The connection was moved there out of the phase '{}' outside the "
                     + "listener of a packet, and none of the declared transitions of '{}' leads into a phase "
                     + "declared ENCRYPTED. The packet the handover is bound to was therefore handled in '{}', "
-                    + "and frames the peer sends behind it are delivered to the listener before the handover "
-                    + "runs. Enter '{}' in the listener of that packet, before it returns, or declare a "
-                    + "transition from '{}' into the phase declared ENCRYPTED, so that they are held back and "
-                    + "refused undelivered. Reported once per protocol and pair of phases.",
+                    + "where nothing is held back, and the handover is refused. Enter '{}' in the listener of "
+                    + "that packet, before it returns, or declare a transition from '{}' into the phase "
+                    + "declared ENCRYPTED, so that what the peer sends behind that packet is held back. "
+                    + "Reported once per protocol and pair of phases.",
                     Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER.id(), phase, left.name(), left.name(),
                     left.name(), phase, left.name());
         }
+    }
+
+    /**
+     * Answers whether a handover asked about now is made where nothing binds it to a packet: in a
+     * phase read in the clear, after packets were handled, from a task rather than from the listener
+     * of a packet, and not while the connection is paused behind the packet whose listener was called
+     * last.
+     *
+     * @param decoder    the frame decoder of the connection
+     * @param dispatcher the dispatcher of the connection
+     * @return {@code true} if such a handover must be refused
+     */
+    private static boolean isMadeOutsideTheWindowOfAPacket(final @NotNull FrameDecoder decoder,
+                                                           final @NotNull PacketDispatcher dispatcher) {
+        return dispatcher.readsInTheClear() && !decoder.isDeliveringARead()
+                && !dispatcher.isDeliveringAHeldFrame() && !dispatcher.hasDispatchedNothing()
+                && !dispatcher.isInsideTheWindowOfAPacket();
     }
 
     private static void check(final @NotNull ChannelPipeline pipeline,
@@ -511,6 +539,24 @@ public final class CumulationCheck {
                                 + "wait for this end to answer over the protected channel before "
                                 + "sending anything else.");
             }
+        }
+        if (dispatcher != null && isMadeOutsideTheWindowOfAPacket(decoder, dispatcher)) {
+            // Made from a task, after packets were handled, and not while the connection is paused
+            // behind the packet whose listener ran last. Reading has gone on since that packet, or
+            // was never stopped for it: whatever the peer sent behind it has been handled in the
+            // clear, or would have been had it sent anything. Nothing here can tell which packet this
+            // handover was meant for, so it is refused whether or not the peer sent more - the same
+            // bytes from the peer are then judged the same way in every run.
+            decoder.discardCumulationAndRefuse();
+            dispatcher.refuseHeldFrames();
+            throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
+                    "This connection's encryption handover was made in the phase '" + dispatcher.phase().name()
+                            + "' after packets had been handled, outside the listener of a packet and not "
+                            + "while reading was paused behind one. Packets the peer sends behind the packet "
+                            + "the handover is meant for are then handled in the clear before the channel is "
+                            + "taken over, so the handover is refused. Make the handover in the listener of "
+                            + "that packet, or queue it on the event loop before that listener returns, in a "
+                            + "plaintext phase with a declared transition into a phase declared ENCRYPTED.");
         }
         if (waiting == 0) {
             return;

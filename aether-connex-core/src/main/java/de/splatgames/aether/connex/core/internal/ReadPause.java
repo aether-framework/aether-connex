@@ -85,14 +85,12 @@ import java.util.Objects;
  * listener of a future notified on the event loop before the listener returned: the resume is
  * queued with {@code execute} and, while anything else waits, again as a tail task, so it runs
  * behind all of them. A task added with {@code schedule}, a handover from a callback after the
- * listener returned, from another thread, or from a future listener notified later is not covered:
- * the resume runs first and passes the held frames on as plaintext. Such a handover is judged as
- * in a phase that holds nothing back: it refuses the connection after the fact only when the most
- * recent read that produced a frame produced more than one, and goes ahead if a later read with a
- * single frame arrived before it, even though the packets behind the switch packet were delivered
- * in the clear, as in 0.1.1. Every handover made after the read is judged by that count, covered or
- * not; for a covered one it is the count of the read that carried the switch packet, so a queued
- * one also refuses frames the peer bundled ahead of the switch packet.
+ * listener returned, from another thread, or from a future listener notified later comes after the
+ * resume, which has passed the held frames on as plaintext. Such a handover finds no pause
+ * outstanding, and that is what tells it from one the listener queued: it is refused with
+ * {@code AC3006} whatever the peer sent. A handover made from a task while a pause is outstanding is
+ * also judged by the count of frames of the read that carried the switch packet, so it refuses
+ * frames the peer bundled ahead of the switch packet.
  * The documented route queues it from the listener itself, before it returns.
  *
  * <h2>Thread safety</h2>

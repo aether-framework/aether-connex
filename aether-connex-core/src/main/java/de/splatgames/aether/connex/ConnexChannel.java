@@ -1210,33 +1210,33 @@ public final class ConnexChannel {
      * that is notified on the event loop before it returned. Any such frame refuses the channel as
      * above, TLS handler or not, and the held frames are discarded undelivered.
      *
-     * <p>A call made outside that window is not covered by holding frames back: one from a callback
-     * that runs after the listener returned, from a task queued with {@code schedule}, from another
-     * thread, or from a future listener notified only later. The frames read in between have been
-     * passed on as plaintext by then, and the call is judged by the paragraph below: it refuses the
-     * connection after the fact only when the most recent read that produced a frame produced more
-     * than one. If a later read with a single frame arrived before the call, the call goes ahead,
-     * even though the packets behind the switch packet were delivered in the clear, as in 0.1.1.
+     * <p>A call made outside that window is bound to no packet: one from a callback that runs after
+     * the listener returned, from a task queued with {@code schedule}, from another thread, or from a
+     * future listener notified only later. The frames read in between have been passed on as
+     * plaintext by then, before anything said a handover would come. Such a call - made from a task,
+     * in a phase read in the clear, after the connection has handled a packet and while it is not
+     * paused behind one - refuses the channel as above, whatever the peer sent. So the same bytes of
+     * the peer are judged the same way in every run, where 0.1.2 refused only when the most recent
+     * read that produced a frame had produced more than one.
      *
-     * <p>Nor is a call covered that a task makes after the task itself moved the connection into such
-     * a phase, out of a plaintext phase without a declared transition into an encrypted phase. The
-     * packet that call is bound to was handled in the earlier phase, which holds nothing back, so the
-     * frames behind it were passed on while the task waited. The call is judged by the count of
-     * frames like any late call, and a warning with the code {@code AC3006} that names both phases is
-     * logged once per protocol and pair of phases. A listener that enters the phase itself, before it
-     * returns, is covered.
+     * <p>The same holds for a call that a task makes after the task itself moved the connection into
+     * such a phase, out of a plaintext phase without a declared transition into an encrypted phase,
+     * and for a call a task makes in a phase without that transition. The packet that call is bound
+     * to was handled where nothing is held back. A warning with the code {@code AC3006} is logged
+     * once per protocol and phase, or pair of phases. A listener that enters the phase itself, before
+     * it returns, is bound to its packet; so is one of an offloaded phase that asks for the phase
+     * with {@code requestPhase}, from whichever thread, because what follows that call is held back
+     * until the move is made and the event loop has run what was queued behind it. The callback of
+     * {@code UnexpectedPacketPolicy.custom} counts as a listener on the event loop.
      *
-     * <p>Any call made after the read that carried the switch packet, in any phase and covered or
-     * not, is refused, TLS handler or not, when the most recent read that produced a frame produced
-     * more than one. For a covered call that is the read that carried the switch packet, because
-     * reading is paused until the call has run. Frames behind the switch packet in a phase that
-     * holds nothing back, or behind a late call, have then already been delivered in the clear, so
-     * this refusal comes after the fact; and it also refuses a peer that bundled packets ahead of the
-     * switch packet, as in 0.1.1. A call made by the listener of the switch packet itself is not -
-     * during that read, or, where the switch packet was itself held back behind an earlier packet of
-     * its read, when the dispatcher passes it on afterwards: frames ahead of the switch packet in the
-     * same read are ordinary, and whatever came behind it is still waiting or held back and judged as
-     * described above.
+     * <p>A call made from a task while the connection is paused behind a packet is refused, TLS
+     * handler or not, when the read that carried that packet produced more than one frame: it also
+     * refuses a peer that bundled packets ahead of the switch packet, as in 0.1.1. A call made by the
+     * listener of the switch packet itself is not - during that read, or, where the switch packet was
+     * itself held back behind an earlier packet of its read, when the dispatcher passes it on
+     * afterwards: frames ahead of the switch packet in the same read are ordinary, and whatever came
+     * behind it is still waiting or held back and judged as described above. A call made before the
+     * connection has handled any packet is accepted.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
@@ -1260,14 +1260,14 @@ public final class ConnexChannel {
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
      *                               the channel, if the packet dispatcher held back frames the peer sent
-     *                               after the switch packet, or if the phase being left holds nothing
-     *                               back, this call is made after the read that carried the switch
-     *                               packet and the most recent read that produced a frame produced
-     *                               more than one; the waiting
+     *                               after the switch packet, if this call is made from a task and
+     *                               the read that carried the switch packet produced more than one
+     *                               frame, or if this call is made from a task in a phase read in
+     *                               the clear, after the connection has handled a packet and while
+     *                               it is not paused behind one; the waiting
      *                               bytes and held frames have then been discarded undelivered, the
      *                               decoder refused, the violation fired into the pipeline and the
-     *                               channel closed before this method throws it - only in the last
-     *                               case were the frames behind the switch packet delivered before
+     *                               channel closed before this method throws it
      */
     public static void refusePlaintextPiggyBackedOnAHandover(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -2000,11 +2000,17 @@ public final class ConnexChannel {
                 enterPhaseNow(next);
                 return;
             }
-            leaveWhatWaitsBehindThisListenerFor(next);
+            final PhaseSwitch told = keepBackWhatFollowsACallFor(next);
             handOver(() -> {
-                sendNow(last);
-                enterPhaseNow(next);
-            });
+                try {
+                    sendNow(last);
+                    enterPhaseNow(next);
+                } finally {
+                    if (told != null) {
+                        told.theMoveAskedForWasCarriedOut();
+                    }
+                }
+            }, told);
         }
 
         /**
@@ -2018,11 +2024,24 @@ public final class ConnexChannel {
          * @param action what to carry out on the loop
          */
         private void handOver(final @NotNull Runnable action) {
+            handOver(action, null);
+        }
+
+        /**
+         * Does what {@link #handOver(Runnable)} does for a move the dispatcher was told of, and
+         * counts that move off if the loop will never carry it out.
+         *
+         * @param action what to carry out on the loop
+         * @param told   the switch that was told a move is coming, or {@code null} if none was
+         */
+        private void handOver(final @NotNull Runnable action, final @Nullable PhaseSwitch told) {
             this.handedOver.add(action);
             try {
                 this.channel.eventLoop().execute(this::carryOutWhatWasHandedOver);
             } catch (final RejectedExecutionException loopIsGone) {
-                this.handedOver.remove(action);
+                if (this.handedOver.remove(action) && told != null) {
+                    told.theMoveAskedForIsNotMade();
+                }
             }
         }
 
@@ -2352,30 +2371,50 @@ public final class ConnexChannel {
                 enterPhaseNow(newPhase);
                 return;
             }
-            leaveWhatWaitsBehindThisListenerFor(newPhase);
-            handOver(() -> enterPhaseNow(newPhase));
+            final PhaseSwitch told = keepBackWhatFollowsACallFor(newPhase);
+            handOver(() -> {
+                try {
+                    enterPhaseNow(newPhase);
+                } finally {
+                    if (told != null) {
+                        told.theMoveAskedForWasCarriedOut();
+                    }
+                }
+            }, told);
         }
 
         /**
-         * Before a listener on the offload thread asks for a phase that holds frames back: keeps the
-         * packets of this connection that already wait behind its own from being handed to their
-         * listener once it returns, until the event loop has made the move and taken them back.
+         * Before a thread that is not the event loop asks for a phase that holds frames back: keeps
+         * what the peer sent behind this moment from a listener of the phase being left, until the
+         * event loop has made the move.
          *
-         * <p>The peer sent them behind the packet this listener is handling. The move and a handover
-         * the listener queues after it are carried out on the event loop, later; without this the
-         * offload thread would hand those packets to the listener of the phase being left as soon as
-         * this call returns, in the clear and ahead of the handover. Only the offload thread itself
-         * does this, because only there is it certain that no such packet is being handed over at
-         * this moment. A call made by any other thread keeps nothing back, also when the listener on
-         * the offload thread waits for it: that case is documented as not covered.
+         * <p>The move, and a handover queued after it, are carried out on the event loop, later.
+         * Without this, packets that already wait for the offload thread would be handed to the
+         * listener of the phase being left as soon as the listener that is running there returns, and
+         * a frame the event loop reads meanwhile would be handed to a listener on the event loop, in
+         * the clear and ahead of the handover. So the backlog is suspended, which keeps the offload
+         * thread from taking a further packet, and the dispatcher is told, which keeps the event loop
+         * from passing a further frame to a listener of its own. Both are in force before this
+         * returns, whichever thread calls: the listener of the packet the move is asked for, on the
+         * offload thread, or any other thread, also one a listener waits for.
+         *
+         * <p>A packet whose listener another thread's call overtakes - one the offload thread took, or
+         * a frame the event loop passed on, before this call - was handled before the move was asked
+         * for.
          *
          * @param next the phase asked for
+         * @return the switch that was told a move is coming and must be told when it was carried out,
+         *         or {@code null} if the phase asked for holds nothing back or this connection is not
+         *         built yet
          */
-        private void leaveWhatWaitsBehindThisListenerFor(final @NotNull PhaseId next) {
-            final EventExecutor offloadThread = this.offload;
+        private @Nullable PhaseSwitch keepBackWhatFollowsACallFor(final @NotNull PhaseId next) {
+            final PhaseSwitch mechanism = this.phaseSwitch;
+            if (mechanism == null || !PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
+                return null;
+            }
+            mechanism.aMoveWasAskedFor();
             final OrderedOffloadDispatcher.Backlog waiting = this.backlog;
-            if (offloadThread != null && waiting != null && offloadThread.inEventLoop()
-                    && PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
+            if (waiting != null) {
                 waiting.suspend();
                 if (!this.channel.isOpen()) {
                     // Closed underneath: nothing will make the move, and the end of the connection
@@ -2385,6 +2424,7 @@ public final class ConnexChannel {
                     waiting.resume();
                 }
             }
+            return mechanism;
         }
 
         /**

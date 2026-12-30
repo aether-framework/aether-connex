@@ -212,8 +212,6 @@ final class PhaseSwitch {
         }
         EncryptionGate.requireAProtectedChannel(
                 this.pipeline, this.protocol, target, PipelineSlots.FRAME_DECODER);
-        // With its own context, looked up for this call and not kept: the dispatcher needs it to
-        // pause reading when the move leaves packets waiting for the offload thread.
         this.dispatcher.enterPhase(target, this.pipeline.context(this.dispatcher));
         this.encoder.enterPhase(target);
         ConnexChannel.recordPhase(this.connection, target);
@@ -230,6 +228,30 @@ final class PhaseSwitch {
      */
     void stopDelivering() {
         this.dispatcher.stopDelivering();
+    }
+
+    /**
+     * Tells the dispatcher that a thread other than the event loop asked for a move into a phase
+     * that holds frames back. Any thread may call this.
+     */
+    void aMoveWasAskedFor() {
+        this.dispatcher.aMoveWasAskedFor();
+    }
+
+    /**
+     * Tells the dispatcher, on the event loop, that a move it was told of with
+     * {@link #aMoveWasAskedFor()} has been made, declined or discarded.
+     */
+    void theMoveAskedForWasCarriedOut() {
+        this.dispatcher.theMoveAskedForWasCarriedOut(this.pipeline.context(this.dispatcher));
+    }
+
+    /**
+     * Counts off a move the dispatcher was told of with {@link #aMoveWasAskedFor()} that the event
+     * loop will never carry out. Any thread may call this.
+     */
+    void theMoveAskedForIsNotMade() {
+        this.dispatcher.theMoveAskedForWasCarriedOut(null);
     }
 
     /**
