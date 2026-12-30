@@ -10,6 +10,23 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
+## [0.1.3] - 2026-12-30
+
+### Security
+
+- The holding back of packets behind a deferred TLS handover, added in 0.1.2, did not cover a listener that moves the
+  connection into the plaintext phase with the declared transition into an `ENCRYPTED` phase and queues the handover in the
+  same call. Packets the peer sent behind the switch packet were then handled in the clear, and the handover went ahead when
+  they had come in a later read. They are now held back until the handover has run and refused undelivered with `AC3006`. The
+  phase that must declare the transition is the one the connection is in when the listener of the switch packet returns; the
+  handovers this covers and those that are not covered are listed under *Fixed* and in `SECURITY.md`.
+- `ConnexChannel.uninstall` behind a TLS handler did not refuse bytes that arrived in the clear when an `OptionalSslHandler`
+  was in front of the framing layer at the install and the peer started no TLS. They were passed on behind the TLS handler
+  the application added later. The uninstall now refuses the connection with `AC3006` and discards them.
+- Packets of an offloaded phase that waited for their listener stayed in memory after their connection had ended, until the
+  offload thread reached them. They are now released when the connection ends.
+- Users of 0.1.2 and earlier should upgrade to 0.1.3.
+
 ### Fixed
 
 - Whether the frames behind a packet are held back is now decided when the listener of that packet has returned, by the phase
@@ -318,6 +335,7 @@ step for the break it describes.
   combination of its attributes through one value, so a later attribute costs one method on that
   type and no new overload on `PacketRegistry`.
 
+[0.1.3]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.3
 [0.1.2]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.2
 [0.1.1]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.1
 [0.1.0]: https://github.com/aether-framework/aether-connex/releases/tag/v0.1.0
