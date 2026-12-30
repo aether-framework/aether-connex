@@ -497,6 +497,16 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private boolean deliveringAHeldFrame;
 
     /**
+     * Packets taken back from the offload thread's queue because the connection entered a phase that
+     * holds frames back while they still waited there, oldest first. They were sent behind the packet
+     * whose listener asked for that phase, exactly as the frames in {@link #held} were, and are judged
+     * with them: a handover that finds one refuses the connection and discards them, and otherwise
+     * they go back to the offload thread, ahead of the held frames, once the pause is over. Each is a
+     * place of its own that has not been parked yet.
+     */
+    private final ArrayDeque<OffloadedPacket> reclaimed = new ArrayDeque<>();
+
+    /**
      * Whether something terminal has already ended this connection.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -917,7 +927,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * @since 0.1.2
      */
     public int heldFrames() {
-        return this.held.size();
+        return this.held.size() + this.reclaimed.size();
     }
 
     /**
@@ -966,6 +976,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * Releases every frame held back, undelivered.
      */
     private void releaseHeldFrames() {
+        this.reclaimed.clear();
         ByteBuf frame;
         while ((frame = pollHeld()) != null) {
             frame.release();
@@ -983,6 +994,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         if (!this.readPause.release()) {
             return;
         }
+        // First what was taken back from the offload thread: it was read ahead of the held frames.
+        handBackWhatWasReclaimed();
         ByteBuf frame;
         while (!this.readPause.isHolding() && (frame = pollHeld()) != null) {
             try {
@@ -1039,9 +1052,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     @Override
     public void handlerRemoved(final @NotNull ChannelHandlerContext ctx) {
         final boolean ending = this.refused || this.stopped || !ctx.channel().isOpen();
-        if (ending || this.held.isEmpty()
-                || this.frameDecoderSlot != null
-                && hasAnUntrustedTlsHandlerAheadOfFraming(ctx.pipeline(), this.frameDecoderSlot)) {
+        final boolean behindAnUntrustedTlsHandler = this.frameDecoderSlot != null
+                && hasAnUntrustedTlsHandlerAheadOfFraming(ctx.pipeline(), this.frameDecoderSlot);
+        if (!ending && !behindAnUntrustedTlsHandler) {
+            // Decoded packets cannot be passed on as bytes. They go to the listener they were
+            // decoded for, as they would have had this connection not paused in between.
+            reclaimWhatASuspendedBacklogLeft();
+            handBackWhatWasReclaimed();
+        }
+        if (ending || this.held.isEmpty() || behindAnUntrustedTlsHandler) {
             releaseHeldFrames();
         } else {
             final ByteBuf stream = ctx.alloc().buffer();
@@ -1087,6 +1106,12 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     @Override
     public void channelInactive(final @NotNull ChannelHandlerContext ctx) throws Exception {
         endBacklog();
+        // Nothing is going to enter the phase a listener asked for. What it left waiting goes back
+        // to its tasks, which skip it or, for a phase that delivers after close, deliver it.
+        reclaimWhatASuspendedBacklogLeft();
+        if (!this.readPause.isHolding()) {
+            handBackWhatWasReclaimed();
+        }
         super.channelInactive(ctx);
     }
 
@@ -1111,12 +1136,33 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      *                                  anything a peer can provoke
      */
     public void enterPhase(final @NotNull PhaseId phase) {
+        enterPhase(phase, null);
+    }
+
+    /**
+     * Moves this connection into another phase as {@link #enterPhase(PhaseId)} does, and, given this
+     * handler's context, makes a move into a phase that holds frames back cover the packets that
+     * still wait for the offload thread, see {@link #holdBackWhatWaitsForTheOffloadThread}.
+     *
+     * <p>The context is the caller's to look up and is used for this call alone; nothing here keeps
+     * it. Without one the move is made and nothing is paused.
+     *
+     * @param phase the phase to enter
+     * @param ctx   the context of this dispatcher in its connection's pipeline, or {@code null} if
+     *              the dispatcher is in none
+     * @throws NullPointerException     if the phase is {@code null}
+     * @throws IllegalArgumentException if this connection's table holds no such phase
+     * @since 0.1.3
+     */
+    public void enterPhase(final @NotNull PhaseId phase, final @Nullable ChannelHandlerContext ctx) {
         Objects.requireNonNull(phase, "phase");
         final int index = this.table.phaseIndex(phase);
         final PhaseAttributes declared = this.protocol.attributes(phase);
         final PacketListener target = this.listeners[index];
         final boolean pauses = ReadPause.pausesReads(this.protocol, phase, declared);
         final PhaseId leaving = this.phase;
+        final boolean holdsFromHere = pauses && !this.pausesReads;
+        final boolean leavesAnOffloadedPhase = this.dispatchMode == DispatchMode.ORDERED_OFFLOAD;
         if (!pauses) {
             this.unheldPhaseEnteredFrom = null;
         } else if (leaving != null && !this.pausesReads
@@ -1133,6 +1179,133 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.deliversAfterClose = declared.deliversAfterClose();
         this.listener = target;
         this.pausesReads = pauses;
+        if (holdsFromHere) {
+            holdBackWhatWaitsForTheOffloadThread(ctx, leavesAnOffloadedPhase);
+        } else {
+            reclaimWhatASuspendedBacklogLeft();
+            if (!this.readPause.isHolding()) {
+                handBackWhatWasReclaimed();
+            }
+        }
+    }
+
+    /**
+     * Answers whether a connection of the protocol holds frames back in the phase: a plaintext phase
+     * with a declared transition into an encrypted phase. Reads the protocol alone, so any thread may
+     * ask.
+     *
+     * @param protocol the protocol
+     * @param phase    the phase
+     * @return {@code true} if the protocol declares the phase and it holds frames back
+     * @since 0.1.3
+     */
+    public static boolean holdsFramesBackIn(final @NotNull Protocol protocol, final @NotNull PhaseId phase) {
+        return protocol.phases().contains(phase)
+                && ReadPause.pausesReads(protocol, phase, protocol.attributes(phase));
+    }
+
+    /**
+     * Makes the move into a phase that holds frames back, out of one that does not, cover what the
+     * offload thread has not handled yet.
+     *
+     * <p>A listener on the offload thread cannot move the connection itself; the move is made here on
+     * the event loop, by a task, while that listener still runs or after it returned. Whatever the
+     * peer sent behind that listener's packet was read meanwhile in the phase being left, which holds
+     * nothing back, and waits in the offload thread's queue. Left there, it would be handed to the
+     * listener of the phase being left before a handover the listener queued has run. So the packets
+     * that still wait are taken back into {@link #reclaimed}, reading is paused, and the pause ends
+     * the way one of an offloaded packet does: a task sent through the offload thread - behind the
+     * listener call, so after everything it queues on the event loop - queues the resume there.
+     * Frames that arrive meanwhile are held back as in any pause.
+     *
+     * <p>Done when the phase being left is offloaded, or while any packet of this connection is still
+     * with the offload thread. A move out of a phase on the event loop with nothing offloaded waiting
+     * is left to {@link #dispatch}, which decides when the listener has returned.
+     *
+     * @param ctx                    the context of this dispatcher's own connection, or
+     *                               {@code null} if the caller had none
+     * @param leavesAnOffloadedPhase whether the phase being left is handled on the offload thread
+     */
+    private void holdBackWhatWaitsForTheOffloadThread(final @Nullable ChannelHandlerContext ctx,
+                                                      final boolean leavesAnOffloadedPhase) {
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+        final EventExecutor offloadTo = this.offload;
+        if (connectionBacklog == null || offloadTo == null) {
+            return;
+        }
+        if (ctx == null) {
+            // Nothing to pause with. What a suspended backlog left goes back to its tasks.
+            reclaimWhatASuspendedBacklogLeft();
+            handBackWhatWasReclaimed();
+            return;
+        }
+        final boolean somethingIsWithTheOffloadThread =
+                connectionBacklog.isSuspended() || connectionBacklog.pending() > 0;
+        if (!leavesAnOffloadedPhase && !somethingIsWithTheOffloadThread) {
+            return;
+        }
+        reclaimWhatASuspendedBacklogLeft();
+        connectionBacklog.reclaim(this::keepReclaimed);
+        if (somethingIsWithTheOffloadThread) {
+            // The move was asked for by a listener that is still on the offload thread, or its
+            // packets are; what follows is held back, so this is not the move a task made on its own.
+            this.unheldPhaseEnteredFrom = null;
+        }
+        this.readPause.pause(ctx.channel());
+        final Runnable resume = () -> this.readPause.resumeLater(ctx, () -> afterListener(ctx));
+        try {
+            offloadTo.execute(resume);
+        } catch (final RuntimeException thePoolHasStopped) {
+            resume.run();
+        }
+    }
+
+    /**
+     * Takes back what a suspended backlog left in its places, see
+     * {@link OrderedOffloadDispatcher.Backlog#suspend()}, and lets the backlog deliver again.
+     */
+    private void reclaimWhatASuspendedBacklogLeft() {
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+        if (connectionBacklog != null && connectionBacklog.isSuspended()) {
+            connectionBacklog.reclaim(this::keepReclaimed);
+        }
+    }
+
+    // Keeps one packet taken back from the offload thread's queue, in a place of its own.
+    private void keepReclaimed(final OrderedOffloadDispatcher.Backlog.@NotNull Waiting<?> place,
+                               final @NotNull Object packet) {
+        final OffloadedPacket waited = (OffloadedPacket) place;
+        this.reclaimed.add(new OffloadedPacket(waited.ctx, (Packet<?>) packet, waited.listener,
+                waited.frameBytes, waited.isKeptAfterTheEnd(), false));
+    }
+
+    /**
+     * Hands the packets in {@link #reclaimed} to the offload thread again, in order, for the listener
+     * they were decoded for; or drops them if this connection was refused or stopped meanwhile.
+     *
+     * <p>Called when no pause is outstanding. After a pause the tasks they were taken from have run
+     * and given their count back - the resume that leads here went through the offload thread behind
+     * them - so the count taken here is the one they held before. They were inside the limits when
+     * they were first handed over, so the count is taken without asking again.
+     */
+    private void handBackWhatWasReclaimed() {
+        final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
+        final EventExecutor offloadTo = this.offload;
+        OffloadedPacket place;
+        while ((place = this.reclaimed.poll()) != null) {
+            if (this.refused || this.stopped || connectionBacklog == null || offloadTo == null) {
+                continue;
+            }
+            connectionBacklog.reserveAgain(place.frameBytes);
+            connectionBacklog.park(place);
+            try {
+                offloadTo.execute(place);
+            } catch (final RuntimeException thePoolHasStopped) {
+                connectionBacklog.withdraw(place);
+                connectionBacklog.release();
+                connectionBacklog.releaseBytes(place.frameBytes);
+            }
+        }
     }
 
     /**

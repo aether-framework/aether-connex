@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 /**
  * The pool a phase declared
@@ -765,6 +766,12 @@ public final class OrderedOffloadDispatcher {
         private volatile @Nullable Waiting<?> oldest;
 
         /**
+         * Whether the tasks of this connection leave their packets in place, see {@link #suspend()}.
+         * Written by the offload thread and by the event loop, read by both.
+         */
+        private volatile boolean suspended;
+
+        /**
          * Creates an empty backlog for one connection.
          */
         public Backlog() {
@@ -795,7 +802,7 @@ public final class OrderedOffloadDispatcher {
             // Read after the place was linked: an end that ran before the link is seen here, and
             // one that runs after it finds the place in the chain.
             if (this.ended && !place.keptAfterTheEnd) {
-                place.packet = null;
+                place.claim();
             }
         }
 
@@ -813,10 +820,94 @@ public final class OrderedOffloadDispatcher {
          * @since 0.1.3
          */
         public <T> @Nullable T take(final @NotNull Waiting<T> place) {
+            if (this.suspended) {
+                // Left where it is, and oldest with it, so that the event loop finds it: see suspend().
+                return null;
+            }
             this.oldest = place;
-            final T taken = place.packet;
-            place.packet = null;
-            return taken;
+            return place.claim();
+        }
+
+        /**
+         * Takes a place and the bytes for a packet that was {@linkplain #reclaim(Reclaimer)
+         * reclaimed} and goes back to the offload thread, without a limit: the packet was inside
+         * both limits when it was first handed over, and refusing it now would lose a packet the
+         * connection had already accepted.
+         *
+         * @param bytes the length of the frame the packet was decoded from
+         * @since 0.1.3
+         */
+        public void reserveAgain(final int bytes) {
+            this.pending.incrementAndGet();
+            this.pendingBytes.addAndGet(bytes);
+        }
+
+        /**
+         * Stops this connection's waiting packets from being handed to their listener until the
+         * event loop has {@linkplain #reclaim(Reclaimer) reclaimed} them.
+         *
+         * <p>Called on the connection's offload thread, by the listener call that asks for a move
+         * into a phase that holds frames back. Everything the peer sent behind that listener's
+         * packet and the event loop has already handed over waits on this same thread, behind the
+         * call. Their tasks start once the call returns, which can be before the event loop has
+         * made the move; with this set they take nothing, and the packets stay in their places for
+         * the event loop to judge. Set on the thread that runs those tasks, so none of them can be
+         * in between.
+         *
+         * @since 0.1.3
+         */
+        public void suspend() {
+            this.suspended = true;
+        }
+
+        /**
+         * Returns whether {@link #suspend()} was called and nothing has been reclaimed since.
+         *
+         * @return {@code true} while waiting packets are left in their places
+         * @since 0.1.3
+         */
+        public boolean isSuspended() {
+            return this.suspended;
+        }
+
+        /**
+         * Takes every packet that still waits out of its place and hands it to the caller, oldest
+         * first, and lets later packets be taken by their tasks again.
+         *
+         * <p>Called on the connection's event loop, which is also the only thread that parks, so
+         * nothing is added while this walks. The offload thread may take from a place at the same
+         * moment; a packet goes to exactly one of the two, because both take it out with one atomic
+         * exchange. The tasks of the places emptied here stay in the thread's queue, find nothing,
+         * and give their count back, as after {@link #end()}.
+         *
+         * @param reclaimer told each place that still held its packet, and the packet
+         * @since 0.1.3
+         */
+        public void reclaim(final @NotNull Reclaimer reclaimer) {
+            for (Waiting<?> place = this.oldest; place != null; place = place.next) {
+                final Object packet = place.claim();
+                if (packet != null) {
+                    reclaimer.reclaimed(place, packet);
+                }
+            }
+            this.suspended = false;
+        }
+
+        /**
+         * What {@link #reclaim(Reclaimer)} hands the packets it took back to.
+         *
+         * @since 0.1.3
+         */
+        @FunctionalInterface
+        public interface Reclaimer {
+
+            /**
+             * Receives one packet that waited and the place it waited in.
+             *
+             * @param place  the place, now empty
+             * @param packet the packet that was in it
+             */
+            void reclaimed(@NotNull Waiting<?> place, @NotNull Object packet);
         }
 
         /**
@@ -827,7 +918,7 @@ public final class OrderedOffloadDispatcher {
          * @since 0.1.3
          */
         public void withdraw(final @NotNull Waiting<?> place) {
-            place.packet = null;
+            place.claim();
         }
 
         /**
@@ -928,7 +1019,7 @@ public final class OrderedOffloadDispatcher {
             this.ended = true;
             for (Waiting<?> place = this.oldest; place != null; place = place.next) {
                 if (!place.keptAfterTheEnd) {
-                    place.packet = null;
+                    place.claim();
                 }
             }
         }
@@ -967,9 +1058,11 @@ public final class OrderedOffloadDispatcher {
          *
          * <p>The packet is written by the event loop that parks the place, by the offload thread
          * that takes from it, and by whichever thread ends the connection, and the link by the event
-         * loop while the other two read it, so both are volatile. Nothing here needs more than that:
-         * taking and emptying only ever clear the packet, and a task that took its packet a moment
-         * before the connection ended asks {@link Backlog#hasEnded()} afterwards, as it always did.
+         * loop while the other two read it, so both are volatile. The packet is taken out with one
+         * atomic exchange, because the offload thread that takes it for its listener and the event
+         * loop that {@linkplain Backlog#reclaim reclaims} it can meet at one place, and the packet
+         * must go to exactly one of them. A task that took its packet a moment before the connection
+         * ended asks {@link Backlog#hasEnded()} afterwards, as it always did.
          *
          * @param <T> the type of what waits
          * @author Erik Pförtner
@@ -978,9 +1071,14 @@ public final class OrderedOffloadDispatcher {
          */
         public abstract static class Waiting<T> implements Runnable {
 
+            @SuppressWarnings("rawtypes")
+            private static final AtomicReferenceFieldUpdater<Waiting, Object> PACKET =
+                    AtomicReferenceFieldUpdater.newUpdater(Waiting.class, Object.class, "packet");
+
             private final boolean keptAfterTheEnd;
 
-            private volatile @Nullable T packet;
+            // Typed as Object for the updater; only ever a T or null.
+            private volatile @Nullable Object packet;
 
             private volatile @Nullable Waiting<?> next;
 
@@ -1004,6 +1102,12 @@ public final class OrderedOffloadDispatcher {
              */
             protected final boolean isKeptAfterTheEnd() {
                 return this.keptAfterTheEnd;
+            }
+
+            // Takes the packet out, atomically: of several callers on different threads one gets it.
+            @SuppressWarnings("unchecked")
+            private @Nullable T claim() {
+                return (T) PACKET.getAndSet(this, null);
             }
         }
     }

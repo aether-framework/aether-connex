@@ -212,7 +212,9 @@ final class PhaseSwitch {
         }
         EncryptionGate.requireAProtectedChannel(
                 this.pipeline, this.protocol, target, PipelineSlots.FRAME_DECODER);
-        this.dispatcher.enterPhase(target);
+        // With its own context, looked up for this call and not kept: the dispatcher needs it to
+        // pause reading when the move leaves packets waiting for the offload thread.
+        this.dispatcher.enterPhase(target, this.pipeline.context(this.dispatcher));
         this.encoder.enterPhase(target);
         ConnexChannel.recordPhase(this.connection, target);
         recordTheChange(current, target);

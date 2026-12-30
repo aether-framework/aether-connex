@@ -2000,6 +2000,7 @@ public final class ConnexChannel {
                 enterPhaseNow(next);
                 return;
             }
+            leaveWhatWaitsBehindThisListenerFor(next);
             handOver(() -> {
                 sendNow(last);
                 enterPhaseNow(next);
@@ -2351,7 +2352,31 @@ public final class ConnexChannel {
                 enterPhaseNow(newPhase);
                 return;
             }
+            leaveWhatWaitsBehindThisListenerFor(newPhase);
             handOver(() -> enterPhaseNow(newPhase));
+        }
+
+        /**
+         * Before a listener on the offload thread asks for a phase that holds frames back: keeps the
+         * packets of this connection that already wait behind its own from being handed to their
+         * listener once it returns, until the event loop has made the move and taken them back.
+         *
+         * <p>The peer sent them behind the packet this listener is handling. The move and a handover
+         * the listener queues after it are carried out on the event loop, later; without this the
+         * offload thread would hand those packets to the listener of the phase being left as soon as
+         * this call returns, in the clear and ahead of the handover. Only the offload thread itself
+         * does this, because only there is it certain that no such packet is being handed over at
+         * this moment.
+         *
+         * @param next the phase asked for
+         */
+        private void leaveWhatWaitsBehindThisListenerFor(final @NotNull PhaseId next) {
+            final EventExecutor offloadThread = this.offload;
+            final OrderedOffloadDispatcher.Backlog waiting = this.backlog;
+            if (offloadThread != null && waiting != null && offloadThread.inEventLoop()
+                    && PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
+                waiting.suspend();
+            }
         }
 
         /**
