@@ -7,7 +7,7 @@
     <parent>
         <groupId>de.splatgames.aether.connex</groupId>
         <artifactId>aether-connex</artifactId>
-        <version>0.1.2</version>
+        <version>0.1.3</version>
     </parent>
 
     <artifactId>aether-connex-crypto</artifactId>
