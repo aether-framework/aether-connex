@@ -138,7 +138,9 @@ class OffloadQueueAccountingFuzzTest {
                 assertThat(((ProtocolViolationException) reported).code())
                         .isEqualTo(Diagnostics.OFFLOAD_BACKLOG_TOO_LONG);
             } else {
-                assertThat(backlog.pendingBytes()).as("the bytes waiting, for %s", input).isEqualTo(waiting);
+                // An ended connection gives back at once what waited behind the listener call.
+                assertThat(backlog.pendingBytes()).as("the bytes waiting, for %s", input)
+                        .isEqualTo(closed ? frameLength(0) : waiting);
             }
 
             release.countDown();

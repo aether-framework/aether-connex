@@ -1357,7 +1357,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         this.readPause.pause(ctx.channel());
         final Runnable resume = () -> this.readPause.resumeLater(ctx, () -> afterListener(ctx));
         try {
-            offloadTo.execute(resume);
+            connectionBacklog.execute(offloadTo, resume);
         } catch (final RuntimeException thePoolHasStopped) {
             resume.run();
         }
@@ -1402,7 +1402,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             connectionBacklog.reserveAgain(place.frameBytes);
             connectionBacklog.park(place);
             try {
-                offloadTo.execute(place);
+                connectionBacklog.execute(offloadTo, place);
             } catch (final RuntimeException thePoolHasStopped) {
                 connectionBacklog.withdraw(place);
                 connectionBacklog.release();
@@ -1705,7 +1705,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 new OffloadedPacket(ctx, packet, dispatchListener, frameBytes, deliverAfterClose, pauseReads);
         connectionBacklog.park(place);
         try {
-            offloadTo.execute(place);
+            connectionBacklog.execute(offloadTo, place);
         } catch (final Throwable theExecutorWouldNotTakeIt) {
             connectionBacklog.withdraw(place);
             connectionBacklog.release();
@@ -1835,6 +1835,19 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             this.listener = listener;
             this.frameBytes = frameBytes;
             this.pausedReads = pausedReads;
+        }
+
+        @Override
+        protected void skipped() {
+            // What the task of this packet gives back when it finds the packet gone.
+            final OrderedOffloadDispatcher.Backlog connectionBacklog = PacketDispatcher.this.backlog;
+            if (connectionBacklog != null) {
+                connectionBacklog.release();
+                connectionBacklog.releaseBytes(this.frameBytes);
+            }
+            if (this.pausedReads) {
+                PacketDispatcher.this.readPause.resumeLater(this.ctx, () -> afterListener(this.ctx));
+            }
         }
 
         @Override

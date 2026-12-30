@@ -71,6 +71,10 @@ class OffloadedPacketsOfEndedConnectionsMemoryTest {
 
     private static final int COLLECTION_WAIT_SECONDS = 10;
 
+    private static final int ENDED_CONNECTIONS = 32;
+
+    private static final int BALLAST_BYTES = 1_048_576;
+
     /** How a connection with packets waiting comes to its end. */
     enum Ending {
         /** The peer closes its socket. */
@@ -126,6 +130,58 @@ class OffloadedPacketsOfEndedConnectionsMemoryTest {
         }
     }
 
+    /**
+     * Each connection's listener holds a block of memory of its own, which stands for whatever an
+     * application's listener holds for its connection. Once the connections have ended and the test
+     * has let go of them, nothing that waits for the busy thread may still lead to them: the blocks
+     * are collected, and the heap in use is back where it was before the connections came.
+     */
+    @Test
+    void endedConnectionsLeaveNothingOfTheirsWaitingForTheBusyThread() throws Exception {
+        final Scene scene = new Scene(PhaseAttributes.defaults(), ENDED_CONNECTIONS, BALLAST_BYTES);
+        try (scene) {
+            scene.keepTheThreadBusy();
+            final long before = usedHeapAfterCollecting();
+            final List<Socket> peers = scene.sendFromEachConnection(ENDED_CONNECTIONS, 8);
+            for (final Socket peer : peers) {
+                peer.close();
+            }
+            scene.awaitEveryClose();
+            scene.letGoOfTheConnections();
+
+            // One is left: the connection whose listener call keeps the thread busy.
+            final int held = scene.ballastsStillHeld(1);
+            final long after = usedHeapAfterCollecting();
+            // The measurement itself, for whoever reads the report of this run.
+            System.out.printf("Ended connections whose listener is still held: %d of %d. Heap in use: %d bytes "
+                    + "before the connections came, %d bytes after they ended.%n",
+                    held - 1, ENDED_CONNECTIONS, before, after);
+            assertThat(held)
+                    .as("listeners still reachable behind the busy thread, of %d ended connections and the "
+                            + "busy one; heap in use went from %d to %d bytes", ENDED_CONNECTIONS, before, after)
+                    .isEqualTo(1);
+            assertThat(after - before)
+                    .as("growth of the heap in use over %d ended connections, each with a listener holding "
+                            + "%d bytes", ENDED_CONNECTIONS, BALLAST_BYTES)
+                    .isLessThan((long) BALLAST_BYTES * ENDED_CONNECTIONS / 4);
+            assertThat(scene.delivered()).as("handed to the listener so far").containsExactly("first");
+
+            scene.letTheListenerReturn();
+            scene.sendOneMore();
+            assertThat(scene.delivered()).containsExactly("first", "one more");
+        }
+    }
+
+    private static long usedHeapAfterCollecting() {
+        final Runtime runtime = Runtime.getRuntime();
+        long used = Long.MAX_VALUE;
+        for (int round = 0; round < 5; round++) {
+            System.gc();
+            used = Math.min(used, runtime.totalMemory() - runtime.freeMemory());
+        }
+        return used;
+    }
+
     @Test
     void aPhaseThatAsksForDeliveryAfterCloseKeepsItsWaitingPacketsAndDeliversThemInOrder() throws Exception {
         final Scene scene = new Scene(PhaseAttributes.defaults().withDeliveryAfterClose(true), 3);
@@ -174,8 +230,15 @@ class OffloadedPacketsOfEndedConnectionsMemoryTest {
 
         private final ReferenceQueue<byte[]> cleared = new ReferenceQueue<>();
 
+        private final List<WeakReference<byte[]>> ballasts = new CopyOnWriteArrayList<>();
+
         private Scene(final @NotNull PhaseAttributes attributes, final int connectionsThatEnd)
                 throws InterruptedException {
+            this(attributes, connectionsThatEnd, 0);
+        }
+
+        private Scene(final @NotNull PhaseAttributes attributes, final int connectionsThatEnd,
+                      final int ballastBytes) throws InterruptedException {
             this.closes = new CountDownLatch(connectionsThatEnd);
             final Protocol protocol = new PacketRegistry()
                     .declarePhase(LOGIN, attributes.withDispatchMode(DispatchMode.ORDERED_OFFLOAD))
@@ -190,7 +253,13 @@ class OffloadedPacketsOfEndedConnectionsMemoryTest {
                         protected void initChannel(final @NotNull Channel channel) {
                             Scene.this.connex.install(channel, (phase, connection) -> {
                                 Scene.this.accepted.add(connection);
+                                // What this connection's listener holds, followed like the contents.
+                                final byte[] ballast = new byte[ballastBytes];
+                                Scene.this.ballasts.add(new WeakReference<>(ballast, Scene.this.cleared));
                                 return (BlobListener) blob -> {
+                                    if (ballast.length != ballastBytes) {
+                                        throw new IllegalStateException("The listener lost what it holds.");
+                                    }
                                     // The name only: the listener keeps no reference to the packet.
                                     Scene.this.delivered.add(nameOf(blob.content()));
                                     Scene.this.calls.release();
@@ -252,6 +321,31 @@ class OffloadedPacketsOfEndedConnectionsMemoryTest {
                 int held = 0;
                 for (final WeakReference<byte[]> content : this.contents) {
                     if (content.get() != null) {
+                        held++;
+                    }
+                }
+                if (held == expected || System.nanoTime() >= deadline) {
+                    return held;
+                }
+                this.cleared.remove(100);
+            }
+        }
+
+        // The test forgets the connections it accepted, so that only the framework can hold them.
+        private void letGoOfTheConnections() throws InterruptedException {
+            this.behindTheBusyOne.clear();
+            this.accepted.clear();
+            this.group.next().submit(() -> { }).sync();
+        }
+
+        // How many listeners' blocks are still reachable. Collects like contentsStillHeld.
+        private int ballastsStillHeld(final int expected) throws InterruptedException {
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(COLLECTION_WAIT_SECONDS);
+            while (true) {
+                System.gc();
+                int held = 0;
+                for (final WeakReference<byte[]> ballast : this.ballasts) {
+                    if (ballast.get() != null) {
                         held++;
                     }
                 }

@@ -12,8 +12,12 @@ import io.netty.util.concurrent.ImmediateEventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Iterator;
 import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.concurrent.atomic.AtomicLong;
@@ -781,6 +785,24 @@ public final class OrderedOffloadDispatcher {
         private volatile int suspendedBy;
 
         /**
+         * The steps of this connection that wait for its offload thread, oldest first. Added to by
+         * whoever hands a step over, taken from by the connection's turn on the offload thread, and
+         * emptied of the packets that are not kept by {@link #end()}.
+         */
+        private final Queue<Runnable> steps = new ConcurrentLinkedQueue<>();
+
+        /**
+         * The entry this connection has, or would next get, in the queue of its offload thread.
+         * Replaced by {@link #end()}.
+         */
+        private volatile Turn turn = new Turn(this);
+
+        /**
+         * The offload thread of this connection, known from the first step handed over.
+         */
+        private volatile @Nullable EventExecutor thread;
+
+        /**
          * How many times {@link #suspend()} was called. Any thread may call it, so the count is atomic.
          */
         private final AtomicInteger suspensions = new AtomicInteger();
@@ -1065,6 +1087,139 @@ public final class OrderedOffloadDispatcher {
                     place.claim();
                 }
             }
+            // The steps of those packets leave this connection's line, so that nothing of an ended
+            // connection waits behind whatever keeps the thread busy. A step is settled exactly
+            // once: here, or by the turn that would have run it.
+            for (final Iterator<Runnable> waiting = this.steps.iterator(); waiting.hasNext();) {
+                if (waiting.next() instanceof final Waiting<?> place && !place.keptAfterTheEnd && place.settle()) {
+                    waiting.remove();
+                    place.skipped();
+                }
+            }
+            // With nothing left to run, the turn that may be waiting in the thread's queue is cut off
+            // from this connection and stays there as an empty entry. With something left - a packet
+            // kept for after the end, or a step that is no packet - the turn keeps its place in the
+            // queue, so that what is delivered after the end comes in the order it would have come.
+            // One end at a time, so that no turn of an earlier end stays queued with the connection
+            // still behind it. A step handed over while this runs is found by the second look, or
+            // finds the new turn itself.
+            synchronized (this.steps) {
+                if (!this.steps.isEmpty()) {
+                    return;
+                }
+                final Turn cutOff = this.turn;
+                this.turn = new Turn(this);
+                cutOff.backlog = null;
+                final EventExecutor offloadThread = this.thread;
+                if (offloadThread != null && !this.steps.isEmpty()) {
+                    try {
+                        schedule(offloadThread);
+                    } catch (final RuntimeException thePoolHasStopped) {
+                        // Nothing runs them any more; a stopped pool runs nothing for anyone.
+                    }
+                }
+            }
+        }
+
+        /**
+         * Hands a step of this connection to its offload thread: the task of a packet, or anything
+         * else that has to run there in the connection's order.
+         *
+         * <p>The thread's own queue never holds more than one entry for this connection, its turn. A
+         * turn runs the steps that wait in the line kept here, oldest first, until none is left or it
+         * has run as many as one connection may have waiting at once; then it queues itself again
+         * behind the other connections of the thread. So the steps of one connection run in the order
+         * they were handed over, and what waits for the thread is kept with the connection, where its
+         * end can take it away - see {@link #end()}.
+         *
+         * <p>A packet handed over after the end that is not kept for it is settled at once and never
+         * waits.
+         *
+         * @param thread the offload thread of this connection, the same on every call
+         * @param step   what to run there
+         * @throws RuntimeException what the thread throws if it takes no more tasks; the step is then
+         *                          out of the line again
+         * @since 0.1.3
+         */
+        public void execute(final @NotNull EventExecutor thread, final @NotNull Runnable step) {
+            this.thread = thread;
+            this.steps.add(step);
+            if (this.ended && step instanceof final Waiting<?> place && !place.keptAfterTheEnd) {
+                // The end may have looked through the line before this step was in it. It set the
+                // mark first, so either it found the step or this finds the mark.
+                if (place.settle()) {
+                    this.steps.remove(step);
+                    place.skipped();
+                }
+                return;
+            }
+            try {
+                schedule(thread);
+            } catch (final RuntimeException thePoolHasStopped) {
+                this.steps.remove(step);
+                throw thePoolHasStopped;
+            }
+        }
+
+        // Queues the turn of this connection unless it is queued already.
+        private void schedule(final @NotNull EventExecutor thread) {
+            final Turn mine = this.turn;
+            if (mine.queued.compareAndSet(false, true)) {
+                try {
+                    thread.execute(mine);
+                } catch (final RuntimeException thePoolHasStopped) {
+                    mine.queued.set(false);
+                    throw thePoolHasStopped;
+                }
+            }
+        }
+
+        /**
+         * The one entry a connection has in the queue of its offload thread. It runs the steps of the
+         * connection that wait, up to a limit, and queues the connection's turn again if more wait
+         * afterwards. Cut off from its
+         * connection by {@link #end()}, it is an empty entry that keeps nothing reachable.
+         */
+        private static final class Turn implements Runnable {
+
+            private final AtomicBoolean queued = new AtomicBoolean();
+
+            private volatile @Nullable Backlog backlog;
+
+            private Turn(final @NotNull Backlog backlog) {
+                this.backlog = backlog;
+            }
+
+            @Override
+            public void run() {
+                final Backlog connection = this.backlog;
+                if (connection == null) {
+                    return;
+                }
+                try {
+                    // Until nothing waits, but no more steps than one connection may have waiting at
+                    // once: a connection that is handed packets as fast as they are handled must
+                    // not keep the thread from the other connections for good.
+                    int left = MAX_PENDING_PACKETS_PER_CONNECTION;
+                    Runnable step;
+                    while (left > 0 && (step = connection.steps.poll()) != null) {
+                        left--;
+                        if (!(step instanceof final Waiting<?> place) || place.settle()) {
+                            step.run();
+                        }
+                    }
+                } finally {
+                    this.queued.set(false);
+                    final EventExecutor offloadThread = connection.thread;
+                    if (offloadThread != null && !connection.steps.isEmpty()) {
+                        try {
+                            connection.schedule(offloadThread);
+                        } catch (final RuntimeException thePoolHasStopped) {
+                            // As for a task the pool refuses: what still waits is not run.
+                        }
+                    }
+                }
+            }
         }
 
         /**
@@ -1118,7 +1273,13 @@ public final class OrderedOffloadDispatcher {
             private static final AtomicReferenceFieldUpdater<Waiting, Object> PACKET =
                     AtomicReferenceFieldUpdater.newUpdater(Waiting.class, Object.class, "packet");
 
+            @SuppressWarnings("rawtypes")
+            private static final AtomicIntegerFieldUpdater<Waiting> SETTLED =
+                    AtomicIntegerFieldUpdater.newUpdater(Waiting.class, "settled");
+
             private final boolean keptAfterTheEnd;
+
+            private volatile int settled;
 
             // Typed as Object for the updater; only ever a T or null.
             private volatile @Nullable Object packet;
@@ -1148,6 +1309,22 @@ public final class OrderedOffloadDispatcher {
             }
 
             // Takes the packet out, atomically: of several callers on different threads one gets it.
+            /**
+             * Called instead of {@link #run()} when the connection ended while this place still
+             * waited for the offload thread and its packet is not kept for after the end: the place
+             * gives back what it holds for the packet, on whichever thread ended the connection.
+             * Never called for a place that ran or will run.
+             *
+             * @since 0.1.3
+             */
+            protected void skipped() {
+            }
+
+            // Decides, once, who deals with this place: the turn that runs it or the end that skips it.
+            private boolean settle() {
+                return SETTLED.compareAndSet(this, 0, 1);
+            }
+
             @SuppressWarnings("unchecked")
             private @Nullable T claim() {
                 return (T) PACKET.getAndSet(this, null);
