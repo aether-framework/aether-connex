@@ -75,9 +75,9 @@ is documented below with the migration path it needs.
   come and gone meanwhile. Which packets are skipped is unchanged, and so is the order in which those of one connection are
   delivered.
 - The tasks of those packets no longer stay in the queue of the offload thread until it reaches them. Each of them kept the
-  channel, the listener and the connection's state reachable, up to 8192 per connection, for every connection that had ended
-  behind a busy thread. A connection now has one entry in that queue, and once the connection has ended and nothing of it
-  is left to deliver, that entry holds nothing of it.
+  channel, the listener and the connection's state reachable for every connection that had ended behind a busy thread. A
+  connection now has one entry in that queue, and once the connection has ended and nothing of it is left to deliver, that
+  entry holds nothing of it.
 
 ### Changed
 
