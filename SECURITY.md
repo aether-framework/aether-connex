@@ -185,8 +185,8 @@ them. A wrong error family is worse than a foreign type.
   packet. The peer can time its packets so that a handover made by another thread, or by a timer,
   lands while the listener of one of its later packets is running, so for such a handover the
   refusal does not protect you. Make the handover in the listener of the switch packet, or in a
-  task that listener queues before it returns. In an offloaded phase, a listener that needs an asynchronous result waits for it and
-  queues the handover before it returns.
+  task that listener queues before it returns. In an offloaded phase, a listener that needs an
+  asynchronous result waits for it and queues the handover before it returns.
 - **Delivery after close, and listeners that never return.** A phase declared with
   `PhaseAttributes.withDeliveryAfterClose(true)` keeps the packets that wait for its listener, and
   the connection with them, in memory after the connection has ended, until the offload thread has
