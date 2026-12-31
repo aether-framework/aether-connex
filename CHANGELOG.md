@@ -42,8 +42,9 @@ is documented below with the migration path it needs.
   that waited for the thread with them: its listener, its channel and the tasks of its packets.
 - Empty frames held back in a plaintext phase with a declared transition into an `ENCRYPTED` phase, or behind a move into
   such a phase asked for with `requestPhase` or `sendAndRequestPhase`, did not count against the offload queue limit, so a
-  connection could hold any number of them. Each frame held back now counts at least one byte, and a connection that would
-  hold more than the limit is refused with `AC4013`.
+  connection could hold any number of them. Each frame held back now counts at least one byte, frames held back and packets
+  taken back from the offload thread by such a move are counted in one sum, and a connection that would hold more than the
+  limit is refused with `AC4013`.
 - Users of 0.1.2 and earlier should upgrade to 0.1.3.
 
 ### Fixed

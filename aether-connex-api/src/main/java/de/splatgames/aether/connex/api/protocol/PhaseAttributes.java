@@ -228,9 +228,11 @@ public final class PhaseAttributes {
      * such a phase needs a limit of at least the largest read it is to accept. Frames held back behind
      * a move into such a phase that {@code requestPhase} or {@code sendAndRequestPhase} asked for and
      * that is not made yet count against the limit of the phase the connection is still in. A frame
-     * held back counts as its length, and an empty frame as one byte. When packets of several offloaded
-     * phases wait at the same time, they are counted together, against the limit of the phase the new
-     * packet arrived in.
+     * held back counts as its length, and an empty frame as one byte. Packets of an offloaded phase
+     * that a move into such a phase takes back from the offload thread are counted in one sum with
+     * the frames held back, against the limit of the phase the connection is in when a further frame
+     * would be held. When packets of several offloaded phases wait at the same time, they are counted
+     * together, against the limit of the phase the new packet arrived in.
      *
      * {@snippet lang=java :
      * // A login that waits for a database: a handful of small packets is all an honest peer sends.

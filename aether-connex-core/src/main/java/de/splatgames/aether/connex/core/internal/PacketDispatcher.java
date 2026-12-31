@@ -485,7 +485,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * turns reading on again, or calls {@code read()}, can make it grow, and so can a move another
      * thread asked for, behind which frames are held without reading being paused. So its bytes are
      * also counted against the phase's offload queue limit - plus one frame, as for an offloaded phase
-     * - and a connection that would go past it is refused with {@code AC4013}. An empty frame counts
+     * - and a connection that would go past it is refused with {@code AC4013}. The packets in
+     * {@link #reclaimed} are counted in the same sum. An empty frame counts
      * as {@link #LEAST_HELD_FRAME_COST} byte, so that every frame held brings the connection nearer
      * the limit; see {@link #heldCost(ByteBuf)}.
      */
@@ -515,6 +516,11 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * place of its own that has not been parked yet.
      */
     private final ArrayDeque<OffloadedPacket> reclaimed = new ArrayDeque<>();
+
+    // The frame bytes of the packets in reclaimed. Counted with heldBytes, in one sum, against the
+    // offload queue limit when a further frame would be held back: the packets taken back wait as
+    // much as the frames held, and the limit is one for everything that waits.
+    private long reclaimedBytes;
 
     /**
      * Whether something terminal has already ended this connection.
@@ -1217,6 +1223,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     private void releaseHeldFrames() {
         this.reclaimed.clear();
+        this.reclaimedBytes = 0;
         ByteBuf frame;
         while ((frame = pollHeld()) != null) {
             frame.release();
@@ -1532,6 +1539,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final OffloadedPacket waited = (OffloadedPacket) place;
         this.reclaimed.add(new OffloadedPacket(waited.ctx, (Packet<?>) packet, waited.listener,
                 waited.frameBytes, waited.isKeptAfterTheEnd(), false));
+        this.reclaimedBytes += waited.frameBytes;
     }
 
     /**
@@ -1548,6 +1556,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final EventExecutor offloadTo = this.offload;
         OffloadedPacket place;
         while ((place = this.reclaimed.poll()) != null) {
+            this.reclaimedBytes -= place.frameBytes;
             if (this.refused || this.stopped || connectionBacklog == null || offloadTo == null) {
                 continue;
             }
@@ -1592,10 +1601,12 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             // behind what is already held, and owned here until passed on or discarded.
             final int frameBytes = frame.readableBytes();
             final int frameCost = heldCost(frame);
-            if (this.heldBytes > 0 && this.heldBytes + frameCost > this.offloadQueueLimit) {
+            // Held frames and packets taken back from the offload thread are counted together.
+            final long waiting = this.heldBytes + this.reclaimedBytes;
+            if (waiting > 0 && waiting + frameCost > this.offloadQueueLimit) {
                 frame.release();
                 end(ctx, new ProtocolViolationException(Diagnostics.OFFLOAD_BACKLOG_TOO_LONG,
-                        "This connection holds back " + this.heldBytes + " bytes of packets of phase "
+                        "This connection holds back " + waiting + " bytes of packets of phase "
                                 + this.phase.name() + " until its listener has returned, so a frame of "
                                 + frameBytes + " bytes is refused rather than held behind them: the phase "
                                 + "allows " + this.offloadQueueLimit + " bytes to wait."));
