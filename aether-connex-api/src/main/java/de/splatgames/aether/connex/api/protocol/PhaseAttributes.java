@@ -263,6 +263,12 @@ public final class PhaseAttributes {
      * for a violation, or when the channel was closed by the peer or the network. A packet whose
      * listener is already running is not affected; the listener finishes.
      *
+     * <p>The rule covers a complete packet that the peer sent right before it closed. The event loop
+     * can read the peer's end before the offload thread has taken the packet, also when that thread
+     * has nothing else to do, so whether such a packet reaches its listener depends on timing. A
+     * protocol whose last packet must arrive lets the peer wait for an answer before it closes, or
+     * declares {@code true} here.
+     *
      * <p>{@code true} asks for the behaviour of 0.1.0, in which every packet that was handed over is
      * delivered, also after the end. Use it for packets that must not be lost once read, such as
      * readings that are stored without an answer, and only in a phase that a peer reaches after it

@@ -85,7 +85,8 @@
     <chapter title="When the connection ends during the work" id="connection-ends">
         <p>Readings that still wait when the connection ends are skipped, also after <code>close()</code>. Their memory is
             free at once, also while the thread is still busy with another call. A call that runs
-            finishes. The station sends every reading without an answer again. To handle them all, declare the phase with
+            finishes. This also holds for a reading that the station sent right before it closed: the connection can see the end
+            before the thread has taken the reading, even when the thread has nothing else to do. The station sends every reading without an answer again. To handle them all, declare the phase with
             <code>withDeliveryAfterClose(true)</code>, but only after the login.</p>
         <p>When you close the server, the threads finish their calls and end. Until then, they keep the program alive.</p>
     </chapter>

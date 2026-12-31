@@ -139,7 +139,9 @@ public enum DispatchMode {
      * What it may not assume: that the connection is still open, because it may end while the
      * listener works - a packet that is still waiting when the connection ends is skipped, unless the
      * phase declared {@link PhaseAttributes#withDeliveryAfterClose(boolean)}, but a call already
-     * running finishes; that the packet still points into the frame it
+     * running finishes, and this holds for a packet the peer sent right before it closed, which the
+     * offload thread may not have taken by the time the event loop reads the end; that the packet
+     * still points into the frame it
      * was decoded from, because that frame was released on the event loop before this thread was
      * given anything; and that nothing else of this connection is happening, because the loop reads
      * on while it works.
