@@ -4,6 +4,8 @@ import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.PipelineSlots;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
@@ -178,6 +180,7 @@ class HandoverAfterAnUnboundMoveSocketTest {
         final List<String> clear = new CopyOnWriteArrayList<>();
         final List<String> failures = new CopyOnWriteArrayList<>();
         final CompletableFuture<Boolean> handoverRan = new CompletableFuture<>();
+        final AtomicReference<RuntimeException> refusal = new AtomicReference<>();
         final AtomicReference<Connection> connection = new AtomicReference<>();
         final AtomicReference<Thread> listenerThread = new AtomicReference<>();
         final CompletableFuture<Channel> acceptorEnd = new CompletableFuture<>();
@@ -212,7 +215,8 @@ class HandoverAfterAnUnboundMoveSocketTest {
             awaitDelivered(clear, 2);
             awaitTheListenerReturned(acceptor, mode, listenerThread.get());
             final PhaseId target = move == Move.A_DECLINED_REQUEST ? HELLO : LOGIN;
-            final Runnable handover = () -> handOver(acceptor, connection.get(), way, failures, handoverRan);
+            final Runnable handover =
+                    () -> handOver(acceptor, connection.get(), way, failures, refusal, handoverRan);
             // The event loop is kept busy while the move is asked for and the handover is queued, so
             // that the handover waits right behind the move whichever thread is faster. That is the
             // order in which the move would have bound it.
@@ -246,6 +250,10 @@ class HandoverAfterAnUnboundMoveSocketTest {
                     .as("a handover after 'behind' was handled in the clear goes ahead; clear=%s, failures=%s",
                             clear, failures)
                     .isFalse();
+            assertThat(refusal.get())
+                    .as("the handover is refused with its own code")
+                    .isInstanceOfSatisfying(ProtocolViolationException.class, refused ->
+                            assertThat(refused.code()).isEqualTo(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER));
             assertThat(clear).as("handled in the clear before the move")
                     .containsExactly("hello:switch", "hello:behind");
             assertThat(acceptor.closeFuture().await(WAIT, TimeUnit.SECONDS)).as("the acceptor closed").isTrue();
@@ -258,10 +266,12 @@ class HandoverAfterAnUnboundMoveSocketTest {
     }
 
     // The handover as an application makes it, on the event loop: through CryptoInstaller, or with
-    // its own SslHandler and the check CryptoInstaller runs. It ran if nothing refused it.
+    // its own SslHandler and the check CryptoInstaller runs. It ran if nothing refused it; what refused
+    // it is kept.
     private static void handOver(final @NotNull Channel acceptor, final @NotNull Connection connection,
                                  final @NotNull Handover way,
                                  final @NotNull List<String> failures,
+                                 final @NotNull AtomicReference<RuntimeException> refusal,
                                  final @NotNull CompletableFuture<Boolean> handoverRan) {
         try {
             if (way == Handover.CRYPTO_INSTALLER) {
@@ -280,6 +290,7 @@ class HandoverAfterAnUnboundMoveSocketTest {
             handoverRan.complete(true);
         } catch (final RuntimeException refused) {
             failures.add("handover: " + refused.getMessage());
+            refusal.set(refused);
             handoverRan.complete(false);
         }
     }
