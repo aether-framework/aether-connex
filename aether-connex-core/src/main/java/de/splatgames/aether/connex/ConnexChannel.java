@@ -1217,11 +1217,12 @@ public final class ConnexChannel {
      * belongs to that packet.
      *
      * <p>A call made outside that window is bound to no packet: one from a callback that runs after
-     * the listener returned, from a task queued with {@code schedule}, from another thread, or from a
-     * future listener notified only later. The frames read in between have been passed on as
-     * plaintext by then, before anything said a handover would come. Such a call - made from a task,
-     * in a phase read in the clear, after the connection has handled a packet and while it is not
-     * paused behind one - refuses the channel as above, whatever the peer sent. So the same bytes of
+     * the listener returned, from a task queued with {@code schedule} that runs after it returned,
+     * from another thread, or from a future listener notified only later. The frames read in between
+     * have been passed on as plaintext by then, before anything said a handover would come. Such a
+     * call - made from a task, in a phase read in the clear, after the connection has handled a
+     * packet and while it is not paused behind one - refuses the channel as above, whatever the peer
+     * sent. So the same bytes of
      * the peer are judged the same way in every run, where 0.1.2 refused only when the most recent
      * read that produced a frame had produced more than one.
      *
@@ -1231,8 +1232,12 @@ public final class ConnexChannel {
      * to was handled where nothing is held back. A warning with the code {@code AC3006} is logged
      * once per protocol and phase, or pair of phases. A listener that enters the phase itself, before
      * it returns, is bound to its packet; so is one of an offloaded phase that asks for the phase
-     * with {@code requestPhase}, from whichever thread, because what follows that call is held back
-     * until the move is made and the event loop has run what was queued behind it. The callback of
+     * with {@code requestPhase}, from whichever thread while that listener runs, because what follows
+     * that call is held back until the move is made and the event loop has run what was queued
+     * behind it. A {@code requestPhase} or {@code sendAndRequestPhase} that another thread makes while
+     * no listener of the connection runs, or whose move is declined, holds back what follows it as
+     * well but binds no call to a packet, and neither does a move a task makes out of an offloaded
+     * phase while nothing of the connection waits for the offload thread. The callback of
      * {@code UnexpectedPacketPolicy.custom} counts as a listener on the event loop.
      *
      * <p>A call made from a task while the connection is paused behind a packet is refused, TLS
@@ -1305,6 +1310,12 @@ public final class ConnexChannel {
             // the pipeline is the one route left that an asynchronous caller can still be listening
             // on.
             channel.config().setAutoRead(false);
+            if (channel.pipeline().get(PipelineSlots.PACKET_DISPATCHER)
+                    instanceof final PacketDispatcher dispatcher) {
+                // Whatever the check refused, nothing held back or taken back from the offload thread
+                // is passed on after it, also not to a phase that declared delivery after close.
+                dispatcher.refuseHeldFrames();
+            }
             channel.pipeline().fireExceptionCaught(violation);
             channel.close();
             throw violation;
@@ -2006,17 +2017,19 @@ public final class ConnexChannel {
                 enterPhaseNow(next);
                 return;
             }
-            final PhaseSwitch told = keepBackWhatFollowsACallFor(next);
+            final MoveAskedFor told = keepBackWhatFollowsACallFor(next);
             handOver(() -> {
+                boolean made = false;
                 try {
                     sendNow(last);
                     enterPhaseNow(next);
+                    made = true;
                 } finally {
                     if (told != null) {
-                        told.theMoveAskedForWasCarriedOut();
+                        told.carriedOut(made);
                     }
                 }
-            }, told);
+            }, told == null ? null : told.phaseSwitch());
         }
 
         /**
@@ -2377,16 +2390,18 @@ public final class ConnexChannel {
                 enterPhaseNow(newPhase);
                 return;
             }
-            final PhaseSwitch told = keepBackWhatFollowsACallFor(newPhase);
+            final MoveAskedFor told = keepBackWhatFollowsACallFor(newPhase);
             handOver(() -> {
+                boolean made = false;
                 try {
                     enterPhaseNow(newPhase);
+                    made = true;
                 } finally {
                     if (told != null) {
-                        told.theMoveAskedForWasCarriedOut();
+                        told.carriedOut(made);
                     }
                 }
-            }, told);
+            }, told == null ? null : told.phaseSwitch());
         }
 
         /**
@@ -2408,12 +2423,19 @@ public final class ConnexChannel {
          * a frame the event loop passed on, before this call - was handled before the move was asked
          * for.
          *
+         * <p>Once both are in force, the call also notes whether a listener call of this connection
+         * is running. Only then is the move asked for behind the packet of that call, before anything
+         * the peer sent after it was handled, and only then does a handover queued behind the move
+         * count as bound to that packet. A move asked for while no listener call runs still holds
+         * back what follows it, but binds no handover: whatever the peer sent behind the last packet
+         * has been handled in the clear by then.
+         *
          * @param next the phase asked for
-         * @return the switch that was told a move is coming and must be told when it was carried out,
-         *         or {@code null} if the phase asked for holds nothing back or this connection is not
-         *         built yet
+         * @return the move that the switch was told of and that must be reported when it was carried
+         *         out, or {@code null} if the phase asked for holds nothing back or this connection is
+         *         not built yet
          */
-        private @Nullable PhaseSwitch keepBackWhatFollowsACallFor(final @NotNull PhaseId next) {
+        private @Nullable MoveAskedFor keepBackWhatFollowsACallFor(final @NotNull PhaseId next) {
             final PhaseSwitch mechanism = this.phaseSwitch;
             if (mechanism == null || !PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
                 return null;
@@ -2430,7 +2452,31 @@ public final class ConnexChannel {
                     waiting.resume();
                 }
             }
-            return mechanism;
+            // Asked only now that nothing behind this moment reaches a listener: a call running now
+            // is one whose packet nothing has followed to a listener yet.
+            return new MoveAskedFor(mechanism, mechanism.isAListenerCallInProgress());
+        }
+
+        /**
+         * A move into a phase that holds frames back that a thread other than the event loop asked
+         * for, and whether it was asked for during a listener call of this connection.
+         *
+         * @param phaseSwitch         the switch that was told the move is coming
+         * @param duringAListenerCall whether a listener call of this connection was running once
+         *                            what follows the request was held back
+         */
+        private record MoveAskedFor(@NotNull PhaseSwitch phaseSwitch, boolean duringAListenerCall) {
+
+            /**
+             * Tells the switch, on the event loop, that the move has been made or declined. Only a
+             * move that was made and asked for during a listener call binds a handover queued
+             * behind it.
+             *
+             * @param made whether the move was made
+             */
+            void carriedOut(final boolean made) {
+                this.phaseSwitch.theMoveAskedForWasCarriedOut(made && this.duringAListenerCall);
+            }
         }
 
         /**

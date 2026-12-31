@@ -239,11 +239,24 @@ final class PhaseSwitch {
     }
 
     /**
+     * Answers whether a listener of this connection, or the callback of a custom policy, is being
+     * called right now. Any thread may ask.
+     *
+     * @return {@code true} while such a call is running
+     */
+    boolean isAListenerCallInProgress() {
+        return this.dispatcher.isAListenerCallInProgress();
+    }
+
+    /**
      * Tells the dispatcher, on the event loop, that a move it was told of with
      * {@link #aMoveWasAskedFor()} has been made, declined or discarded.
+     *
+     * @param bindsAPacket whether the move was made and was asked for during a listener call of this
+     *                     connection, so that a handover queued behind it is bound to that call's packet
      */
-    void theMoveAskedForWasCarriedOut() {
-        this.dispatcher.theMoveAskedForWasCarriedOut(this.pipeline.context(this.dispatcher));
+    void theMoveAskedForWasCarriedOut(final boolean bindsAPacket) {
+        this.dispatcher.theMoveAskedForWasCarriedOut(this.pipeline.context(this.dispatcher), bindsAPacket);
     }
 
     /**
@@ -251,7 +264,7 @@ final class PhaseSwitch {
      * loop will never carry out. Any thread may call this.
      */
     void theMoveAskedForIsNotMade() {
-        this.dispatcher.theMoveAskedForWasCarriedOut(null);
+        this.dispatcher.theMoveAskedForWasCarriedOut(null, false);
     }
 
     /**

@@ -23,13 +23,14 @@ is documented below with the migration path it needs.
   listener of an offloaded phase that asks for that phase with `requestPhase` or `sendAndRequestPhase`, or has the event
   loop enter the phase and waits: packets behind the switch packet that already waited for the offload thread were handed to
   the listener of the phase being left, and are now taken back and refused with the frames held back. This holds whichever
-  thread makes the call, from the moment of the call.
+  thread makes the call while that listener runs, from the moment of the call.
 - A deferred TLS handover that no packet binds went ahead in 0.1.2 unless the most recent read that produced a frame had
   produced more than one, although packets the peer sent behind the switch packet had been handled in the clear. That was a
   handover made after the listener of the switch packet had returned without queueing it - from a callback, a task queued
-  with `schedule`, another thread or a future listener notified later -, a handover queued in a plaintext phase none of
-  whose declared transitions leads into an `ENCRYPTED` phase, and a handover made by a task that moved the connection out of
-  such a phase itself. Such a handover now refuses the connection with `AC3006`, whether or not the peer sent anything. A
+  with `schedule`, another thread or a future listener notified later -, also when that thread first asked for the phase
+  with `requestPhase` or `sendAndRequestPhase` or the move it asked for was declined, a handover queued in a plaintext phase
+  none of whose declared transitions leads into an `ENCRYPTED` phase, and a handover made by a task that moved the connection
+  out of such a phase itself, also out of an offloaded phase. Such a handover now refuses the connection with `AC3006`, whether or not the peer sent anything. A
   handover queued after the listener returned was also accepted when it ran while the connection had paused behind a later
   packet, which had then been handled in the clear; it is refused now.
   `SECURITY.md` lists where a handover is bound to a packet.

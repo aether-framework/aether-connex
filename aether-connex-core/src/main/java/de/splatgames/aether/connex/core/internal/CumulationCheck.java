@@ -453,6 +453,15 @@ public final class CumulationCheck {
                 && !dispatcher.isInsideTheWindowOfAPacket();
     }
 
+    // Every refusal discards what the dispatcher holds back or took back from the offload thread, so
+    // that nothing of it is passed on once the pause ends, whether or not the channel is still open
+    // by then and whatever the phase declared about delivery after close.
+    private static void discardWhatIsHeldBack(final @Nullable PacketDispatcher dispatcher) {
+        if (dispatcher != null) {
+            dispatcher.refuseHeldFrames();
+        }
+    }
+
     private static void check(final @NotNull ChannelPipeline pipeline,
                               final @NotNull String frameDecoderSlot,
                               final @NotNull String encryptionHandoverSlot,
@@ -530,6 +539,7 @@ public final class CumulationCheck {
             final int frames = decoder.framesInTheRead();
             if (frames > 1) {
                 decoder.discardCumulationAndRefuse();
+                discardWhatIsHeldBack(dispatcher);
                 throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
                         "The peer sent " + (frames - 1) + " further packet(s) in the same read as the "
                                 + "packet this connection's encryption handover was bound to, and "
@@ -568,6 +578,7 @@ public final class CumulationCheck {
             return;
         }
         decoder.discardCumulationAndRefuse();
+        discardWhatIsHeldBack(dispatcher);
         throw new ProtocolViolationException(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER,
                 "The peer sent " + waiting + " byte(s) after the packet this connection's encryption "
                         + "handover was bound to, and they were already waiting in the frame decoder "

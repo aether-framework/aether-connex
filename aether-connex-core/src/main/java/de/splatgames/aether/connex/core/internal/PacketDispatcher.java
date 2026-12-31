@@ -563,6 +563,23 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private final MovesAskedFor movesAsked = new MovesAskedFor();
 
     /**
+     * How many calls of a listener of this connection, or of the callback of a custom policy for
+     * unexpected packets, are running right now, on the event loop or on the offload thread.
+     * Written by those two threads around each call and read by any thread that asks for a move;
+     * see {@link #isAListenerCallInProgress()}.
+     */
+    private final ListenerCalls listenerCalls = new ListenerCalls();
+
+    /**
+     * How many of the pauses {@link #readPause} counts were opened by something that binds no
+     * handover to a packet: a move that no listener call asked for or that was declined, and a move
+     * out of an offloaded phase while nothing of the connection was with the offload thread. They
+     * hold frames back like any other pause, but {@link #isInsideTheWindowOfAPacket()} does not count
+     * them. Touched on the event loop only.
+     */
+    private int unboundPauses;
+
+    /**
      * How many more unexpected packets this connection will write a log line about.
      *
      * <p>Read and written on one event loop and never shared, so it is a plain field. It exists
@@ -994,8 +1011,12 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * Answers whether nothing the peer sent can have reached a listener since the packet whose
      * listener was called last: reading is still paused for that packet, so every frame behind it is
      * held back or unread. It is so from the moment a packet of a phase that holds frames back pauses
-     * the connection until the event loop has run what its listener queued, and from a move into
-     * such a phase that took packets back from the offload thread until the pause of that move ends.
+     * the connection until the event loop has run what its listener queued, from a move into such a
+     * phase that took packets back from the offload thread until the pause of that move ends, and
+     * from a move a listener call asked for until the pause behind that move ends. A pause that no
+     * packet opened - behind a move that no listener call asked for or that was declined, or behind a
+     * move out of an offloaded phase while nothing of the connection was with the offload thread -
+     * holds frames back as well, but is not such a window.
      *
      * <p>Outside that window a handover made from a task cannot be bound to a packet: whatever the
      * peer sent since the packet it was meant for has been read and handled.
@@ -1012,8 +1033,35 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      */
     public boolean isInsideTheWindowOfAPacket() {
         final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
-        return this.readPause.isHolding() && !this.fencePending
+        return this.readPause.outstanding() > this.unboundPauses && !this.fencePending
                 && (connectionBacklog == null || !connectionBacklog.awaitsTheListener());
+    }
+
+    /**
+     * Answers whether a listener of this connection, or the callback of a custom policy for
+     * unexpected packets, is being called right now, on the event loop or on the offload thread.
+     * Asked by a thread that asks for a move into a phase that holds frames back, once the frames
+     * and packets behind this moment are held back: a move asked for during such a call is asked
+     * for behind the packet of that call, and a handover queued behind the move is bound to it. A
+     * move asked for while no call runs binds nothing; what the peer sent behind the last packet
+     * has been handled by then. Any thread may ask.
+     *
+     * @return {@code true} while such a call is running
+     * @since 0.1.3
+     */
+    public boolean isAListenerCallInProgress() {
+        return this.listenerCalls.areRunning();
+    }
+
+    // Pauses reading for something that binds no handover to a packet, see unboundPauses, until the
+    // event loop has run what was queued up to now.
+    private void pauseWithoutAWindow(final @NotNull ChannelHandlerContext ctx) {
+        this.unboundPauses++;
+        this.readPause.pause(ctx.channel());
+        this.readPause.resumeLater(ctx, () -> {
+            this.unboundPauses--;
+            afterListener(ctx);
+        });
     }
 
     // Puts a task behind everything that waits on the event loop now, before a listener or a callback
@@ -1067,7 +1115,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * suspended.
      *
      * <p>Any thread may call this. Each call is answered by exactly one call of
-     * {@link #theMoveAskedForWasCarriedOut(ChannelHandlerContext)}.
+     * {@link #theMoveAskedForWasCarriedOut(ChannelHandlerContext, boolean)}.
      *
      * @since 0.1.3
      */
@@ -1080,16 +1128,29 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * made, declined or discarded, and pauses the connection until the event loop has run what was
      * queued up to now. Frames held back since the move was asked for are passed on after that
      * pause, in the phase the connection is in by then, unless a handover queued meanwhile refuses
-     * them; and such a handover finds the connection paused, which is what tells it from one made
-     * later.
+     * them.
      *
-     * @param ctx the context of this dispatcher, or {@code null} if it has left the pipeline, in
-     *            which case only the request is counted off
+     * <p>Only a move that was made, and asked for during a listener call of this connection, binds a
+     * handover queued behind it to the packet of that call: such a handover finds the connection
+     * paused, which is what tells it from one made later. A move asked for while no listener call
+     * ran comes after whatever the peer sent behind the last packet had been handled, and a declined
+     * move enters nothing; the pause behind either holds frames back all the same, but a handover
+     * made during it is bound to no packet and is refused.
+     *
+     * @param ctx          the context of this dispatcher, or {@code null} if it has left the
+     *                     pipeline, in which case only the request is counted off
+     * @param bindsAPacket whether the move was made and was asked for during a listener call of
+     *                     this connection, see {@link #isAListenerCallInProgress()}
      * @since 0.1.3
      */
-    public void theMoveAskedForWasCarriedOut(final @Nullable ChannelHandlerContext ctx) {
+    public void theMoveAskedForWasCarriedOut(final @Nullable ChannelHandlerContext ctx,
+                                             final boolean bindsAPacket) {
         this.movesAsked.answered();
         if (ctx == null || ctx.isRemoved()) {
+            return;
+        }
+        if (!bindsAPacket) {
+            pauseWithoutAWindow(ctx);
             return;
         }
         if (this.pausesReads) {
@@ -1418,20 +1479,35 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             handBackWhatWasReclaimed();
             return;
         }
+        // A packet of the connection is with the offload thread - waiting, or with its listener -
+        // so the move comes behind it and before whatever the peer sent after it was handled.
+        final boolean aPacketIsWithTheOffloadThread = connectionBacklog.pending() > 0;
         final boolean somethingIsWithTheOffloadThread =
-                connectionBacklog.isSuspended() || connectionBacklog.pending() > 0;
+                connectionBacklog.isSuspended() || aPacketIsWithTheOffloadThread;
         if (!leavesAnOffloadedPhase && !somethingIsWithTheOffloadThread) {
             return;
         }
         reclaimWhatASuspendedBacklogLeft();
         connectionBacklog.reclaim(this::keepReclaimed);
-        if (somethingIsWithTheOffloadThread) {
-            // The move was asked for by a listener that is still on the offload thread, or its
-            // packets are; what follows is held back, so this is not the move a task made on its own.
+        if (aPacketIsWithTheOffloadThread) {
+            // The move was made while a packet was still with the offload thread; what follows is
+            // held back, so this is not the move a task made on its own.
             this.unheldPhaseEnteredFrom = null;
+        } else {
+            // Nothing of the connection was with the offload thread: the packets read so far have
+            // all been handled, so this pause holds frames back but binds no handover to a packet.
+            // A move a listener call asked for opens its own window once it has been made, see
+            // theMoveAskedForWasCarriedOut.
+            this.unboundPauses++;
         }
+        final boolean bound = aPacketIsWithTheOffloadThread;
         this.readPause.pause(ctx.channel());
-        final Runnable resume = () -> this.readPause.resumeLater(ctx, () -> afterListener(ctx));
+        final Runnable resume = () -> this.readPause.resumeLater(ctx, () -> {
+            if (!bound) {
+                this.unboundPauses--;
+            }
+            afterListener(ctx);
+        });
         try {
             connectionBacklog.execute(offloadTo, resume);
         } catch (final RuntimeException thePoolHasStopped) {
@@ -1586,9 +1662,15 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 }
                 final int waitingBefore = callsBack && pausesReadsForThisFrame
                         ? ReadPause.waitingTasks(ctx.executor()) : 0;
+                if (callsBack) {
+                    this.listenerCalls.entered();
+                }
                 try {
                     unexpected(ctx, packetId, dispatchPhase, dispatchPolicy);
                 } finally {
+                    if (callsBack) {
+                        this.listenerCalls.left();
+                    }
                     // The callback of a custom policy is called on the event loop for a packet of the
                     // peer, as a listener is, and is judged the same way: what the peer sent behind
                     // that packet is held back until the event loop has run what the callback queued.
@@ -1631,9 +1713,11 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             } else {
                 fenceOffWhatWaitsOnTheLoop(ctx);
                 final int waitingBefore = pausesReadsForThisFrame ? ReadPause.waitingTasks(ctx.executor()) : 0;
+                this.listenerCalls.entered();
                 try {
                     deliver(packet, dispatchListener);
                 } finally {
+                    this.listenerCalls.left();
                     // Decided now that the listener has returned, with the phase it left the
                     // connection in. A packet of a phase that pauses does so if a task may have been
                     // queued meanwhile. A packet of any other phase whose listener, or whose codec,
@@ -1874,7 +1958,12 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
         final OrderedOffloadDispatcher.Backlog connectionBacklog = this.backlog;
         try {
             if (packet != null && (deliverAfterClose || !hasEnded(ctx, connectionBacklog))) {
-                deliver(packet, listener);
+                this.listenerCalls.entered();
+                try {
+                    deliver(packet, listener);
+                } finally {
+                    this.listenerCalls.left();
+                }
             }
         } catch (final Throwable failure) {
             reportOffLoopFailure(ctx, failure);

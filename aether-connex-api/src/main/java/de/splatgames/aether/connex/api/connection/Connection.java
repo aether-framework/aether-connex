@@ -428,7 +428,11 @@ public interface Connection {
      * and a handover queued on the event loop behind the call refuses them. That holds whichever
      * thread makes the call: the listener of an offloaded phase, on the offload thread it runs on,
      * or any other thread, also one a listener waits for. A packet whose listener was already called
-     * when the call was made is not taken back.
+     * when the call was made is not taken back. Only a call made while a listener of the connection
+     * is running, whose move is then made, binds a handover queued behind it to that listener's
+     * packet. Behind a call made while no listener runs, or behind a move that is declined, a
+     * handover is refused with {@code AC3006}: what the peer sent behind the last packet was handled
+     * in the clear before the call.
      *
      * <p>The default implementation is {@link #enterPhase(PhaseId)}, which is correct for every
      * implementation that never hands a packet to another thread: there is no thread for the

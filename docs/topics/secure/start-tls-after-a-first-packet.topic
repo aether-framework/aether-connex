@@ -72,14 +72,16 @@
             packet, and the switch ends the connection with <code>AC3006</code>. This needs the next phase declared
             <code>ENCRYPTED</code>, and the connection in the phase before it when the listener returns. If another clear
             phase comes first, enter the phase before the encrypted one in the listener, not in the queued task.
-            In an offloaded phase, call <code>requestPhase</code> in the listener and queue the switch after it.
+            In an offloaded phase, call <code>requestPhase</code> in the listener and queue the switch after it. Another
+            thread can make that call only while the listener waits for it.
             Queued before it returns, these count:</p>
         <list>
             <li><code>execute</code>, <code>submit</code> or <code>lazyExecute</code> on the event loop</li>
             <li>a future listener run on the event loop by then</li>
         </list>
-        <p>A callback, a <code>schedule</code> task, <code>executeAfterEventLoopIteration</code> or another thread is too
-            late, so an offloaded phase waits inside the listener. A switch that comes too late ends the connection with
+        <p>A callback, a <code>schedule</code> task that runs after the listener returned,
+            <code>executeAfterEventLoopIteration</code> or another thread is too late, so an offloaded phase waits inside the
+            listener. A switch that comes too late ends the connection with
             <code>AC3006</code>, whatever the peer sent, also while Connex holds packets back.
             So does a queued switch in a phase that does not lead into a phase declared <code>ENCRYPTED</code>.
             A queued switch also refuses packets ahead of the switch packet in its read. A switch in the listener

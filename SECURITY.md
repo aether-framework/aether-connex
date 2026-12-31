@@ -80,17 +80,25 @@ framing layer into its refused state. A handover is bound to a packet in three c
   a call for a phase with the declaration, whichever thread makes it, packets that still wait for
   the offload thread are no longer handed to their listener and frames the event loop reads are
   held back, until the move is made and the event loop has run what was queued behind it. The
-  packets taken back are judged like the frames held back.
+  packets taken back are judged like the frames held back. Such a call binds a handover queued
+  behind the move only when it is made while a listener of the connection is running and the move
+  is made; a call made while no listener runs, and a move that is declined, hold back the same way
+  but bind no handover to a packet. A task that the listener of an offloaded phase set with
+  `schedule` and that runs while that listener is still running counts as queued before the
+  listener returned.
 - **It is made before the connection has handled any packet.**
 
 Every other handover in a phase read in the clear is refused with `AC3006`, whether or not the peer
 sent anything behind the switch packet. That is a handover made after the listener returned without
 having queued it: from a callback, from a task queued with `schedule` or with
-`executeAfterEventLoopIteration`, from another thread, or from a future listener notified later.
+`executeAfterEventLoopIteration`, from another thread - also after it asked for the phase with
+`requestPhase` or `sendAndRequestPhase` while no listener ran -, or from a future listener notified
+later.
 Such a handover is refused also when it runs while the connection has paused behind a later
 packet. It is also a handover that is queued, not made in the listener,
 in a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`,
-and one that a task makes after it moved the connection out of such a phase itself. Nothing is held
+and one that a task makes after it moved the connection out of such a phase itself, also out of an
+offloaded phase. Nothing is held
 back for such a handover, so what the peer sent before it was handled as packets of the plaintext
 phase; the connection is closed and does not go on into TLS behind them. The framework also logs a
 warning with the code `AC3006` the first time a handover is made out of a phase without the

@@ -193,6 +193,16 @@ final class ReadPause {
     }
 
     /**
+     * Returns how many pauses are outstanding, on the event loop: those {@link #pause(Channel)}
+     * opened whose {@link #release()} has not run yet.
+     *
+     * @return the number of outstanding pauses, not negative
+     */
+    int outstanding() {
+        return this.outstanding;
+    }
+
+    /**
      * Queues the given step on the event loop, from the offload thread or from the event loop itself,
      * once the listener of a packet that paused has returned. Queued after whatever that listener
      * queued itself with {@code execute}, {@code submit} or {@code lazyExecute}, so a handover it

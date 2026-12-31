@@ -50,5 +50,17 @@
             <classifier>linux-x86_64</classifier>
             <scope>test</scope>
         </dependency>
+        <!-- And on io_uring, where the kernel offers it; the cells are skipped where it does not. -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-classes-io_uring</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-io_uring</artifactId>
+            <classifier>linux-x86_64</classifier>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
