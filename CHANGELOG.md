@@ -82,10 +82,9 @@ is documented below with the migration path it needs.
   where it used to last until the event loop had nothing more waiting. Two things that 0.1.2 accepted are therefore refused
   with `AC3006`: a handover queued with `executeAfterEventLoopIteration`, and any handover queued after the listener
   returned, also one that runs while the connection is still paused or has paused behind a later packet. A task that
-  already waited on the event loop when the listener was called is refused in the same way. These changes are part of the
-  security fix above: without them a handover queued late could not be told from the handover of a later packet. Queue
-  the handover from the listener with `execute`, `submit` or `lazyExecute`, or in a future listener notified before the
-  listener returns.
+  already waited on the event loop when the listener was called is refused in the same way. These refusals are part of the
+  security fix above. Queue the handover from the listener with `execute`, `submit` or `lazyExecute`, or in a future
+  listener notified before the listener returns.
 - A TLS handover through `CryptoInstaller` that is made from a task, in a phase read in the clear, after the connection has
   handled a packet and while it is not paused behind one, now refuses the connection with `AC3006`. An application whose
   listener returns and makes the handover later, or queues it in a phase without a declared transition into an `ENCRYPTED`
