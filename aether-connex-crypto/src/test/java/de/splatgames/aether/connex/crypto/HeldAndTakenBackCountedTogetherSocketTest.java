@@ -50,7 +50,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -142,7 +144,7 @@ class HeldAndTakenBackCountedTogetherSocketTest {
         final byte[] y = framed("y" + HALF);
         assertThat(x.length).as("one frame is within the limit").isLessThan(QUEUE_LIMIT);
         assertThat(x.length + y.length).as("both together are not").isGreaterThan(QUEUE_LIMIT);
-        final List<String> delivered = new CopyOnWriteArrayList<>();
+        final Delivered delivered = new Delivered();
         final CompletableFuture<Throwable> failure = new CompletableFuture<>();
         final CompletableFuture<Channel> acceptorEnd = new CompletableFuture<>();
         final CountDownLatch inTheListener = new CountDownLatch(1);
@@ -201,7 +203,7 @@ class HeldAndTakenBackCountedTogetherSocketTest {
             assertThat(reading).as("the move stopped reading").isFalse();
             if (!pastTheLimit) {
                 leave.countDown();
-                waitFor(delivered, "x" + HALF);
+                delivered.await("x" + HALF);
                 // One write, so "b" is read with "a" and held while the connection pauses behind "a".
                 final byte[] a = framed("a");
                 final byte[] b = framed("b" + HALF);
@@ -209,10 +211,10 @@ class HeldAndTakenBackCountedTogetherSocketTest {
                 System.arraycopy(a, 0, both, 0, a.length);
                 System.arraycopy(b, 0, both, a.length, b.length);
                 peer.writeAndFlush(Unpooled.wrappedBuffer(both)).sync();
-                waitFor(delivered, "b" + HALF);
+                delivered.await("b" + HALF);
                 assertThat(failure).as("no refusal").isNotDone();
                 assertThat(acceptor.isOpen()).as("the acceptor is open").isTrue();
-                assertThat(delivered).as("delivered")
+                assertThat(delivered.all()).as("delivered")
                         .containsExactly("hello:switch", "hello:x" + HALF, "login:a", "login:b" + HALF);
                 return;
             }
@@ -228,21 +230,12 @@ class HeldAndTakenBackCountedTogetherSocketTest {
                     .isEqualTo(Diagnostics.OFFLOAD_BACKLOG_TOO_LONG);
             leave.countDown();
             assertThat(acceptor.closeFuture().await(WAIT, TimeUnit.SECONDS)).as("the acceptor closed").isTrue();
-            assertThat(delivered).as("delivered").containsExactly("hello:switch");
+            assertThat(delivered.all()).as("delivered").containsExactly("hello:switch");
         } finally {
             leave.countDown();
             peer.close().sync();
             listening.close().sync();
             connex.shutdownOffloadedDelivery().await(WAIT, TimeUnit.SECONDS);
-        }
-    }
-
-    private static void waitFor(final @NotNull List<String> delivered, final @NotNull String name)
-            throws InterruptedException {
-        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT);
-        while (delivered.stream().noneMatch(entry -> entry.endsWith(":" + name))) {
-            assertThat(System.nanoTime()).as("%s was delivered; delivered: %s", name, delivered).isLessThan(until);
-            Thread.sleep(5);
         }
     }
 
@@ -297,6 +290,36 @@ class HeldAndTakenBackCountedTogetherSocketTest {
 
         private void await() throws InterruptedException {
             assertThat(this.reached.await(WAIT, TimeUnit.SECONDS)).as("the acceptor read the packets").isTrue();
+        }
+    }
+
+    /**
+     * What the listeners were handed, as "phase:name" in order, with a latch per name that opens when
+     * a packet of that name has been handed over, so that a test waits for one without polling.
+     */
+    private static final class Delivered {
+
+        private final List<String> entries = new CopyOnWriteArrayList<>();
+
+        private final Map<String, CountDownLatch> arrivals = new ConcurrentHashMap<>();
+
+        void add(final @NotNull String entry) {
+            this.entries.add(entry);
+            arrival(entry.substring(entry.indexOf(':') + 1)).countDown();
+        }
+
+        @NotNull List<String> all() {
+            return List.copyOf(this.entries);
+        }
+
+        void await(final @NotNull String name) throws InterruptedException {
+            assertThat(arrival(name).await(WAIT, TimeUnit.SECONDS))
+                    .as("%s was delivered; delivered: %s", name, this.entries)
+                    .isTrue();
+        }
+
+        private @NotNull CountDownLatch arrival(final @NotNull String name) {
+            return this.arrivals.computeIfAbsent(name, key -> new CountDownLatch(1));
         }
     }
 
