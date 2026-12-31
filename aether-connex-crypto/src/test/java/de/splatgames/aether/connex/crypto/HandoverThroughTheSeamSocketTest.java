@@ -35,12 +35,17 @@ import io.netty.channel.local.LocalServerChannel;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.channel.uring.IoUring;
+import io.netty.channel.uring.IoUringIoHandler;
+import io.netty.channel.uring.IoUringServerSocketChannel;
+import io.netty.channel.uring.IoUringSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -138,6 +143,8 @@ class HandoverThroughTheSeamSocketTest {
     enum Transport {
         NIO,
         EPOLL,
+        /** Where the kernel offers io_uring; skipped where it does not. */
+        IO_URING,
         LOCAL
     }
 
@@ -246,9 +253,29 @@ class HandoverThroughTheSeamSocketTest {
     void aPacketBehindTheSwitchPacketReachesNoListener(final @NotNull Transport transport,
                                                        final @NotNull DispatchMode mode,
                                                        final @NotNull Way way) throws Exception {
+        packetBehindTheSwitchPacketReachesNoListener(transport, mode, way, false);
+    }
+
+    /**
+     * As {@link #aPacketBehindTheSwitchPacketReachesNoListener}, with the phase of the switch packet
+     * declared {@code withDeliveryAfterClose(true)}: a packet behind it is not skipped for the close
+     * of the channel, so only its refusal keeps it from a listener.
+     */
+    @ParameterizedTest(name = "{0}, hello {1}: {2}")
+    @MethodSource("bound")
+    void aPacketBehindTheSwitchPacketReachesNoListenerAlsoWhereItIsKeptAfterTheClose(
+            final @NotNull Transport transport, final @NotNull DispatchMode mode, final @NotNull Way way)
+            throws Exception {
+        packetBehindTheSwitchPacketReachesNoListener(transport, mode, way, true);
+    }
+
+    private void packetBehindTheSwitchPacketReachesNoListener(final @NotNull Transport transport,
+                                                              final @NotNull DispatchMode mode,
+                                                              final @NotNull Way way,
+                                                              final boolean keptAfterTheClose) throws Exception {
         startTheLoops(transport);
-        final ConnexChannel connex =
-                ConnexChannel.forProtocol(protocol(mode, way), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
+        final ConnexChannel connex = ConnexChannel.forProtocol(protocol(mode, way, keptAfterTheClose),
+                PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
         final List<Ends> all = new ArrayList<>();
         try {
             for (int trial = 0; trial < TRIALS; trial++) {
@@ -400,9 +427,15 @@ class HandoverThroughTheSeamSocketTest {
         if (transport == Transport.EPOLL) {
             Epoll.ensureAvailability();
         }
+        if (transport == Transport.IO_URING) {
+            Assumptions.assumeTrue(IoUring.isAvailable(), () -> "io_uring is not available here: "
+                    + IoUring.unavailabilityCause());
+        }
         this.loops = new MultiThreadIoEventLoopGroup(2,
                 transport == Transport.NIO ? NioIoHandler.newFactory()
-                        : transport == Transport.EPOLL ? EpollIoHandler.newFactory() : LocalIoHandler.newFactory());
+                        : transport == Transport.EPOLL ? EpollIoHandler.newFactory()
+                        : transport == Transport.IO_URING ? IoUringIoHandler.newFactory()
+                        : LocalIoHandler.newFactory());
     }
 
     // Returns once the acceptor reads again: the pause behind the switch packet is over. Each round
@@ -441,6 +474,7 @@ class HandoverThroughTheSeamSocketTest {
         final CountDownLatch queued = this.theHandoverIsQueued;
         final ServerBootstrap acceptor = new ServerBootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollServerSocketChannel.class
+                        : transport == Transport.IO_URING ? IoUringServerSocketChannel.class
                         : sockets ? NioServerSocketChannel.class : LocalServerChannel.class)
                 .childHandler(new ChannelInitializer<Channel>() {
                     @Override
@@ -462,6 +496,7 @@ class HandoverThroughTheSeamSocketTest {
         final Channel listening = acceptor.bind(address).sync().channel();
         final Channel peer = new Bootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollSocketChannel.class
+                        : transport == Transport.IO_URING ? IoUringSocketChannel.class
                         : sockets ? NioSocketChannel.class : LocalChannel.class)
                 .handler(new Closing(new CopyOnWriteArrayList<>())).connect(listening.localAddress()).sync().channel();
         return new Ends(listening, peer, acceptorEnd.get(WAIT_SECONDS, TimeUnit.SECONDS), clear, encrypted,
@@ -572,8 +607,15 @@ class HandoverThroughTheSeamSocketTest {
     // HELLO is the phase of the switch packet. With the declaration it leads into PLAY, declared
     // ENCRYPTED, directly or through LOGIN; without it PLAY is a plaintext phase like HELLO.
     private static @NotNull Protocol protocol(final @NotNull DispatchMode mode, final @NotNull Way way) {
+        return protocol(mode, way, false);
+    }
+
+    // As above, with HELLO declared withDeliveryAfterClose(keptAfterTheClose).
+    private static @NotNull Protocol protocol(final @NotNull DispatchMode mode, final @NotNull Way way,
+                                              final boolean keptAfterTheClose) {
         final PacketRegistry registry = new PacketRegistry()
-                .declarePhase(HELLO, PhaseAttributes.defaults().withDispatchMode(mode))
+                .declarePhase(HELLO, PhaseAttributes.defaults().withDispatchMode(mode)
+                        .withDeliveryAfterClose(keptAfterTheClose))
                 .declarePhase(PLAY, way.declared
                         ? PhaseAttributes.defaults().withSecurityLevel(SecurityLevel.ENCRYPTED)
                         : PhaseAttributes.defaults())
