@@ -110,7 +110,10 @@ A handover must be made by the listener of the switch packet or queued by it bef
 (`execute`, `submit`, `lazyExecute`, or a future listener notified before it returns). Handovers
 made by other threads are not supported. Connex refuses them, except one queued at the moment
 another packet's listener is running, which Connex cannot tell apart from that listener's own
-handover and binds to that packet.
+handover and binds to that packet. The peer can time its packets so that a handover made by
+another thread, or by a timer, lands while the listener of one of its later packets is running, so
+for such a handover the refusal does not protect the application. Make the handover in the listener
+of the switch packet, or in a task that listener queues before it returns.
 
 A queued handover also refuses packets the peer bundled ahead of the switch packet in the same
 read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
@@ -179,7 +182,10 @@ them. A wrong error family is worse than a foreign type.
   `lazyExecute`, or a future listener notified before it returns). Handovers made by other threads
   are not supported. Connex refuses them, except one queued at the moment another packet's listener
   is running, which Connex cannot tell apart from that listener's own handover and binds to that
-  packet. In an offloaded phase, a listener that needs an asynchronous result waits for it and
+  packet. The peer can time its packets so that a handover made by another thread, or by a timer,
+  lands while the listener of one of its later packets is running, so for such a handover the
+  refusal does not protect you. Make the handover in the listener of the switch packet, or in a
+  task that listener queues before it returns. In an offloaded phase, a listener that needs an asynchronous result waits for it and
   queues the handover before it returns.
 - **Delivery after close, and listeners that never return.** A phase declared with
   `PhaseAttributes.withDeliveryAfterClose(true)` keeps the packets that wait for its listener, and

@@ -1214,7 +1214,10 @@ public final class ConnexChannel {
      * as well. A task that already waited on the event loop when the listener was called, or when
      * the listener of an offloaded phase was entered, is outside it too. A task that another thread
      * queues while the listener of a packet runs cannot be told from one that listener queued, and
-     * belongs to that packet.
+     * belongs to that packet. The peer can time its packets so that a call made by another thread, or
+     * by a timer, lands while the listener of one of its later packets runs, so for such a call this
+     * refusal does not protect the application: make the call in the listener of the switch packet,
+     * or in a task that listener queues before it returns.
      *
      * <p>A call made outside that window is bound to no packet: one from a callback that runs after
      * the listener returned, from a task queued with {@code schedule} that runs after it returned,

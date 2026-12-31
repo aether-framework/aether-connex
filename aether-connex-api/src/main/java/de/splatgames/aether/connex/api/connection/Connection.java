@@ -432,7 +432,9 @@ public interface Connection {
      * is running, whose move is then made, binds a handover queued behind it to that listener's
      * packet. Behind a call made while no listener runs, or behind a move that is declined, a
      * handover is refused with {@code AC3006}: what the peer sent behind the last packet was handled
-     * in the clear before the call.
+     * in the clear before the call. The listener that is running may be that of a later packet,
+     * whose timing the peer chooses, so a call from a thread the listener of the switch packet does
+     * not wait for is no protection: make it from that listener, or while that listener waits for it.
      *
      * <p>The default implementation is {@link #enterPhase(PhaseId)}, which is correct for every
      * implementation that never hands a packet to another thread: there is no thread for the

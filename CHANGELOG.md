@@ -91,7 +91,9 @@ is documented below with the migration path it needs.
   connection is still paused or has paused behind a later packet. A task that already waited on the event loop when the
   listener was called is refused in the same way. These refusals are part of the security fix above. Queue the handover
   from the listener with `execute`, `submit` or `lazyExecute`, or in a future listener notified before the listener
-  returns.
+  returns. A handover in a listener of the future of a write, such as the answer to the switch packet, is refused when that
+  write completes after the listener returned, which depends on how fast the peer reads; send the answer and make or queue
+  the handover in the same listener instead of waiting for the write.
 - A TLS handover through `CryptoInstaller` that is made from a task, in a phase read in the clear, after the connection has
   handled a packet and while it is not paused behind one, now refuses the connection with `AC3006`. An application whose
   listener returns and makes the handover later, or queues it in a phase without a declared transition into an `ENCRYPTED`

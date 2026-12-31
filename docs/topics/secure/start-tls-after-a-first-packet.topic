@@ -79,6 +79,10 @@
             <li><code>execute</code>, <code>submit</code> or <code>lazyExecute</code> on the event loop</li>
             <li>a future listener run on the event loop by then</li>
         </list>
+        <p>Send the answer, then switch in the same listener, or queue the switch with <code>execute</code>. Do not wait
+            until the answer has been written: it is already in the channel and leaves in the clear ahead of TLS. A switch in
+            a listener of the write's future is too late when the write completes after your listener has returned, for
+            example when the peer reads slowly, and the connection ends with <code>AC3006</code>.</p>
         <p>A callback, a <code>schedule</code> task that runs after the listener returned,
             <code>executeAfterEventLoopIteration</code> or another thread is too late, so an offloaded phase waits inside the
             listener. A switch that comes too late ends the connection with
@@ -92,7 +96,9 @@
             (<code>execute</code>, <code>submit</code>, <code>lazyExecute</code>, or a future listener notified before it
             returns). Handovers made by other threads are not supported. Connex refuses them, except one queued at the
             moment another packet's listener is running, which Connex cannot tell apart from that listener's own handover
-            and binds to that packet.</p>
+            and binds to that packet. The peer can time its packets so that a switch from another thread or a timer comes
+            while the listener of one of its later packets runs, so for such a switch the refusal does not protect you.
+            Switch in the listener of the switch packet, or in a task that it queues before it returns.</p>
     </chapter>
     <chapter title="Confirm what was said in the clear" id="confirm-the-clear-part">
         <p>TLS does not protect what was sent before it. Somebody on the way could have changed the version in <code>StartTls</code>. A
