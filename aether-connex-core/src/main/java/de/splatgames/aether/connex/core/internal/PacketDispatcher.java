@@ -328,6 +328,12 @@ import java.util.Objects;
 public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
 
     /**
+     * What a frame held back counts against the phase's offload queue limit at the least, in bytes:
+     * one, so that an empty frame counts as well; see {@link #heldCost(ByteBuf)}.
+     */
+    private static final int LEAST_HELD_FRAME_COST = 1;
+
+    /**
      * The frozen table every lookup reads, shared by every connection speaking this protocol.
      */
     private final ProtocolTable table;
@@ -476,13 +482,17 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
      * on once the pause is released, or discarded undelivered when a handover finds them here; see
      * {@link ReadPause}. Touched on the event loop only. Normally bounded by what one socket read can
      * carry, because reading is off while anything is held back; a handler of the application's that
-     * turns reading on again, or calls {@code read()}, can make it grow, so its bytes are also counted
-     * against the phase's offload queue limit - plus one frame, as for an offloaded phase - and a
-     * connection that would go past it is refused with {@code AC4013}.
+     * turns reading on again, or calls {@code read()}, can make it grow, and so can a move another
+     * thread asked for, behind which frames are held without reading being paused. So its bytes are
+     * also counted against the phase's offload queue limit - plus one frame, as for an offloaded phase
+     * - and a connection that would go past it is refused with {@code AC4013}. An empty frame counts
+     * as {@link #LEAST_HELD_FRAME_COST} byte, so that every frame held brings the connection nearer
+     * the limit; see {@link #heldCost(ByteBuf)}.
      */
     private final ArrayDeque<ByteBuf> held = new ArrayDeque<>();
 
-    // The readable bytes of the frames in held, counted against the phase's offload queue limit.
+    // What the frames in held count against the phase's offload queue limit: the sum of their
+    // heldCost, which is their readable bytes except for an empty frame.
     private long heldBytes;
 
     /**
@@ -1115,9 +1125,30 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
     private @Nullable ByteBuf pollHeld() {
         final ByteBuf frame = this.held.poll();
         if (frame != null) {
-            this.heldBytes -= frame.readableBytes();
+            this.heldBytes -= heldCost(frame);
         }
         return frame;
+    }
+
+    /**
+     * Returns what one frame held back counts against the phase's offload queue limit: its readable
+     * bytes, and {@link #LEAST_HELD_FRAME_COST} for an empty frame.
+     *
+     * <p>An empty frame is no packet - it is refused with {@code AC2004} once it is dispatched - but
+     * until then it is held like any other, and each one held takes a place in {@link #held}. Counted
+     * by its length alone it would cost nothing, and a peer could have a connection hold any number
+     * of them behind a pause or a move asked for, below a limit that never moves. The offload queue
+     * needs no such floor, because a frame reaches it only as a packet, which carries at least the
+     * byte of its id.
+     *
+     * <p>The frame is not read while it is held, so this is the same when it is added and when it is
+     * taken out again.
+     *
+     * @param frame a frame that is held back, or is about to be
+     * @return what it counts against the limit, at least one
+     */
+    private static int heldCost(final @NotNull ByteBuf frame) {
+        return Math.max(frame.readableBytes(), LEAST_HELD_FRAME_COST);
     }
 
     /**
@@ -1484,7 +1515,8 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
             // with its listener, and a handover it queued has not run yet. Kept in arrival order
             // behind what is already held, and owned here until passed on or discarded.
             final int frameBytes = frame.readableBytes();
-            if (this.heldBytes > 0 && this.heldBytes + frameBytes > this.offloadQueueLimit) {
+            final int frameCost = heldCost(frame);
+            if (this.heldBytes > 0 && this.heldBytes + frameCost > this.offloadQueueLimit) {
                 frame.release();
                 end(ctx, new ProtocolViolationException(Diagnostics.OFFLOAD_BACKLOG_TOO_LONG,
                         "This connection holds back " + this.heldBytes + " bytes of packets of phase "
@@ -1494,7 +1526,7 @@ public final class PacketDispatcher extends ChannelInboundHandlerAdapter {
                 return;
             }
             this.held.add(frame);
-            this.heldBytes += frameBytes;
+            this.heldBytes += frameCost;
             return;
         }
         try {

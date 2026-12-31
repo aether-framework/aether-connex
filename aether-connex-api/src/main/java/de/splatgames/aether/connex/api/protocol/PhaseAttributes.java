@@ -225,7 +225,10 @@ public final class PhaseAttributes {
      * event loop has no such queue. The limit applies there too, to a plaintext phase with a declared
      * transition into a phase declared {@code ENCRYPTED}: the frames it holds back during a pause, up
      * to all further frames of one read from the socket, count against it in either dispatch mode, so
-     * such a phase needs a limit of at least the largest read it is to accept. When packets of several offloaded
+     * such a phase needs a limit of at least the largest read it is to accept. Frames held back behind
+     * a move into such a phase that {@code requestPhase} or {@code sendAndRequestPhase} asked for and
+     * that is not made yet count against the limit of the phase the connection is still in. A frame
+     * held back counts as its length, and an empty frame as one byte. When packets of several offloaded
      * phases wait at the same time, they are counted together, against the limit of the phase the new
      * packet arrived in.
      *
