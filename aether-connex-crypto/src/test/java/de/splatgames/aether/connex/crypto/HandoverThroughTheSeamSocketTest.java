@@ -38,6 +38,7 @@ import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.util.ReferenceCountUtil;
+import io.netty.util.concurrent.SingleThreadEventExecutor;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -52,6 +53,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -114,6 +116,12 @@ class HandoverThroughTheSeamSocketTest {
 
     private EventLoopGroup loops;
 
+    // Used by the way in which a task of the listener holds the event loop: counted down by that
+    // task once it runs, and by the test once it has queued the handover.
+    private CountDownLatch theLoopIsHeld = new CountDownLatch(1);
+
+    private CountDownLatch theHandoverIsQueued = new CountDownLatch(1);
+
     @BeforeAll
     static void issueACertificate() throws Exception {
         final TestCertificate certificate = TestCertificate.issuedFor("correct.example");
@@ -146,7 +154,10 @@ class HandoverThroughTheSeamSocketTest {
         THE_LISTENER_REQUESTS_THE_HOLDING_PHASE_AND_QUEUES_IT(true, true),
         ANOTHER_THREAD_QUEUES_IT_AFTER_THE_LISTENER_RETURNED(false, true),
         A_TIMER_THE_LISTENER_SET_MAKES_IT(false, true),
-        THE_LISTENER_QUEUES_IT_IN_A_PHASE_WITHOUT_THE_DECLARATION(false, false);
+        THE_LISTENER_QUEUES_IT_IN_A_PHASE_WITHOUT_THE_DECLARATION(false, false),
+        // Taken only by its own test: the listener queues a task that holds the event loop until the
+        // test has queued the handover from another thread.
+        ANOTHER_THREAD_QUEUES_IT_WHILE_A_TASK_OF_THE_LISTENER_HOLDS_THE_LOOP(false, true);
 
         private final boolean bound;
 
@@ -180,7 +191,8 @@ class HandoverThroughTheSeamSocketTest {
         for (final Transport transport : Transport.values()) {
             for (final DispatchMode mode : DispatchMode.values()) {
                 for (final Way way : Way.values()) {
-                    if (way.bound == bound && way.runsIn(mode)) {
+                    if (way.bound == bound && way.runsIn(mode)
+                            && way != Way.ANOTHER_THREAD_QUEUES_IT_WHILE_A_TASK_OF_THE_LISTENER_HOLDS_THE_LOOP) {
                         cases.add(Arguments.of(transport, mode, way));
                     }
                 }
@@ -311,6 +323,79 @@ class HandoverThroughTheSeamSocketTest {
         }
     }
 
+    static Stream<Arguments> transportsAndModes() {
+        return Stream.of(Transport.values())
+                .flatMap(transport -> Stream.of(DispatchMode.values()).map(mode -> Arguments.of(transport, mode)));
+    }
+
+    /**
+     * The listener of the switch packet queues a task that holds the event loop, and returns. While
+     * that task holds the loop, and so while the connection has not read again since the switch
+     * packet, another thread queues the handover. It was made after the listener of the switch packet
+     * returned, from another thread, so it is refused with {@code AC3006}, "also while the connection
+     * has paused".
+     */
+    @ParameterizedTest(name = "{0}, hello {1}")
+    @MethodSource("transportsAndModes")
+    void aHandoverAnotherThreadQueuesAfterTheListenerReturnedIsRefusedBeforeReadingResumes(
+            final @NotNull Transport transport, final @NotNull DispatchMode mode) throws Exception {
+        startTheLoops(transport);
+        final Way way = Way.ANOTHER_THREAD_QUEUES_IT_WHILE_A_TASK_OF_THE_LISTENER_HOLDS_THE_LOOP;
+        final ConnexChannel connex =
+                ConnexChannel.forProtocol(protocol(mode, way), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH);
+        try {
+            for (int trial = 0; trial < TRIALS; trial++) {
+                this.theLoopIsHeld = new CountDownLatch(1);
+                this.theHandoverIsQueued = new CountDownLatch(1);
+                final Ends ends = connect(connex, transport, way);
+                try {
+                    ends.peer().writeAndFlush(Unpooled.wrappedBuffer(framed(SWITCH))).sync();
+                    ends.listenerReturned().get(WAIT_SECONDS, TimeUnit.SECONDS);
+                    await(this.theLoopIsHeld);
+                    // The listener has returned once what follows it waits on the event loop, behind
+                    // the task that holds the loop.
+                    awaitATaskWaitingOn(ends.acceptor());
+                    ends.acceptor().eventLoop().execute(ends.handover());
+                    this.theHandoverIsQueued.countDown();
+
+                    assertThat(ends.handoverRan().get(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("the handover went ahead").isFalse();
+                    assertThat(ends.acceptor().closeFuture().await(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("the connection ends").isTrue();
+                    assertThat(ends.failures()).as("what the pipeline was told")
+                            .anySatisfy(failure -> assertThat(failure).contains("AC3006"));
+                } finally {
+                    this.theHandoverIsQueued.countDown();
+                    ends.close();
+                }
+            }
+        } finally {
+            connex.shutdownOffloadedDelivery().await(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static void await(final @NotNull CountDownLatch latch) {
+        try {
+            if (!latch.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Waited " + WAIT_SECONDS + " seconds in vain.");
+            }
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting.", interrupted);
+        }
+    }
+
+    // Returns once a task waits on the acceptor's event loop. The loop is held by a task meanwhile,
+    // so the count only grows.
+    private static void awaitATaskWaitingOn(final @NotNull Channel acceptor) {
+        final SingleThreadEventExecutor loop = (SingleThreadEventExecutor) acceptor.eventLoop();
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (loop.pendingTasks() == 0) {
+            assertThat(System.nanoTime()).as("the end of the pause is queued").isLessThan(until);
+            Thread.onSpinWait();
+        }
+    }
+
     private void startTheLoops(final @NotNull Transport transport) {
         if (transport == Transport.EPOLL) {
             Epoll.ensureAvailability();
@@ -352,6 +437,8 @@ class HandoverThroughTheSeamSocketTest {
         final CompletableFuture<Channel> acceptorEnd = new CompletableFuture<>();
         final CompletableFuture<Runnable> handover = new CompletableFuture<>();
         final boolean sockets = transport != Transport.LOCAL;
+        final CountDownLatch held = this.theLoopIsHeld;
+        final CountDownLatch queued = this.theHandoverIsQueued;
         final ServerBootstrap acceptor = new ServerBootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollServerSocketChannel.class
                         : sockets ? NioServerSocketChannel.class : LocalServerChannel.class)
@@ -361,7 +448,7 @@ class HandoverThroughTheSeamSocketTest {
                         final Connection installed = connex.install(channel, (phase, connection) ->
                                 HELLO.equals(phase)
                                         ? new Switching(channel, connection, way, clear, handoverRan,
-                                                listenerReturned)
+                                                listenerReturned, held, queued)
                                         : LOGIN.equals(phase)
                                         ? (HelloListener) packet -> clear.add("login:" + packet.name())
                                         : (HelloListener) packet -> encrypted.add(packet.name()));
@@ -409,9 +496,16 @@ class HandoverThroughTheSeamSocketTest {
 
         private final CompletableFuture<Boolean> returned;
 
+        private final CountDownLatch theLoopIsHeld;
+
+        private final CountDownLatch theHandoverIsQueued;
+
         Switching(final @NotNull Channel channel, final @NotNull Connection connection, final @NotNull Way way,
                   final @NotNull List<String> clear, final @NotNull CompletableFuture<Boolean> handoverRan,
-                  final @NotNull CompletableFuture<Boolean> returned) {
+                  final @NotNull CompletableFuture<Boolean> returned, final @NotNull CountDownLatch theLoopIsHeld,
+                  final @NotNull CountDownLatch theHandoverIsQueued) {
+            this.theLoopIsHeld = theLoopIsHeld;
+            this.theHandoverIsQueued = theHandoverIsQueued;
             this.channel = channel;
             this.connection = connection;
             this.way = way;
@@ -440,6 +534,11 @@ class HandoverThroughTheSeamSocketTest {
                     }
                     case A_TIMER_THE_LISTENER_SET_MAKES_IT ->
                             this.channel.eventLoop().schedule(handover, TIMER_MILLIS, TimeUnit.MILLISECONDS);
+                    case ANOTHER_THREAD_QUEUES_IT_WHILE_A_TASK_OF_THE_LISTENER_HOLDS_THE_LOOP ->
+                            this.channel.eventLoop().execute(() -> {
+                                this.theLoopIsHeld.countDown();
+                                await(this.theHandoverIsQueued);
+                            });
                     case ANOTHER_THREAD_QUEUES_IT_AFTER_THE_LISTENER_RETURNED -> {
                         // The handover is queued by the test, after this listener has returned.
                     }
