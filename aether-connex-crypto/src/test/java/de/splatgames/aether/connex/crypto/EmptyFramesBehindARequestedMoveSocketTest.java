@@ -34,9 +34,14 @@ import io.netty.channel.local.LocalServerChannel;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.channel.uring.IoUring;
+import io.netty.channel.uring.IoUringIoHandler;
+import io.netty.channel.uring.IoUringServerSocketChannel;
+import io.netty.channel.uring.IoUringSocketChannel;
 import io.netty.util.ReferenceCountUtil;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -88,6 +93,8 @@ class EmptyFramesBehindARequestedMoveSocketTest {
     enum Transport {
         NIO,
         EPOLL,
+        /** Where the kernel offers io_uring; skipped where it does not. */
+        IO_URING,
         LOCAL
     }
 
@@ -105,9 +112,15 @@ class EmptyFramesBehindARequestedMoveSocketTest {
         if (transport == Transport.EPOLL) {
             Epoll.ensureAvailability();
         }
+        if (transport == Transport.IO_URING) {
+            Assumptions.assumeTrue(IoUring.isAvailable(), () -> "io_uring is not available here: "
+                    + IoUring.unavailabilityCause());
+        }
         this.loops = new MultiThreadIoEventLoopGroup(2,
                 transport == Transport.NIO ? NioIoHandler.newFactory()
-                        : transport == Transport.EPOLL ? EpollIoHandler.newFactory() : LocalIoHandler.newFactory());
+                        : transport == Transport.EPOLL ? EpollIoHandler.newFactory()
+                        : transport == Transport.IO_URING ? IoUringIoHandler.newFactory()
+                        : LocalIoHandler.newFactory());
         final ConnexChannel connex = ConnexChannel.forProtocol(protocol(), PacketDirection.TO_ACCEPTOR, 1024);
         final byte[] start = framed("start");
         final ByteBuf sent = Unpooled.buffer(start.length + EMPTY_FRAMES);
@@ -122,6 +135,7 @@ class EmptyFramesBehindARequestedMoveSocketTest {
                 : new LocalAddress("empty-frames-" + LOCAL_ADDRESSES.incrementAndGet());
         final Channel listening = new ServerBootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollServerSocketChannel.class
+                        : transport == Transport.IO_URING ? IoUringServerSocketChannel.class
                         : sockets ? NioServerSocketChannel.class : LocalServerChannel.class)
                 .childHandler(new ChannelInitializer<Channel>() {
                     @Override
@@ -150,6 +164,7 @@ class EmptyFramesBehindARequestedMoveSocketTest {
                 }).bind(address).sync().channel();
         final Channel peer = new Bootstrap().group(this.loops)
                 .channel(transport == Transport.EPOLL ? EpollSocketChannel.class
+                        : transport == Transport.IO_URING ? IoUringSocketChannel.class
                         : sockets ? NioSocketChannel.class : LocalChannel.class)
                 .handler(new Closing(new CompletableFuture<>())).connect(listening.localAddress()).sync().channel();
         try {
