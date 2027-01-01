@@ -85,6 +85,7 @@
             <toc-element topic="connect-a-client-with-tls.topic"/>
             <toc-element topic="create-certificates-for-tests.topic"/>
             <toc-element topic="start-tls-after-a-first-packet.topic"/>
+            <toc-element topic="when-a-switch-to-tls-goes-ahead.topic"/>
             <toc-element topic="compress-packets.topic"/>
         </toc-element>
         <toc-element toc-title="Hostile peers">

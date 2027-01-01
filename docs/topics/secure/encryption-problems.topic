@@ -105,9 +105,9 @@
     </chapter>
     <chapter title="AC3006 The peer sent 1 further packet(s) in the same read" id="ac3006">
         <p>The connection starts in the clear, and the peer sent more after the packet that starts the encryption. The message can also
-            count bytes instead of packets. In your own client,
-            look for a <code>send</code> between that packet and the answer to it. If your server
-            <a href="start-tls-after-a-first-packet.topic" anchor="switch">queues the switch</a>, the message also counts packets
+            count bytes instead of packets.</p>
+        <p>In your own client, look for a <code>send</code> between that packet and the answer to it. If your server
+            <a href="when-a-switch-to-tls-goes-ahead.topic" anchor="queue-the-switch">queues the switch</a>, the message also counts packets
             that the client sent before that packet in the same write. If your client has neither, treat the peer as hostile and
             leave the connection closed.</p>
         <p>In your own code, <a href="start-tls-after-a-first-packet.topic" anchor="switch">switch in the listener</a> of the last clear packet.

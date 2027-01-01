@@ -17,6 +17,7 @@
             <a href="connect-a-client-with-tls.topic" summary="Trust the right server, and no other."/>
             <a href="create-certificates-for-tests.topic" summary="Make certificates for your own machine and for tests."/>
             <a href="start-tls-after-a-first-packet.topic" summary="Ask clients for a certificate, or encrypt after a first packet."/>
+            <a href="when-a-switch-to-tls-goes-ahead.topic" summary="Where a switch from the clear to TLS must be made."/>
             <a href="compress-packets.topic" summary="Make long text and lists smaller."/>
         </primary>
         <misc>
