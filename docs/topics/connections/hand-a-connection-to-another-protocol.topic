@@ -41,10 +41,25 @@
         <p>If a packet has arrived in part by then, its bytes go to your handlers as they are, with the length in front. Lines would
             start with garbage. So let one end ask for the switch, let the other end confirm it, and send nothing in between.</p>
     </chapter>
+    <chapter title="Do not start TLS this way" id="not-for-tls">
+        <p>To encrypt the connection, use <a href="start-tls-after-a-first-packet.topic">a TLS handover</a>, not <code>uninstall</code>.
+            Bytes that arrived before your TLS handler are plaintext, and your handlers behind TLS must never see them.</p>
+        <p><code>uninstall</code> checks for this only in one case. Say you put an <code>SslHandler</code>, a <code>SniHandler</code>
+            or an <code>OptionalSslHandler</code> in front of Connex after <code>install</code>, without a TLS handover. If bytes
+            from the peer are still waiting when you call <code>uninstall</code>, it ends the connection with <code>AC3006</code>
+            and passes nothing on. The same happens if an <code>OptionalSslHandler</code> was there before
+            <code>install</code> and the peer did not start TLS.</p>
+        <p>If you add TLS after <code>uninstall</code>, your handler behind TLS gets those bytes in the clear. Connex only knows
+            Netty's own TLS handlers, so a TLS handler of your own is not checked either. Nor is a connection that started
+            with TLS, if you take its TLS handler out and add another one later.</p>
+    </chapter>
     <chapter title="Switch on the event loop" id="switch-on-the-event-loop">
         <p>Call <code>uninstall</code> on the event loop. A listener runs there, unless its phase is
             <a href="run-slow-work-off-the-event-loop.topic">offloaded</a>. Any other thread gets an <code>IllegalStateException</code>, and so does a second
             call for the same channel. From another thread, pass the call to <code>channel.eventLoop().execute</code>.</p>
+        <p>Add your new handler before you call <code>uninstall</code>, so that it gets the bytes Connex passes on. If your handler
+            turns <code>autoRead</code> off, do it after <code>uninstall</code>. If Connex paused reading for a moment,
+            <code>uninstall</code> turns it on again.</p>
     </chapter>
     <chapter title="What remains of the connection" id="what-remains">
         <p>The packet <code>LoginAccepted</code> still leaves, because the collector sent it before the switch. After it, the old

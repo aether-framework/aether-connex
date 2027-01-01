@@ -420,6 +420,22 @@ public interface Connection {
      * {@link #sendAndRequestPhase(Packet, PhaseId)} sends the answer and makes the move as one step,
      * with nothing read in between, and is what such a conversation calls instead of the two.
      *
+     * <p>One case is stricter. When this is called from a thread other than the event loop for a
+     * plaintext phase with a declared transition into an encrypted phase, what the peer sent behind
+     * the moment of the call is kept from the listeners of the phase being left: packets that still
+     * wait for the offload thread are not handed to their listener, and frames the event loop reads
+     * are held back. When the move is made they are judged like frames held back behind a handover,
+     * and a handover queued on the event loop behind the call refuses them. That holds whichever
+     * thread makes the call: the listener of an offloaded phase, on the offload thread it runs on,
+     * or any other thread, also one a listener waits for. A packet whose listener was already called
+     * when the call was made is not taken back. Only a call made while a listener of the connection
+     * is running, whose move is then made, binds a handover queued behind it to that listener's
+     * packet. Behind a call made while no listener runs, or behind a move that is declined, a
+     * handover is refused with {@code AC3006}: what the peer sent behind the last packet was handled
+     * in the clear before the call. The listener that is running may be that of a later packet,
+     * whose timing the peer chooses, so a call from a thread the listener of the switch packet does
+     * not wait for is no protection: make it from that listener, or while that listener waits for it.
+     *
      * <p>The default implementation is {@link #enterPhase(PhaseId)}, which is correct for every
      * implementation that never hands a packet to another thread: there is no thread for the
      * refusal to fire on, so the two methods are the same call. An implementation that does offload

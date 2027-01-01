@@ -93,7 +93,7 @@ driving an allocation.
         <dependency>
             <groupId>de.splatgames.aether.connex</groupId>
             <artifactId>aether-connex-bom</artifactId>
-            <version>0.1.1</version>
+            <version>0.1.3</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -188,7 +188,7 @@ The BOM keeps every Aether Connex version in one place. Import it, then declare 
         <dependency>
             <groupId>de.splatgames.aether.connex</groupId>
             <artifactId>aether-connex-bom</artifactId>
-            <version>0.1.1</version>
+            <version>0.1.3</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -201,7 +201,7 @@ The BOM keeps every Aether Connex version in one place. Import it, then declare 
 
 ```kotlin
 dependencies {
-    implementation(platform("de.splatgames.aether.connex:aether-connex-bom:0.1.1"))
+    implementation(platform("de.splatgames.aether.connex:aether-connex-bom:0.1.3"))
     implementation("de.splatgames.aether.connex:aether-connex-core")
     testImplementation("de.splatgames.aether.connex:aether-connex-testkit")
 }
@@ -209,7 +209,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation platform('de.splatgames.aether.connex:aether-connex-bom:0.1.1')
+    implementation platform('de.splatgames.aether.connex:aether-connex-bom:0.1.3')
     implementation 'de.splatgames.aether.connex:aether-connex-core'
     testImplementation 'de.splatgames.aether.connex:aether-connex-testkit'
 }
@@ -235,7 +235,7 @@ the processor path is enough, because `aether-connex-apt` brings `aether-connex-
                     <path>
                         <groupId>de.splatgames.aether.connex</groupId>
                         <artifactId>aether-connex-apt</artifactId>
-                        <version>0.1.1</version>
+                        <version>0.1.3</version>
                     </path>
                 </annotationProcessorPaths>
             </configuration>
@@ -249,13 +249,13 @@ the processor path is enough, because `aether-connex-apt` brings `aether-connex-
 
 ```kotlin
 dependencies {
-    annotationProcessor("de.splatgames.aether.connex:aether-connex-apt:0.1.1")
+    annotationProcessor("de.splatgames.aether.connex:aether-connex-apt:0.1.3")
 }
 ```
 
 ```groovy
 dependencies {
-    annotationProcessor 'de.splatgames.aether.connex:aether-connex-apt:0.1.1'
+    annotationProcessor 'de.splatgames.aether.connex:aether-connex-apt:0.1.3'
 }
 ```
 
@@ -455,7 +455,7 @@ allocation budgets nightly for the same reason.
 
 ## 🧭 Project Status
 
-**0.1.1 is the current release, the first patch of 0.1.0.** The framework is complete and heavily tested; the shape of the
+**0.1.3 is the current release, the third patch of 0.1.0.** The framework is complete and heavily tested; the shape of the
 public API is what `aether-connex-api` describes. A few things are worth knowing before you commit
 to it:
 

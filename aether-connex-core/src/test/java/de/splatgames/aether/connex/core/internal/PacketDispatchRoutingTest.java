@@ -152,23 +152,22 @@ class PacketDispatchRoutingTest {
 
     @SuppressWarnings("deprecation")
     @Test
-    void theSameRunFindsAConnectionOutOfOrderOnARealUnorderedPoolSharedByEveryConnection() throws Exception {
-        // Netty's own unordered executor, deprecated by Netty and named by OrderedOffloadDispatcher's
-        // documentation as the thing a phase declared ORDERED_OFFLOAD must never be handed. It is
-        // used here for exactly that: a real pool, four real threads, the identical submission
-        // pattern, so that the assertion above is one this harness can actually fail. Whether four
-        // threads overtake one another by themselves is up to the scheduler, and on two busy cores
-        // they sometimes do not, so one listener holds the first packet of its connection until a
-        // later one has overtaken it. Only an executor that keeps no order can let that happen.
+    void theSameRunKeepsEveryConnectionInOrderOnARealUnorderedPoolSharedByEveryConnection() throws Exception {
+        // Netty's own unordered executor, deprecated by Netty: a real pool, four real threads, the
+        // identical submission pattern. Until 0.1.2 every packet was a task of its own in the pool's
+        // queue, and this run found connections out of order, which showed that the order came from
+        // pinning a connection to one thread. Since 0.1.3 a connection has one entry in the queue,
+        // its turn, and a turn is queued again only when it has ended, so the packets of one
+        // connection are handled one after the other on whatever executor runs the turns.
         final UnorderedThreadPoolEventExecutor unordered =
                 new UnorderedThreadPoolEventExecutor(OFFLOAD_THREADS);
         try {
-            final ArrivalOrder[] observed = dispatchEverything(connection -> unordered, new CountDownLatch(1));
+            final ArrivalOrder[] observed = dispatchEverything(connection -> unordered, null);
 
             assertThat(connectionsOutOfOrder(observed))
-                    .as("an ordering assertion no executor in this harness can fail would still pass "
-                            + "with the per-connection pinning deleted")
-                    .isNotEmpty();
+                    .as("a connection's turn runs its packets in the order they were handed over, on "
+                            + "any executor")
+                    .isEmpty();
         } finally {
             unordered.shutdownGracefully().await(WAIT_SECONDS, TimeUnit.SECONDS);
         }

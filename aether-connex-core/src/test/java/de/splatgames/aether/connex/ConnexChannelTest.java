@@ -222,6 +222,29 @@ class ConnexChannelTest {
     }
 
     @Test
+    void theConnectionStaysOpenAndKeepsSendingAfterAPacketThisPhaseDoesNotRegisterWasRefusedOnTheEventLoop() {
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        final Connection connection =
+                acceptorSide().install(channel, (phase, established) -> new Answering().on(established));
+
+        assertThatThrownBy(() -> connection.send(new Hello("ada")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(channel.isOpen())
+                .as("the caller was handed the refusal, and the connection stays open")
+                .isTrue();
+        assertThat(connection.isWritable()).as("and can still be written to").isTrue();
+        connection.send(new Greeting("ada"));
+        final ByteBuf written = channel.readOutbound();
+        assertThat(written).as("a packet the phase registers still reaches the wire").isNotNull();
+        assertThat(ByteBufUtil.hexDump(written))
+                .as("framed whole, so the refused send left nothing half written ahead of it")
+                .isEqualTo(framedHexOf(GREETING_ID, "ada"));
+        written.release();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     void aSendMadeAfterCloseIsDiscardedRatherThanThrown() {
         final EmbeddedChannel channel = new EmbeddedChannel();
         final Connection connection =
