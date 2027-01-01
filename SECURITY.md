@@ -1,10 +1,7 @@
 # Security Policy
 
-Aether Connex parses input a peer controls. Every byte a codec reads arrived over a socket from
-somebody who may be hostile, and the first thing that happens to a frame is that a length field
-somebody else chose decides how much memory this process allocates. That is the whole shape of the
-threat, and this policy says what the framework does about it, what it deliberately leaves to Netty
-and to the JDK, and what stays yours.
+Aether Connex reads bytes from peers it cannot trust. The [security model](#security-model) below
+says what it guarantees for them, what stays with the application, and how we judge reports.
 
 This file covers what is particular to Aether Connex. How Splatgames.de Software handles
 vulnerabilities in all of its products is described, bindingly, by the
@@ -32,170 +29,430 @@ it as affected.
 
 ## Security model
 
-### What the framework does on your behalf
+This section is the security policy against which we judge every report. It says which inputs are
+untrusted, through which entry points they reach Aether Connex, and what Aether Connex guarantees for
+them. A report that shows a guarantee failing through a protected entry point is a vulnerability.
+Behavior that this section places with the application, or names under *Not guaranteed*, is
+documented behavior. It is not a vulnerability.
 
-**Every length-bearing read is bounded, and the bound is a required argument.** There is no
-`readString()` without a maximum and no convenience overload that supplies one. A read that would
-exceed its maximum raises a `ProtocolViolationException` carrying a numbered code, before the
-allocation happens rather than after it.
+**How we judge a report.** We judge a report against the security model in the `SECURITY.md` of the
+release that the report concerns; for this release, that is this section. Where that section is
+silent, we judge by what users may reasonably expect of a network library of this kind: the implicit
+security policy in the CVE Program's definition of a vulnerability.
 
-Netty's 2026 vulnerabilities were, without exception, resource bugs in codecs rather than
-cryptographic ones — missing bounds, unbounded reassembly, an allocation limit silently ignored, an
-infinite loop on malformed input. That is the real threat distribution for this kind of code, and
-it is why the limit is a parameter you cannot forget rather than a setting you can miss.
+**Releases before 0.1.3.** Their `SECURITY.md` has a shorter security model, without the numbered
+guarantees below. A report against such a release is judged by that file. Where it is silent, the report
+is judged by *Scope*, *Trust boundaries*, *Protected entry points*, *Not guaranteed*, *What is on the
+application* and *How we classify reports* of this section and by the implicit policy, and it is fixed
+in the supported releases. Where this section would deny such a release what the implicit policy gave
+it, the implicit policy decides. The guarantees G1 to G11 apply from 0.1.3 on. A guarantee applies to an
+earlier release as far as the implicit policy already gave it, and our advisories then name that release
+as affected. This section never takes back what the `SECURITY.md` of an earlier release promised.
+Earlier releases are described by the advisories that fixed them. The entry points below are numbered
+for this section only; the numbered lists in our advisories are their own.
 
-**One shared limit, not one per codec.** Compression and framing limits live in a single layer. The
-alternative is three codecs enforcing a limit and a fourth that forgot.
+### Scope
 
-**A packet that does not belong is never delivered.** Packets are registered per phase and per
-direction. A packet arriving in a phase where it is not registered does not reach application code
-at all — not delivered to a listener that then checks, simply not delivered. What happens instead is
-a policy you choose, and closing the connection is the default. An unauthenticated peer cannot send
-a message that only makes sense after authentication, because there is no handler-level check to
-forget.
+The model covers the artifacts with the groupId `de.splatgames.aether.connex` that we publish to Maven
+Central:
 
-**Plaintext coalesced onto an encryption handover is refused.** A late handover binds its switch
-point to a packet. A peer that sends that packet and keeps sending puts the rest on the wire before
-anything is protecting the channel. A handover made through `CryptoInstaller` in a phase that is
-read in the clear is therefore accepted only where it is bound to a packet, and then no packet the
-peer sent behind that packet reaches a listener: those bytes go to the handler the handover
-installed, or the handover refuses them with `AC3006`, discards them undelivered and latches the
-framing layer into its refused state. A handover is bound to a packet in three cases:
+| Artifact | What it is | Untrusted input reaches it |
+|---|---|---|
+| `aether-connex` | Parent POM | no |
+| `aether-connex-bom` | Version alignment | no |
+| `aether-connex-api` | Public types, `PacketBuffer` | yes: the bytes of a packet |
+| `aether-connex-codec` | Codecs and combinators | yes: the bytes of a packet |
+| `aether-connex-core` | Framing, dispatch, connection, `Connex` facade | yes: every byte from the socket |
+| `aether-connex-transport-platform` | epoll, io_uring and kqueue drivers | yes: through `aether-connex-core` |
+| `aether-connex-crypto` | TLS stage, handover, `TranscriptBinding` | yes: the bytes around the handover |
+| `aether-connex-compression` | Zstandard stage | yes: compressed frames |
+| `aether-connex-migration` | Migration SPI, `PacketTree` | yes: packets from older peers |
+| `aether-connex-migration-datafixers` | Aether Datafixers dialect | yes: packets from older peers |
+| `aether-connex-apt` | Annotation processor and schema compiler | no at build time; the codecs it generates read untrusted bytes at run time |
+| `aether-connex-testkit` | Test helpers | no. Covered for supply chain only (integrity, signatures). It is for tests and must not handle untrusted input in production. |
 
-- **It is made while the packet is handled on the event loop:** in the listener of the packet, in a
-  phase on the event loop, or in the callback of `UnexpectedPacketPolicy.custom` for it. What the
-  peer sent behind the packet has then not been passed on. This holds in every plaintext phase.
-- **It is queued on the event loop before that listener or callback returns, in a plaintext phase
-  with a declared transition into a phase declared `ENCRYPTED`:** with `execute`, `submit` or
-  `lazyExecute`, or in a future listener notified on the event loop before the listener returns.
-  In such a phase the connection stops reading behind a packet until the event loop has run what
-  was queued while the listener of that packet ran, in either dispatch mode, and what arrived
-  meanwhile is held back. The order of the event loop's queue decides what belongs to that
-  listener call: the pause ends with a task that is queued the moment the listener returns, so
-  everything queued later runs behind it; and a task that already waited when the listener was
-  called, or when an offloaded listener was entered, is not counted either. The phase that must declare the transition is the one the
-  connection is in when the listener returns: the phase the packet arrived in, or a phase the
-  listener entered or asked for before it returned. A listener of an offloaded phase cannot enter a
-  phase itself; it asks for it with `requestPhase` or `sendAndRequestPhase`. From the moment of such
-  a call for a phase with the declaration, whichever thread makes it, packets that still wait for
-  the offload thread are no longer handed to their listener and frames the event loop reads are
-  held back, until the move is made and the event loop has run what was queued behind it. The
-  packets taken back are judged like the frames held back. Such a call binds a handover queued
-  behind the move only when it is made while a listener of the connection is running and the move
-  is made; a call made while no listener runs, and a move that is declined, hold back the same way
-  but bind no handover to a packet. A task that the listener of an offloaded phase set with
-  `schedule` and that runs while that listener is still running counts as queued before the
-  listener returned.
-- **It is made before the connection has handled any packet.**
+Covered versions follow [Supported Versions](#supported-versions): the 0.1.x line. Use all modules
+at one version, through the BOM. A mix of versions is not supported.
 
-Every other handover in a phase read in the clear is refused with `AC3006`, whether or not the peer
-sent anything behind the switch packet. That is a handover made after the listener returned without
-having queued it: from a callback, from a task queued with `schedule` or with
-`executeAfterEventLoopIteration`, from another thread - also after it asked for the phase with
-`requestPhase` or `sendAndRequestPhase` while no listener ran -, or from a future listener notified
-later.
-Such a handover is refused also when it runs while the connection has paused behind a later
-packet. It is also a handover that is queued, not made in the listener,
-in a plaintext phase none of whose declared transitions leads into a phase declared `ENCRYPTED`,
-and one that a task makes after it moved the connection out of such a phase itself, also out of an
-offloaded phase. Nothing is held
-back for such a handover, so what the peer sent before it was handled as packets of the plaintext
-phase; the connection is closed and does not go on into TLS behind them. The framework also logs a
-warning with the code `AC3006` the first time a handover is made out of a phase without the
-declaration, once per protocol and phase, and for the task once per protocol and pair of phases.
-In an offloaded phase, wait for an asynchronous result inside the listener and queue the handover
-before returning.
+Not covered:
+- `aether-connex-examples`, `aether-connex-benchmarks` and `aether-connex-architecture-tests`. We do
+  not publish them.
+- The documentation samples. A mistake in a sample is a documentation bug.
+- Netty, the JDK, OpenSSL, Zstandard (`zstd-jni`) and Aether Datafixers. They are dependencies with
+  their own security processes. See *How we classify reports* for how a vulnerability in one of
+  them is handled.
 
-A handover must be made by the listener of the switch packet or queued by it before it returns
-(`execute`, `submit`, `lazyExecute`, or a future listener notified before it returns). Handovers
-made by other threads are not supported. Connex refuses them, except one queued at the moment
-another packet's listener is running, which Connex cannot tell apart from that listener's own
-handover and binds to that packet. The peer can time its packets so that a handover made by
-another thread, or by a timer, lands while the listener of one of its later packets is running, so
-for such a handover the refusal does not protect the application. Make the handover in the listener
-of the switch packet, or in a task that listener queues before it returns.
+### Trust boundaries
 
-A queued handover also refuses packets the peer bundled ahead of the switch packet in the same
-read, as in 0.1.1; only a handover made in the listener of the switch packet itself accepts them,
-whether that listener runs during the read or, because the packet was held back behind an earlier
-one, after it.
+**Trusted**, with everything it controls:
+- **The application.** Its protocol definition (phases, directions, packets, `PhaseAttributes`),
+  every limit it passes, its listeners, codecs and migrators, its implementations of `CryptoStage`
+  and `CryptoHandover`, its `TrustManager`, `SslContext` and private keys, its own Netty handlers and
+  bootstrap, and every thread it starts.
+- **The application's build.** The annotated sources and schema files that `aether-connex-apt`
+  compiles, and the dependency versions the build resolves.
+- **The operator.** System properties such as `aether.connex.transport`, the JVM and the host.
 
-Leaving the framework with `uninstall` is no way to start TLS: an uninstall that finds Netty's
-`SslHandler`, `SniHandler` or `OptionalSslHandler` in front of the framing layer while bytes are
-still waiting or held back refuses the connection with `AC3006` rather than pass those bytes on
-behind it, unless the connection reads through TLS. It reads through TLS if a handover put the
-handler there, or if one of those three handlers was in front of the framing layer at the install
-and the first bytes the framing layer read reached it behind an `SslHandler` or a `SniHandler`.
-With an `OptionalSslHandler` at the install, that is a peer that started TLS; a peer that did not
-is read in the clear, and the uninstall refuses. TLS that the application starts without
-`CryptoInstaller` is not covered by any of this; see *What is on you*.
+**Untrusted**, with what it controls:
+- **The remote peer**, server or client, before and after any login. It controls every byte it
+  sends: lengths, packet ids, counts, nesting, compressed payloads, the order and timing of its
+  packets, how they are split into reads, when it reads, and when it closes or resets.
+- **An attacker on the network path.** In a phase that is not encrypted it can read, inject, drop
+  and change bytes. After a TLS handshake in which this end authenticated the other, it can only
+  drop or delay them. A TLS acceptor that does not ask for a client certificate has not
+  authenticated the initiator.
 
-This is
-the family of attacks in which a third party appends its own commands ahead of the switch and has
-them treated as though they had arrived inside the protected channel — the 2021 *NO STARTTLS*
-family, and CVE-2011-0411 before it.
+A peer that has logged in is still untrusted. Its packets pass through the same entry points. Which
+peer may do what after a login is a decision of the application.
 
-**The trust manager is checked, not assumed.** The API requires an `X509ExtendedTrustManager` and
-rejects a plain `X509TrustManager`. On Java 25 the OpenSSL path lost hostname verification for the
-latter (GHSA-p85m-gvr3-788c), which is also why the enforcer sets a Netty version floor rather than
-accepting whatever a consumer's build resolves.
+### Protected entry points
 
-**A fuzzer replays what once broke.** An input that crashed a codec is committed to a corpus and
-replayed on every build, so a crash found once stays found. New input is generated nightly.
+Untrusted bytes reach Aether Connex only through a connection. The protected entry points are:
 
-### What this framework deliberately does not do
+1. **The read side of a connection.** A channel set up by `Connex.server(...)`, `Connex.client(...)`,
+   or `ConnexChannel.forProtocol(...)` with `install(Channel, ListenerFactory)`, on every transport
+   (NIO, epoll, io_uring, kqueue, local). It covers framing, packet dispatch,
+   `UnexpectedPacketPolicy`, both dispatch modes and phase changes (`enterPhase`, `requestPhase`,
+   `sendAndRequestPhase`).
+2. **The decoding of a packet.** `PacketBuffer` reads, the codecs of `aether-connex-codec`
+   (`Codecs`, including `Codecs.string`, `byteArray` and `enumConstant`, `CodecCombinators`, and
+   codecs composed from them), and codecs generated by `aether-connex-apt`.
+3. **The write side of a connection.** `Connection.send`, `sendAndRequestPhase` and `isWritable`,
+   where a peer that does not read is the attacker.
+4. **The encryption handover.** `CryptoInstaller.handOverBeforeEntering` and
+   `handOverBeforeInstalling`; `ConnexChannel.refusePlaintextPiggyBackedOnAHandover(Channel)`, the
+   check a handover makes, called on the event loop by an application that puts its own TLS handler
+   at `PipelineSlots.ENCRYPTION_HANDOVER` without `CryptoInstaller`, as the documentation of that
+   method shows; `TlsCryptoStage.forInitiator` and `forAcceptor`; the encryption gate of a phase
+   declared `ENCRYPTED`; and `ConnexChannel.uninstall`.
+5. **Compression.** `CompressionStage.decompress`.
+6. **Migration.** `PacketMigrator.migrate`, `PacketTree` and its `read*` methods on a packet a peer
+   sent, including `DatafixersMigrator`.
+7. **Diagnostics.** The log lines and flight-recorder events that Aether Connex writes because of a
+   peer's misbehavior.
 
-**It writes no cryptography.** No primitives, no handshakes, no nonce management. TLS 1.3 through
-Netty's `SslHandler` is the path, and what this framework decides is *where* in a connection's life
-encryption begins — never *how* it works. A vulnerability in the TLS implementation is Netty's or
-the JDK's, and the version floor exists so that a fix in either reaches you.
+Not protected entry points: types in `de.splatgames.aether.connex.core.internal`, package-private
+methods, `aether-connex-testkit`, and the annotation processor at build time. `TranscriptBinding` and
+`ConnexChannel.prologueDigest(Connection)` are helpers that carry no guarantee of this policy (see
+*Not guaranteed*).
 
-**It does not rewrite a failure raised by a handler it installed for you.** A TLS handler that
-refuses a read says so in its own type, and that type reaches you unchanged. Turning it into a
-violation of ours would assert something about bytes this framework never read, and the same handler
-fails for reasons that are nobody's misbehavior — an expired certificate on your own side among
-them. A wrong error family is worse than a foreign type.
+### Guarantees
 
-### What is on you
+Each guarantee holds on the protected entry points above, from 0.1.3 on. Breaking one through them is
+a vulnerability.
 
-- **The maximums you choose.** The framework makes you state a bound; it cannot know which one is
-  right for your protocol. A maximum set to the ceiling is a bound in name only.
-- **Not blocking the event loop.** Handlers run on it. A listener that blocks stops every connection
-  that loop serves, which is a denial of service you built. Offloading is opt-in per phase and is a
-  decision rather than a default, because of what the handover costs.
-- **The `TrustManager` and the `SslContext` you supply.** The framework requires the stronger type;
-  what that type actually trusts is your configuration.
-- **`core.internal` is a promise plus a test, not a wall.** There is no `module-info.java`, so
-  nothing at run time stops your code — or a dependency's — importing an internal type. That trade
-  was made deliberately and is stated in the README.
-- **Starting TLS through `CryptoInstaller`.** The handover checks are made by the handover of
-  `CryptoInstaller`, and by nothing else. A TLS handler the application puts into the pipeline
-  itself is not a handover the framework is told of, so it cannot bind it to a packet: bytes that
-  arrived in the clear before that handler can reach the listeners, or the handlers behind the
-  framework's own, as though they had come through it. That holds for a TLS handler put in front
-  of the framing layer without `CryptoInstaller`, for one added after `ConnexChannel.uninstall`,
-  for a TLS handler of a type other than Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler`
-  in front of the framing layer at an `uninstall`, and for a connection that read through TLS at
-  first and whose TLS handler was taken out and replaced later.
-- **Making the handover from the listener of the switch packet.** A handover must be made by the
-  listener of the switch packet or queued by it before it returns (`execute`, `submit`,
-  `lazyExecute`, or a future listener notified before it returns). Handovers made by other threads
-  are not supported. Connex refuses them, except one queued at the moment another packet's listener
-  is running, which Connex cannot tell apart from that listener's own handover and binds to that
-  packet. The peer can time its packets so that a handover made by another thread, or by a timer,
-  lands while the listener of one of its later packets is running, so for such a handover the
-  refusal does not protect you. Make the handover in the listener of the switch packet, or in a
-  task that listener queues before it returns. In an offloaded phase, a listener that needs an
-  asynchronous result waits for it and queues the handover before it returns.
-- **Delivery after close, and listeners that never return.** A phase declared with
-  `PhaseAttributes.withDeliveryAfterClose(true)` keeps the packets that wait for its listener, and
-  the connection with them, in memory after the connection has ended, until the offload thread has
-  handed them over. One connection keeps at most its offload queue limit this way; nothing bounds
-  the sum over the connections that come and go while the thread is busy. Do not declare it for a
-  phase that peers reach before they are authenticated. A listener of an offloaded phase that never
-  returns keeps its thread, and what waits for that thread, for good.
-- **Your own codecs.** A hand-written codec that reads without a bound is outside every guarantee
-  above. `aether-connex-codec` gives you combinators that carry theirs.
+**G1. Every length or count a peer declares is checked before memory is reserved for it.**
+- `PacketBuffer.readString(maxBytes)` and `readByteArray(maxLength)` refuse a declared length above
+  the maximum with `AC2003`. The maximum is a required argument greater than zero and has no
+  default. A peer cannot declare more than 2,097,151, so a larger maximum bounds nothing more.
+- `list` and `map` of `aether-connex-codec`, and generated codecs, refuse a declared count above
+  their maximum with `AC2007`. A structure is sized by the smaller of the count and the bytes that
+  are actually present. The ceiling of a composed codec is `CodecCombinators.MAX_COMPOSED_ELEMENTS`
+  (65,536 elements).
+- The frame decoder refuses a declared frame length above `maxFrameLength` with `AC2011`, before it
+  waits for the frame. `maxFrameLength` is required (1 to 2,097,151) and has no default.
+
+**G2. Nesting a peer controls does not exhaust the stack.**
+- Decoding through the codecs of `aether-connex-codec` stops at `CodecCombinators.MAX_DECODE_DEPTH`
+  (64) nested levels with `AC2012`. Generated codecs do not nest.
+- A `PacketTree` stops at `PacketTree.MAX_TREE_DEPTH` (64) levels with `AC6000`.
+
+**G3. A packet that is not registered is never decoded or delivered.** A packet id that the current
+phase does not register for that direction does not reach a listener. The phase's
+`UnexpectedPacketPolicy` decides what happens. The default closes the connection with `AC4010`.
+
+**G4. The frame bytes one connection holds for the peer are bounded by limits.** The limits count the
+bytes of frames as they arrived on the wire. What decoded packets take on the heap is bounded by the
+codec maximums of G1, not by these limits (see *Not guaranteed*).
+- A frame that has not fully arrived: at most `maxFrameLength` plus its length prefix waits in the
+  frame decoder. The buffer that holds it is compacted once it is more than twice the waiting bytes
+  plus 64 bytes.
+- Packets waiting for a listener of a phase declared `DispatchMode.ORDERED_OFFLOAD`: at most 8,192
+  packets, and at most the offload queue limit in frame bytes plus one frame. Packets of several
+  offloaded phases count together, against the limit of the phase the new packet arrived in. The
+  default limit is 1 MiB (`PhaseAttributes.DEFAULT_OFFLOAD_QUEUE_LIMIT`). A phase sets its own limit
+  with `withOffloadQueueLimit(int)`. More closes the connection with `AC4013`.
+- Frames held back for an encryption handover (G7), in either dispatch mode, and packets that a move
+  into a phase that holds back took back from the offload thread: together at most the offload queue
+  limit of the phase in frame bytes plus one frame. Packets are not checked again when they are taken
+  back, so where an earlier offloaded phase with a larger limit admitted them, the sum is bounded by
+  that larger limit plus one frame. A held frame counts as its length, and a frame of length zero as one
+  byte. This holds also for frames held back behind a move that `requestPhase` or `sendAndRequestPhase`
+  asked for and that is not made yet; they count against the limit of the phase the connection is still
+  in. More closes the connection with `AC4013`. This budget is separate from the one for packets that
+  still wait for the offload thread, so an offloaded phase that holds frames back can hold about twice
+  its limit plus two frames.
+- Bytes waiting to be written to a peer that does not read: a write through `Connection.send` that
+  leaves more than `maxPendingWriteBytes` waiting closes the connection at once with `AC4014`, so at
+  most the limit plus the packet just written waits. The default is 4 MiB
+  (`ConnexChannel.DEFAULT_MAX_PENDING_WRITE_BYTES`), and a value of the application's own is at least
+  the frame length. The bytes are counted as Netty counts them, including its overhead per message, so
+  the connection can close below the limit. Writes of the TLS handler and of the application's own
+  handlers do not trigger the check, but what they leave waiting counts at the next send.
+  `Connection.isWritable()` answers `false` while Netty reports the channel unwritable and once more
+  than half the limit is waiting.
+- A compressed packet: see G9.
+
+**G5. What a connection held for an offloaded listener does not outlive it.**
+- When a connection ends, packets still waiting for an offloaded listener are released at once and
+  are not delivered, unless their phase declared `withDeliveryAfterClose(true)`. Nothing that waits
+  in the queue of the offload thread then leads to the ended connection, its listener or its
+  packets: what stays there is at most one empty entry per ended connection, until the thread
+  reaches it. A packet that its phase keeps for delivery after the end keeps its place in the queue,
+  with what it needs, until the thread has delivered it. A listener call that is already running
+  finishes.
+- Every frame buffer the framing layer hands on is released once it has been dispatched, refused or
+  discarded.
+
+**G6. A failure ends the connection; it does not desynchronize it.**
+- A failure while the frame decoder takes in a read closes the connection, and nothing behind it is
+  delivered.
+- A write that fails closes the connection. The exception: a packet sent on the event loop that the
+  phase does not register, that is too long for one frame, or that its codec refuses to write, is thrown
+  at the caller before anything reaches the wire, and the connection stays open.
+
+**G7. Plaintext that follows the switch packet does not reach a listener before an encryption
+handover.**
+
+Some protocols start in plaintext and switch to TLS later. G7 applies to every handover on a connection
+that reads in the clear, made through `CryptoInstaller` or with the check of entry point 4. Such a
+handover is bound to one packet, the *switch packet*: the packet in whose listener call the handover was
+made or queued, by whatever thread. The callback of `UnexpectedPacketPolicy.custom` counts as the
+listener of the packet it was called for. Each such handover either meets the conditions below and goes
+ahead, or is refused with `AC3006`.
+
+*Phases that hold back.* A phase holds back when it is declared `SecurityLevel.PLAINTEXT` and has a
+declared transition into a phase declared `SecurityLevel.ENCRYPTED`. The phase that counts is the one
+the connection is in when the listener of a packet returns: the phase the packet arrived in, or a
+phase the listener entered or asked for before it returned. In such a phase the connection stops
+reading behind a packet and holds back every further frame, also those already read:
+- in a phase on the event loop, once the listener has returned, if the listener or another thread
+  queued a task on the event loop meanwhile, or if the listener moved the connection into such a
+  phase;
+- in an offloaded phase, from the moment the packet is handed to the offload thread.
+
+Reading resumes, and the frames held back are passed on in order, once the listener has returned and
+the event loop has run what was queued before it returned with `execute`, `submit` or `lazyExecute`,
+and the future listeners notified on the event loop before it returned. Nothing queued after the
+listener returned is waited for.
+
+From the moment `requestPhase` or `sendAndRequestPhase` is called for a phase that holds back, by any
+thread, packets that still wait for the offload thread are no longer handed to their listener, and
+frames that the event loop reads are held back, until the move is made and the event loop has run
+what was queued behind it. The packets taken back are judged like the frames held back. Such a call
+binds a handover queued behind the move only when it was made while a listener of the same
+connection was running, and the move is then made. A call made while no listener runs, and a move
+that is declined, hold back the same way but bind no handover to a packet.
+
+*A handover that goes ahead.* No packet the peer sent after the switch packet reaches a listener
+before the handover has run, when the handover is one of these:
+- Made by the listener of the switch packet on the event loop: during the read, or when the switch
+  packet itself was held back and is passed on later. This holds in any plaintext phase.
+- Queued by the listener of the switch packet before it returns, with `execute`, `submit` or
+  `lazyExecute` on the event loop, or in a future listener notified on the event loop before the
+  listener returns, when the phase that counts holds back. A listener of an offloaded phase cannot make
+  the handover itself; it queues it this way, and it asks for a phase with `requestPhase` or
+  `sendAndRequestPhase`. A task that the listener of an offloaded phase set with `schedule`, and that
+  runs while that listener is still running, counts as queued before the listener returned. A handover
+  that another thread or a timer queues during that listener call counts as queued by it (see the end of
+  G7).
+- Made before the connection has handled any packet.
+
+Frames the peer sent behind the switch packet and that are held back make the handover refuse the
+connection with `AC3006`; they are discarded undelivered. Bytes that do not yet form a frame go to
+the TLS handler that the handover installed, or are refused with `AC3006` if that handler is not
+Netty's `SslHandler` or an `SslClientHelloHandler`. A queued handover also refuses packets that the
+peer sent ahead of the switch packet in the same read; only a handover made by the listener itself
+accepts them.
+
+*A handover that is refused.* Once the connection has handed a packet to a listener or to its
+`UnexpectedPacketPolicy`, every other handover on it is refused with `AC3006`, whether or not the
+peer sent anything behind the switch packet, and what waits is discarded:
+- a handover made after the listener returned: from a callback, from a task queued with `schedule` that
+  runs after the listener returned, from a task queued with `executeAfterEventLoopIteration`, from
+  another thread or a timer (also after that thread asked for the phase with `requestPhase` or
+  `sendAndRequestPhase` while no listener ran, or after a move it asked for was declined), unless it
+  was made or queued while the listener of a packet of the connection was running (see the end of G7),
+  or from a future listener notified later, such as a listener of the future of a write that
+  completes after the listener returned. This holds also when it runs while the connection has paused
+  behind a later packet;
+- a handover made by a task that already waited on the event loop when the listener was called, or,
+  in an offloaded phase, before the offload thread entered the listener of the packet the connection
+  paused behind;
+- a handover queued out of a plaintext phase that does not hold back, and one made by a task after
+  the task moved the connection into a phase that holds back itself, out of a phase that does not or
+  out of an offloaded phase. A task that makes such a move out of an offloaded phase while a packet
+  of the connection is still with the offload thread binds a handover to that packet.
+
+Which packet a handover belongs to is told by the order of the event loop's queue and by which listener
+is running, not by what the application meant. A handover that another thread or a timer makes or
+queues, or a move another thread asks for, while the listener of some packet runs is bound to that
+packet. The peer can time its packets so that this is one of its later packets. For a handover bound
+this way, G7 protects only the packet it is bound to, not the one the application meant. Such handovers
+are not supported (see *What is on the application*).
+
+**G8. `uninstall` does not pass plaintext on as if it came through TLS.** `ConnexChannel.uninstall`
+refuses the connection with `AC3006` and discards the waiting bytes when both of these hold:
+- Netty's `SslHandler`, `SniHandler` or `OptionalSslHandler` is in front of the framing layer, and
+  the connection does not read through TLS;
+- bytes that arrived in the clear are still waiting or held back.
+
+A connection reads through TLS if a handover through `CryptoInstaller`, or with the check of entry
+point 4, put the handler there, or if one of those handlers was in front of the framing layer at the
+install and the first bytes reached the framing layer behind an `SslHandler` or `SniHandler`.
+
+**G9. A compressed frame cannot expand past its limit.** `CompressionStage.decompress` refuses a
+declared uncompressed length above `maxUncompressedLength` with `AC3000` before it decompresses. The
+limit is required (from the threshold to `CompressionStage.LARGEST_UNCOMPRESSED_LENGTH`, 2,088,988
+bytes with the pinned `zstd-jni`). A payload that decompresses to any other length is refused.
+
+**G10. The TLS stage is configured strictly.** `TlsCryptoStage` uses TLS 1.3 only. `forInitiator`
+refuses a trust manager that is not an `X509ExtendedTrustManager`, and sets endpoint identification
+to `HTTPS` itself. `TlsCryptoStage` encrypts from the first byte. It offers no handover at a later
+point in a connection, so every STARTTLS-style handover (G7) uses a `CryptoStage` of the
+application's own, and its TLS handler is the application's configuration. A phase declared
+`ENCRYPTED` cannot be entered on a channel without a TLS handler in front of the framing layer: that
+move is refused with `AC3004`. The gate checks that the handler is there, not that its handshake has
+completed.
+
+**G11. A peer cannot fill the log through what Aether Connex writes.** This covers the lines that
+Aether Connex writes itself; lines that Netty writes are under *Not guaranteed*.
+- Refusals of a peer's protocol violations: at most 8 log lines per connection, and at most 100 per
+  second per process.
+- Refused connections: one line each, at most 100 per second per process, a budget separate from the
+  one above.
+- Reports of a blocked event loop: at most 20 per second per process.
+
+### Not guaranteed, by design
+
+- **No limit on connections or rate.** Aether Connex is a library. It does not limit the number of
+  connections and does not count correct packets. Per connection, the bytes it holds are bounded
+  (G4). The total is the number of connections times that bound, and the application controls the
+  number. Volume from many connections, or a high rate of correct packets, is a brute-force attack
+  (CNA rule 4.1.5).
+- **No time limits, also in `Connex.server`.** Aether Connex does not close a silent or slow peer, and
+  sets no login timeout and no idle timeout. This is a documented design decision and a documented
+  default (CNA rule 4.1.3.4): a library cannot know the timing of the protocol it carries. What a slow
+  or silent peer holds per connection is bounded by G4. The documentation page *Detect a silent peer*
+  shows how to set time limits.
+- **Documented defaults that are not secure on their own.** A phase is `SecurityLevel.PLAINTEXT` by
+  default, and `Connex.server` has no limit on connections and no time limits. These defaults are
+  deliberate and documented (CNA rule 4.1.3.4). With the default level, G7 still holds: a handover
+  that the listener queues is refused, not passed. *What is on the application* says what to change.
+- **No cryptography of our own.** TLS is Netty's `SslHandler` on the JDK or OpenSSL. We decide where
+  encryption begins, not how it works. A flaw in the TLS implementation belongs to that project.
+- **A late handover does not work.** A handover outside the ways G7 lets go ahead, and not bound as the
+  end of G7 says, is refused with `AC3006`. An application that hands over late has its honest peers
+  refused. That fails closed: it is documented behavior, not a vulnerability.
+- **TLS outside `CryptoInstaller` and its check is not checked.** This covers a TLS handler that the
+  application puts in front without `CryptoInstaller` and without the check of entry point 4, one
+  added after `uninstall`, a TLS handler other than Netty's three, and a TLS handler that was taken
+  out and replaced. Bytes that arrived in the clear reach such a handler unchecked.
+- **Packets that wait when a connection ends.** In an offloaded phase that did not declare
+  `withDeliveryAfterClose(true)`, a packet that still waits for its listener when the connection
+  ends is skipped. This includes a packet that the peer sent right before it closed. A protocol that
+  needs its last packet handled has the peer wait for an answer before it closes.
+- **Values are not judged.** A packet that reaches a listener has the right form and arrived in the
+  right phase. Aether Connex does not judge what its values mean.
+- **Decoded size and CPU are proportional, not bounded beyond the limits.** A decoded packet can take
+  several times its frame bytes on the heap (about 20 bytes per element of a composed codec). Frames
+  held back cost heap for each frame, also an empty one, and their number is bounded through the byte
+  limit of G4 (each counts at least one byte), not by a count of its own. Decoding and decompressing
+  cost time in proportion to the bytes within the limits the application set. Growth in proportion to
+  bounded input is not a vulnerability; a library codec that reserves memory past its declared maximum
+  is one (G1).
+- **Compression does not hide secrets.** A compressed packet that mixes a secret with text an
+  attacker chose can reveal the secret through its length (CRIME, BREACH). Compressing is the
+  application's choice.
+- **Log lines that Aether Connex does not write.** Failures other than protocol violations, such as
+  a connection reset by the peer, reach Netty's end of the pipeline, and Netty logs them, one entry
+  with a stack trace per connection. The volume grows with the rate of connections (CNA rule 4.1.5).
+- **`TranscriptBinding` and `ConnexChannel.prologueDigest` are no security guarantee.** They help an
+  application tie what was exchanged before encryption to the TLS session, but this policy promises
+  nothing for them. As their documentation says, they do not defeat a relay that terminates TLS
+  separately with each end.
+- **Failures of handlers we install are not rewritten.** A TLS handler's own exception type reaches
+  the application unchanged. A wrong error family would be worse than a foreign type.
+- **`close()` and a throwing listener are not barriers.** In a phase on the event loop, packets of a
+  read in progress can still reach a listener after `close()` was called from another thread, after the
+  peer reset the connection, or after `onClose` ran. A listener that throws does not stop the delivery
+  of packets queued behind it. To refuse a peer, call `connection.close()` from the listener. Packets
+  delivered this way are not a vulnerability; a defect in `close()` itself is a bug, fixed in a regular
+  release.
+- **`core.internal` is not enforced at run time.** There is no `module-info.java`. The rule is a
+  promise and an ArchUnit test, and the README says so.
+
+### What is on the application
+
+- **Choose small limits.** `maxFrameLength`, `maxBytes`, `maxElements`, `maxEntries` and
+  `maxUncompressedLength` are required. A limit set to the ceiling bounds nothing in practice. Set
+  `withOffloadQueueLimit` and `maxPendingWriteBytes` if the defaults do not fit.
+- **Limit connections and time.** Limit connections in total and per address, set a time limit for
+  the login and for silence, and count correct packets where the protocol needs it.
+- **Bound your own code.** A codec written by hand must pass a maximum to every `PacketBuffer` read
+  and should be built from `aether-connex-codec`. Your own recursion, your own parsers, and your
+  copies of decoded data are yours. Copying a decoded map into a `HashMap` with keys that collide
+  costs what `HashMap` costs.
+- **Do not block the event loop.** Listeners of `DispatchMode.EVENT_LOOP` run on it. Declare slow
+  phases `ORDERED_OFFLOAD`. Give the slow calls in a listener a time limit of their own.
+- **Phases before login.** Register only what a peer may send before it is authenticated. Keep
+  `withDeliveryAfterClose(true)` to phases that a peer reaches after the login: such a phase keeps
+  what waits for its listener, and the connection with it, in memory after the connection has ended,
+  until the offload thread has handed it over.
+- **STARTTLS-style protocols.** Make the handover through `CryptoInstaller`, or put your TLS handler
+  at `PipelineSlots.ENCRYPTION_HANDOVER` and call `ConnexChannel.refusePlaintextPiggyBackedOnAHandover`
+  on the event loop as its documentation shows. Declare the phase that follows the handover
+  `ENCRYPTED`, and declare the transition into it. Do not start TLS with `uninstall` or with a TLS
+  handler that you add in any other way.
+- **Make the handover from the listener of the switch packet.** A handover must be made by the listener
+  of the switch packet or queued by it before it returns (`execute`, `submit`, `lazyExecute`, or a
+  future listener notified before it returns). Handovers made by other threads are not supported. Aether
+  Connex refuses them, except one queued at the moment the listener of any packet of the connection is
+  running, which it cannot tell apart from that listener's own handover and binds to that packet. The
+  peer can time its packets so that a handover made by another thread, or by a timer, lands while the
+  listener of one of its later packets is running, so for such a handover the refusal does not protect
+  you. In an offloaded phase, a listener that needs an asynchronous result waits for it and queues the
+  handover before it returns. Send the answer to the switch packet and make or queue the handover in the
+  same listener; do not wait in a listener of the write's future, which is refused when the write
+  completes after the listener returned.
+- **Your TLS configuration.** Use a trust manager from a `TrustManagerFactory`. A trust manager you
+  write yourself must check the host name, and what it trusts is your configuration. A TLS handler
+  you build yourself (for example with `startTls=true`, or behind SNI) and the `CryptoStage` of a
+  STARTTLS handover are your configuration.
+- **Compression.** Begin compressing after the login, and do not compress a secret together with text
+  a peer chose.
+- **Your log.** If a peer may reset many connections, add a handler of your own at the end of the
+  pipeline that handles `IOException`.
+- **Keep Netty current.** The BOM pins Netty 4.2.22.Final. Do not resolve a Netty below
+  4.2.17.Final: Aether Connex logs a warning at the first install if it finds one, but it does not
+  refuse to run.
+
+### How we classify reports
+
+We follow the CVE Program's CNA rules (section 4.1) and the OpenSSF guide. A report is a vulnerability
+if untrusted input breaks a guarantee above through a protected entry point. A bypass of a documented
+limit or guarantee is a vulnerability, also when the attacker needs a certain timing or split of reads,
+except where this section says otherwise (the end of G7).
+
+| Vulnerability (in scope) | Not a vulnerability (bug, hardening or documented behavior) |
+|---|---|
+| A peer makes a bounded read, a library codec or a generated codec reserve memory past its maximum, or read a length without a bound (G1). | A maximum the application set too high. A codec written by hand that reads without a bound. |
+| Nesting from a peer causes a `StackOverflowError` in a library codec or in `PacketTree` (G2). | Recursion in the application's own code. |
+| A packet reaches a listener in a phase or direction that does not register it (G3). | A peer disconnected for an unregistered packet: that is the default policy. |
+| One connection holds more frame bytes than G4 allows, or something of an ended connection stays reachable past G5. This includes a missing bound on any buffer a peer fills: CNA rule 4.1.5 allows a missing common defense to be a vulnerability (CWE-770). | Many connections, or a high rate of correct packets: brute-force volume attacks (CNA rule 4.1.5). Limiting them is the application's job. |
+| — | A slow or silent peer, and the absence of a login or idle timeout, also in `Connex.server`: a documented design decision and default (CNA rule 4.1.3.4). What such a peer holds is bounded by G4. |
+| A packet sent after the switch packet reaches a listener before a handover that G7 lets go ahead, or a handover that G7 refuses goes ahead. `uninstall` passes plaintext on in the case G8 refuses. | TLS started outside `CryptoInstaller` and its check, as listed under *Not guaranteed*. A late handover that is refused, also one in a listener of a write's future. A handover made by another thread or a timer and bound to the packet whose listener was running, also when the peer chose that timing (G7, *What is on the application*). |
+| A frame decompresses past `maxUncompressedLength` (G9). | The CPU time of decompressing within the limits. A compression side channel in the application's protocol. |
+| `TlsCryptoStage` accepts a plain `X509TrustManager` or a protocol other than TLS 1.3, or turns off endpoint identification. An `ENCRYPTED` phase is entered without a TLS handler (G10). | A trust manager, `CryptoStage` or TLS handler the application built itself. What `TranscriptBinding` and `prologueDigest` do not defeat (*Not guaranteed*). |
+| A peer makes Aether Connex write more log lines than G11 allows. | Failures other than protocol violations that reach Netty's end of the pipeline, where Netty logs them, such as a stack trace for each reset connection. |
+| The BOM of a supported release pins a Netty with a known vulnerability that reaches a protected entry point: we release with a fixed pin and reference the Netty CVE. | A vulnerability in Netty, the JDK, OpenSSL, `zstd-jni` or Aether Datafixers: tell that project. Updating a dependency is not a separate vulnerability of Aether Connex (CNA rule 4.1.11). A Netty below the floor that the application resolves: Aether Connex only warns about it. |
+| A default value of Aether Connex makes one of the above exploitable (CNA rule 4.1.3). | A non-default setting that the application chose and the documentation explains, such as `withDeliveryAfterClose(true)` before a login (CNA rule 4.1.3.5). |
+| A peer can make Aether Connex refuse or drop the connections or packets of other parties. | A failure that fails closed for the peer that caused it: an honest peer refused because of its own traffic or timing, or a packet of an honest peer lost on its own connection, such as a waiting packet skipped when the connection ends. It is a bug and goes into the next regular release. |
+| — | A listener of the application that blocks the event loop. Offloading is the answer. |
+| — | Modules of different versions used together: not supported (see *Scope*). |
+| — | Application code that imports `core.internal`. Mistakes in documentation samples. Defects in `aether-connex-testkit` other than its integrity. Hardening suggestions (OpenSSF, step 2). |
+
+If you are not sure, report privately. We decide, and we explain the decision.
 
 ---
 
@@ -252,6 +509,11 @@ Maven Central serves.
 - **Dependabot** — Maven and GitHub Actions updates.
 - **Jazzer** — the committed corpus replays on every build; new input is generated nightly.
 
+### Netty version
+
+The build refuses a Netty below 4.2.17.Final, and the BOM pins 4.2.22.Final. At run time Aether
+Connex only warns when it finds a lower version (see *What is on the application*).
+
 ---
 
 ## Reporting a Vulnerability
@@ -307,34 +569,6 @@ We confirm your report and release a fix within these times, by severity.
 
 We follow coordinated disclosure and do not publish before a fix is available, unless the issue is
 already public. Our advisory texts may be freely reused.
-
----
-
-## Out of scope
-
-These are documented behavior rather than vulnerabilities:
-
-- **A maximum you set too high.** The framework requires a bound and enforces the one you gave it.
-- **A hand-written codec of yours that reads without a bound.**
-- **A listener of yours that blocks the event loop.** Handlers run on it; that is documented, and
-  offloading is the answer.
-- **Application code importing a `core.internal` type.** There is no `module-info.java`; the README
-  says so.
-- **A peer being disconnected for sending a packet its phase does not register.** That is the
-  default policy doing its job.
-- **Plaintext handled around a TLS handler you installed without `CryptoInstaller`.** The framework
-  binds a handover to a packet only where it makes the handover. The cases are listed under *What
-  is on you*.
-- **A handover made by a thread other than the one the listener of the switch packet runs on.** It
-  is not supported; see *What is on you*.
-- **A vulnerability in Netty, the JDK's TLS stack, or a `TrustManager` you supplied.** Report those
-  to their own projects; if a version floor here would have prevented it, that part *is* ours.
-
-A way to make a bounded read allocate past its maximum, to have a packet delivered in a phase that
-does not register it, to have a packet the peer sent behind the packet a handover through
-`CryptoInstaller` is bound to delivered to a listener or treated as decrypted, to have such a
-handover accepted where the section above says it is refused, or to leak a buffer per frame **is**
-in scope.
 
 ---
 
