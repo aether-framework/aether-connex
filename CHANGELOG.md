@@ -10,7 +10,7 @@ is documented below with the migration path it needs.
 
 ## Unreleased
 
-## [0.1.3] - Unreleased
+## [0.1.3] - 2027-01-01
 
 ### Security
 
@@ -129,6 +129,12 @@ is documented below with the migration path it needs.
   encrypted phase, out of a plaintext phase without one, logs a warning with the code `AC3006`, once per protocol and pair of
   phases. The packet such a handover is bound to was handled in the earlier phase, where nothing is held back. A listener that
   enters the phase itself before it returns is not reported.
+
+### Documentation
+
+- `SECURITY.md` has a new *Security model*: what it covers, whom it trusts, the protected entry points, the guarantees
+  from 0.1.3 on, what is not guaranteed, what is on the application, and how reports are classified. It replaces the
+  former *Security model* and *Out of scope* sections; earlier releases keep the policy of their own `SECURITY.md`.
 
 ## [0.1.2] - 2026-12-29
 
