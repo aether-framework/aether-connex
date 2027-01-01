@@ -120,18 +120,17 @@ import java.util.regex.Pattern;
  * <p>A call made after the read that carried the handover's own packet depends on the phase. In a
  * plaintext phase with a declared transition into an encrypted phase, a call made by the listener of
  * the switch packet, or queued by it before it returns with {@code execute}, {@code submit} or
- * {@code lazyExecute} on the event loop, with {@code executeAfterEventLoopIteration}, or in a future
+ * {@code lazyExecute} on the event loop, or in a future
  * listener notified on the event loop by then, finds every frame the peer sent behind that packet
- * held back and undelivered, and refuses them. Every call made after the read - those, and one made
- * later from a callback, a task queued with {@code schedule}, another thread or a future listener
- * notified afterwards, in any phase - also reads how many frames came out of the most recent read
- * that produced a frame: one is a peer that sent the packet the handover is bound to and nothing
- * else, more than one is a peer that coalesced, and the connection is refused with the same code.
- * For a covered call that read is the one that carried the switch packet, because reading is paused
- * until the call has run. For a late call the extra packets have reached the application in the
- * clear, so the refusal comes after the fact; and if a later read with a single frame arrived before
- * the late call, it goes ahead, even though the packets behind the switch packet were delivered in
- * the clear, as in 0.1.1.
+ * held back and undelivered, and refuses them. The phase that counts is the one the connection is in
+ * when the listener of the switch packet has returned: the phase that packet arrived in, or one its
+ * listener entered before it returned. A call made from a task within the pause of its packet also
+ * reads how many frames came out of the read that carried the switch packet: one is a peer that
+ * sent the packet the handover is bound to and nothing else, more than one is a peer that coalesced,
+ * and the connection is refused with the same code. A call made later - from a callback, a task
+ * queued with {@code schedule} or {@code executeAfterEventLoopIteration}, another thread or a future
+ * listener notified afterwards - and a call a task makes in a plaintext phase without that
+ * transition are bound to no packet and refused with the same code, whatever the peer sent.
  *
  * <h2>Uninstalling, and the frame that was half-way through</h2>
  *
@@ -165,9 +164,14 @@ import java.util.regex.Pattern;
  * a handler reading TLS records that the application put in front of the framing layer beforehand
  * must not have them handed to the handlers behind it as though they had come through it. An
  * uninstall that finds such a handler - Netty's {@code SslHandler}, {@code SniHandler} or
- * {@code OptionalSslHandler}, one that was not there at the install and was not put there
- * by a handover through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} - while frames are
- * held back or bytes are waiting in the frame decoder discards both, takes the framework's handlers
+ * {@code OptionalSslHandler} - ahead of the framing layer while frames are held back or bytes are
+ * waiting in the frame decoder asks whether this connection reads through TLS. It does if a handover
+ * through {@link #refusePlaintextPiggyBackedOnAHandover(Channel)} put the handler there, or if one of
+ * those three handlers was there at the install and the first bytes the framing layer read reached it
+ * behind an {@code SslHandler} or a {@code SniHandler}. An {@code OptionalSslHandler} at the install
+ * therefore counts for a peer that started TLS, and not for a peer that went on in the clear, for
+ * which it left the pipeline again. If the connection does not read through TLS, the uninstall
+ * discards both, takes the framework's handlers
  * out as usual, and then refuses the connection with {@code AC3006}: it is reported into the
  * pipeline, the channel is closed and the violation is thrown. A TLS handler added after the
  * uninstall is out of this framework's sight, and so is a TLS handler of the application's own that
@@ -972,7 +976,7 @@ public final class ConnexChannel {
             pipeline.addLast(PipelineSlots.FRAME_ENCODER,
                     new FrameEncoder(this.maxFrameLength, prologue));
             pipeline.addLast(PipelineSlots.PACKET_DISPATCHER, dispatcher);
-            dispatcher.trustTheTlsHandlersAheadOfFraming(pipeline, PipelineSlots.FRAME_DECODER);
+            dispatcher.rememberTheTlsHandlersOfTheInstall(pipeline, PipelineSlots.FRAME_DECODER);
             channel.attr(INSTALLED).set(connection);
             if (offloadTo != null) {
                 // Remembered only now, because everything above this line can still refuse the
@@ -1062,9 +1066,10 @@ public final class ConnexChannel {
      * <p>Frames the dispatcher was holding back when it is removed are passed on to the handlers
      * behind it, before the decoder's leftover bytes, as the class documentation describes under
      * "Uninstalling, and the frame that was half-way through" - unless Netty's {@code SslHandler},
-     * {@code SniHandler} or {@code OptionalSslHandler} was put in front of the framing layer after
-     * the install and without a handover before this call, in which case they and the decoder's
-     * leftover bytes are discarded
+     * {@code SniHandler} or {@code OptionalSslHandler} is in front of the framing layer at this call
+     * although the connection does not read through TLS - no handover put it there, and either none
+     * of the three was there at the install or the first bytes the framing layer read did not come
+     * through one - in which case they and the decoder's leftover bytes are discarded
      * and the connection is refused, as described there too. A TLS handler added after this call, or
      * one of the application's own, is not recognized and receives those bytes in the clear. Install
      * the handlers that are to read what is passed on before calling this method.
@@ -1095,7 +1100,8 @@ public final class ConnexChannel {
      * @throws ProtocolViolationException with {@code AC3006}, after the handlers are out and the
      *                                    channel is closed, if bytes that arrived in the clear were
      *                                    still held behind a TLS handler put in front of the framing
-     *                                    layer without a handover
+     *                                    layer without a handover, on a connection that did not read
+     *                                    through TLS from its first bytes
      */
     public void uninstall(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -1189,33 +1195,62 @@ public final class ConnexChannel {
      * {@link de.splatgames.aether.connex.api.protocol.SecurityLevel#ENCRYPTED}, the packet dispatcher
      * holds back further frames until the event loop has run what a listener queued: in an offloaded
      * phase every frame that arrives while a packet of that phase is with its listener, and in a phase
-     * on the event loop every frame after a packet whose listener queued a task. Every frame the
-     * peer sent after the switch
+     * on the event loop every frame after a packet whose listener queued a task. Whether the frames
+     * behind a packet are held back is decided when its listener has returned, by the phase the
+     * connection is in then: a listener that moved the connection into such a phase out of another
+     * has the frames behind its own packet held back too, whether or not it queued a task. Every frame
+     * the peer sent after the switch
      * packet is then still held back when this method runs - whether it is called during the read,
      * from the listener of the switch packet itself, or from a task that listener queued before it
-     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, with
-     * {@code SingleThreadEventLoop.executeAfterEventLoopIteration}, or in a listener of a future
-     * that is notified on the event loop before it returned. Any such frame refuses the channel as
-     * above, TLS handler or not, and the held frames are discarded undelivered.
+     * returned with {@code execute}, {@code submit} or {@code lazyExecute} on the event loop, or in
+     * a listener of a future that is notified on the event loop before it returned. Any such frame
+     * refuses the channel as above, TLS handler or not, and the held frames are discarded
+     * undelivered.
      *
-     * <p>A call made outside that window is not covered by holding frames back: one from a callback
-     * that runs after the listener returned, from a task queued with {@code schedule}, from another
-     * thread, or from a future listener notified only later. The frames read in between have been
-     * passed on as plaintext by then, and the call is judged by the paragraph below: it refuses the
-     * connection after the fact only when the most recent read that produced a frame produced more
-     * than one. If a later read with a single frame arrived before the call, the call goes ahead,
-     * even though the packets behind the switch packet were delivered in the clear, as in 0.1.1.
+     * <p>The window of a packet is the call of its listener, told by the order of the event loop's
+     * queue. It ends with a task queued the moment the listener returned, so whatever is queued
+     * later runs outside it, also while the connection has paused behind a later packet; a task
+     * queued with {@code SingleThreadEventLoop.executeAfterEventLoopIteration} runs behind that task
+     * as well. A task that already waited on the event loop when the listener was called, or when
+     * the listener of an offloaded phase was entered, is outside it too. A task that another thread
+     * queues while the listener of a packet runs cannot be told from one that listener queued, and
+     * belongs to that packet. The peer can time its packets so that a call made by another thread, or
+     * by a timer, lands while the listener of one of its later packets runs, so for such a call this
+     * refusal does not protect the application: make the call in the listener of the switch packet,
+     * or in a task that listener queues before it returns.
      *
-     * <p>Any call made after the read that carried the switch packet, in any phase and covered or
-     * not, is refused, TLS handler or not, when the most recent read that produced a frame produced
-     * more than one. For a covered call that is the read that carried the switch packet, because
-     * reading is paused until the call has run. Frames behind the switch packet in a phase that
-     * holds nothing back, or behind a late call, have then already been delivered in the clear, so
-     * this refusal comes after the fact; and it also refuses a peer that bundled packets ahead of the
-     * switch packet, as in 0.1.1. A call made during that read - from the listener of
-     * the switch packet itself - is not: frames ahead of the switch packet in the same read are
-     * ordinary, and whatever came behind it is still waiting or held back and judged as described
-     * above.
+     * <p>A call made outside that window is bound to no packet: one from a callback that runs after
+     * the listener returned, from a task queued with {@code schedule} that runs after it returned,
+     * from another thread, or from a future listener notified only later. The frames read in between
+     * have been passed on as plaintext by then, before anything said a handover would come. Such a
+     * call - made from a task, in a phase read in the clear, after the connection has handled a
+     * packet and while it is not paused behind one - refuses the channel as above, whatever the peer
+     * sent. So the same bytes of
+     * the peer are judged the same way in every run, where 0.1.2 refused only when the most recent
+     * read that produced a frame had produced more than one.
+     *
+     * <p>The same holds for a call that a task makes after the task itself moved the connection into
+     * such a phase, out of a plaintext phase without a declared transition into an encrypted phase,
+     * and for a call a task makes in a phase without that transition. The packet that call is bound
+     * to was handled where nothing is held back. A warning with the code {@code AC3006} is logged
+     * once per protocol and phase, or pair of phases. A listener that enters the phase itself, before
+     * it returns, is bound to its packet; so is one of an offloaded phase that asks for the phase
+     * with {@code requestPhase}, from whichever thread while that listener runs, because what follows
+     * that call is held back until the move is made and the event loop has run what was queued
+     * behind it. A {@code requestPhase} or {@code sendAndRequestPhase} that another thread makes while
+     * no listener of the connection runs, or whose move is declined, holds back what follows it as
+     * well but binds no call to a packet, and neither does a move a task makes out of an offloaded
+     * phase while nothing of the connection waits for the offload thread. The callback of
+     * {@code UnexpectedPacketPolicy.custom} counts as a listener on the event loop.
+     *
+     * <p>A call made from a task while the connection is paused behind a packet is refused, TLS
+     * handler or not, when the read that carried that packet produced more than one frame: it also
+     * refuses a peer that bundled packets ahead of the switch packet, as in 0.1.1. A call made by the
+     * listener of the switch packet itself is not - during that read, or, where the switch packet was
+     * itself held back behind an earlier packet of its read, when the dispatcher passes it on
+     * afterwards: frames ahead of the switch packet in the same read are ordinary, and whatever came
+     * behind it is still waiting or held back and judged as described above. A call made before the
+     * connection has handled any packet is accepted.
      *
      * <p>A channel with no protocol installed is accepted and answers nothing: it has no frame
      * decoder, so nothing was read early. That is the ordinary case for a handover made before
@@ -1239,14 +1274,14 @@ public final class ConnexChannel {
      *                               if the frame decoder was holding bytes and the handler installed
      *                               under {@link PipelineSlots#ENCRYPTION_HANDOVER} is not protecting
      *                               the channel, if the packet dispatcher held back frames the peer sent
-     *                               after the switch packet, or if the phase being left holds nothing
-     *                               back, this call is made after the read that carried the switch
-     *                               packet and the most recent read that produced a frame produced
-     *                               more than one; the waiting
+     *                               after the switch packet, if this call is made from a task and
+     *                               the read that carried the switch packet produced more than one
+     *                               frame, or if this call is made from a task in a phase read in
+     *                               the clear, after the connection has handled a packet and while
+     *                               it is not paused behind one; the waiting
      *                               bytes and held frames have then been discarded undelivered, the
      *                               decoder refused, the violation fired into the pipeline and the
-     *                               channel closed before this method throws it - only in the last
-     *                               case were the frames behind the switch packet delivered before
+     *                               channel closed before this method throws it
      */
     public static void refusePlaintextPiggyBackedOnAHandover(final @NotNull Channel channel) {
         Objects.requireNonNull(channel, "channel");
@@ -1278,6 +1313,12 @@ public final class ConnexChannel {
             // the pipeline is the one route left that an asynchronous caller can still be listening
             // on.
             channel.config().setAutoRead(false);
+            if (channel.pipeline().get(PipelineSlots.PACKET_DISPATCHER)
+                    instanceof final PacketDispatcher dispatcher) {
+                // Whatever the check refused, nothing held back or taken back from the offload thread
+                // is passed on after it, also not to a phase that declared delivery after close.
+                dispatcher.refuseHeldFrames();
+            }
             channel.pipeline().fireExceptionCaught(violation);
             channel.close();
             throw violation;
@@ -1979,10 +2020,19 @@ public final class ConnexChannel {
                 enterPhaseNow(next);
                 return;
             }
+            final MoveAskedFor told = keepBackWhatFollowsACallFor(next);
             handOver(() -> {
-                sendNow(last);
-                enterPhaseNow(next);
-            });
+                boolean made = false;
+                try {
+                    sendNow(last);
+                    enterPhaseNow(next);
+                    made = true;
+                } finally {
+                    if (told != null) {
+                        told.carriedOut(made);
+                    }
+                }
+            }, told == null ? null : told.phaseSwitch());
         }
 
         /**
@@ -1996,11 +2046,24 @@ public final class ConnexChannel {
          * @param action what to carry out on the loop
          */
         private void handOver(final @NotNull Runnable action) {
+            handOver(action, null);
+        }
+
+        /**
+         * Does what {@link #handOver(Runnable)} does for a move the dispatcher was told of, and
+         * counts that move off if the loop will never carry it out.
+         *
+         * @param action what to carry out on the loop
+         * @param told   the switch that was told a move is coming, or {@code null} if none was
+         */
+        private void handOver(final @NotNull Runnable action, final @Nullable PhaseSwitch told) {
             this.handedOver.add(action);
             try {
                 this.channel.eventLoop().execute(this::carryOutWhatWasHandedOver);
             } catch (final RejectedExecutionException loopIsGone) {
-                this.handedOver.remove(action);
+                if (this.handedOver.remove(action) && told != null) {
+                    told.theMoveAskedForIsNotMade();
+                }
             }
         }
 
@@ -2330,7 +2393,93 @@ public final class ConnexChannel {
                 enterPhaseNow(newPhase);
                 return;
             }
-            handOver(() -> enterPhaseNow(newPhase));
+            final MoveAskedFor told = keepBackWhatFollowsACallFor(newPhase);
+            handOver(() -> {
+                boolean made = false;
+                try {
+                    enterPhaseNow(newPhase);
+                    made = true;
+                } finally {
+                    if (told != null) {
+                        told.carriedOut(made);
+                    }
+                }
+            }, told == null ? null : told.phaseSwitch());
+        }
+
+        /**
+         * Before a thread that is not the event loop asks for a phase that holds frames back: keeps
+         * what the peer sent behind this moment from a listener of the phase being left, until the
+         * event loop has made the move.
+         *
+         * <p>The move, and a handover queued after it, are carried out on the event loop, later.
+         * Without this, packets that already wait for the offload thread would be handed to the
+         * listener of the phase being left as soon as the listener that is running there returns, and
+         * a frame the event loop reads meanwhile would be handed to a listener on the event loop, in
+         * the clear and ahead of the handover. So the backlog is suspended, which keeps the offload
+         * thread from taking a further packet, and the dispatcher is told, which keeps the event loop
+         * from passing a further frame to a listener of its own. Both are in force before this
+         * returns, whichever thread calls: the listener of the packet the move is asked for, on the
+         * offload thread, or any other thread, also one a listener waits for.
+         *
+         * <p>A packet whose listener another thread's call overtakes - one the offload thread took, or
+         * a frame the event loop passed on, before this call - was handled before the move was asked
+         * for.
+         *
+         * <p>Once both are in force, the call also notes whether a listener call of this connection
+         * is running. Only then is the move asked for behind the packet of that call, before anything
+         * the peer sent after it was handled, and only then does a handover queued behind the move
+         * count as bound to that packet. A move asked for while no listener call runs still holds
+         * back what follows it, but binds no handover: whatever the peer sent behind the last packet
+         * has been handled in the clear by then.
+         *
+         * @param next the phase asked for
+         * @return the move that the switch was told of and that must be reported when it was carried
+         *         out, or {@code null} if the phase asked for holds nothing back or this connection is
+         *         not built yet
+         */
+        private @Nullable MoveAskedFor keepBackWhatFollowsACallFor(final @NotNull PhaseId next) {
+            final PhaseSwitch mechanism = this.phaseSwitch;
+            if (mechanism == null || !PacketDispatcher.holdsFramesBackIn(this.protocol, next)) {
+                return null;
+            }
+            mechanism.aMoveWasAskedFor();
+            final OrderedOffloadDispatcher.Backlog waiting = this.backlog;
+            if (waiting != null) {
+                waiting.suspend();
+                if (!this.channel.isOpen()) {
+                    // Closed underneath: nothing will make the move, and the end of the connection
+                    // may already have been handled on the event loop, so nothing would take the
+                    // suspension away. A channel is closed before that end is announced, so either
+                    // this sees it closed or the event loop sees the suspension.
+                    waiting.resume();
+                }
+            }
+            // Asked only now that nothing behind this moment reaches a listener: a call running now
+            // is one whose packet nothing has followed to a listener yet.
+            return new MoveAskedFor(mechanism, mechanism.isAListenerCallInProgress());
+        }
+
+        /**
+         * A move into a phase that holds frames back that a thread other than the event loop asked
+         * for, and whether it was asked for during a listener call of this connection.
+         *
+         * @param phaseSwitch         the switch that was told the move is coming
+         * @param duringAListenerCall whether a listener call of this connection was running once
+         *                            what follows the request was held back
+         */
+        private record MoveAskedFor(@NotNull PhaseSwitch phaseSwitch, boolean duringAListenerCall) {
+
+            /**
+             * Tells the switch, on the event loop, that the move has been made or declined. Only a
+             * move that was made and asked for during a listener call binds a handover queued
+             * behind it.
+             *
+             * @param made whether the move was made
+             */
+            void carriedOut(final boolean made) {
+                this.phaseSwitch.theMoveAskedForWasCarriedOut(made && this.duringAListenerCall);
+            }
         }
 
         /**

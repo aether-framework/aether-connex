@@ -47,9 +47,11 @@
         <p><code>uninstall</code> checks for this only in one case. Say you put an <code>SslHandler</code>, a <code>SniHandler</code>
             or an <code>OptionalSslHandler</code> in front of Connex after <code>install</code>, without a TLS handover. If bytes
             from the peer are still waiting when you call <code>uninstall</code>, it ends the connection with <code>AC3006</code>
-            and passes nothing on.</p>
+            and passes nothing on. The same happens if an <code>OptionalSslHandler</code> was there before
+            <code>install</code> and the peer did not start TLS.</p>
         <p>If you add TLS after <code>uninstall</code>, your handler behind TLS gets those bytes in the clear. Connex only knows
-            Netty's own TLS handlers, so a TLS handler of your own is not checked either.</p>
+            Netty's own TLS handlers, so a TLS handler of your own is not checked either. Nor is a connection that started
+            with TLS, if you take its TLS handler out and add another one later.</p>
     </chapter>
     <chapter title="Switch on the event loop" id="switch-on-the-event-loop">
         <p>Call <code>uninstall</code> on the event loop. A listener runs there, unless its phase is

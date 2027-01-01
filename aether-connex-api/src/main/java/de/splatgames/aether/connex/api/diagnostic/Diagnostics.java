@@ -1098,7 +1098,9 @@ public final class Diagnostics {
      * the frames it holds back during a pause against the same byte limit, in either dispatch mode,
      * so in such a phase this code is also raised on the event loop when more than the limit is held
      * back, for example when one read from the socket carries more than the limit behind a packet
-     * whose listener queued a task.
+     * whose listener queued a task. A frame held back counts as its length, and an empty frame as one
+     * byte; packets taken back from the offload thread by a move into such a phase are counted in the
+     * same sum.
      *
      * <p>The count is the connection's own and never a thread's, so this ends the connection whose
      * peer outran its listener and no other. A connection sharing that thread is unaffected, which

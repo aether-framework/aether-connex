@@ -2,6 +2,8 @@ package de.splatgames.aether.connex.crypto;
 
 import de.splatgames.aether.connex.ConnexChannel;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.ProtocolViolationException;
 import de.splatgames.aether.connex.api.protocol.DispatchMode;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
 import de.splatgames.aether.connex.api.protocol.PhaseAttributes;
@@ -17,6 +19,7 @@ import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
@@ -26,8 +29,10 @@ import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
+import io.netty.handler.ssl.SniHandler;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.util.DomainWildcardMappingBuilder;
 import io.netty.util.ReferenceCountUtil;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterEach;
@@ -48,10 +53,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Leaving the framework for TLS of the application's own: the listener of "switch" puts an
- * {@code SslHandler} first, its own handler last and uninstalls, at once or through
- * {@code execute}, over real loopback sockets. The peer writes "switch", a packet and a line of
- * plaintext at once. Nothing that arrived in the clear reaches the handler behind the TLS handler:
- * the uninstall refuses the connection instead of passing it on.
+ * {@code SslHandler} or an {@code SniHandler} first, its own handler last and uninstalls, at once or
+ * through {@code execute}, over real loopback sockets. The peer writes "switch", a packet and a line
+ * of plaintext at once. Nothing that arrived in the clear reaches the handler behind the TLS handler:
+ * the uninstall refuses the connection with {@code AC3006} instead of passing it on.
  */
 class UninstallBehindTlsSocketTest {
 
@@ -87,21 +92,37 @@ class UninstallBehindTlsSocketTest {
         this.loops.shutdownGracefully(0, 0, TimeUnit.MILLISECONDS).await(WAIT_SECONDS, TimeUnit.SECONDS);
     }
 
-    static Stream<Arguments> ways() {
-        return Stream.of(
-                Arguments.of(DispatchMode.EVENT_LOOP, false),
-                Arguments.of(DispatchMode.EVENT_LOOP, true),
-                Arguments.of(DispatchMode.ORDERED_OFFLOAD, true));
+    /**
+     * The TLS handler the listener puts in front of the framing layer.
+     */
+    enum Tls {
+        SSL_HANDLER,
+        SNI_HANDLER;
+
+        @NotNull ChannelHandler handlerFor(final @NotNull Channel channel) {
+            return this == SSL_HANDLER
+                    ? serverTls.newHandler(channel.alloc())
+                    : new SniHandler(new DomainWildcardMappingBuilder<>(serverTls).build());
+        }
     }
 
-    @ParameterizedTest(name = "{0} deferred={1}")
+    static Stream<Arguments> ways() {
+        return Stream.of(Tls.values()).flatMap(tls -> Stream.of(
+                Arguments.of(tls, DispatchMode.EVENT_LOOP, false),
+                Arguments.of(tls, DispatchMode.EVENT_LOOP, true),
+                Arguments.of(tls, DispatchMode.ORDERED_OFFLOAD, true)));
+    }
+
+    @ParameterizedTest(name = "{0} {1} deferred={2}")
     @MethodSource("ways")
-    void nothingThatArrivedInTheClearReachesTheHandlerBehindTls(final @NotNull DispatchMode mode,
+    void nothingThatArrivedInTheClearReachesTheHandlerBehindTls(final @NotNull Tls tls,
+                                                                final @NotNull DispatchMode mode,
                                                                 final boolean deferred) throws Exception {
         for (int repeat = 0; repeat < REPEATS; repeat++) {
             final ConnexChannel connex = ConnexChannel.forProtocol(protocol(mode), PacketDirection.TO_ACCEPTOR,
                     MAX_FRAME_LENGTH);
             final ByteArrayOutputStream app = new ByteArrayOutputStream();
+            final CompletableFuture<Throwable> reported = new CompletableFuture<>();
             final CompletableFuture<Channel> end = new CompletableFuture<>();
             try {
                 final Channel listening = new ServerBootstrap().group(this.loops)
@@ -114,8 +135,8 @@ class UninstallBehindTlsSocketTest {
                                         return;
                                     }
                                     final Runnable leave = () -> {
-                                        channel.pipeline().addFirst(serverTls.newHandler(channel.alloc()));
-                                        channel.pipeline().addLast(new Recording(app));
+                                        channel.pipeline().addFirst(tls.handlerFor(channel));
+                                        channel.pipeline().addLast(new Recording(app, reported));
                                         connex.uninstall(channel);
                                     };
                                     if (deferred) {
@@ -138,6 +159,10 @@ class UninstallBehindTlsSocketTest {
                 synchronized (app) {
                     assertThat(app.size()).as("bytes passed on behind the TLS handler").isZero();
                 }
+                assertThat(reported.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                        .as("the refusal reported to the pipeline")
+                        .isInstanceOfSatisfying(ProtocolViolationException.class, refusal ->
+                                assertThat(refusal.code()).isEqualTo(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER));
                 peer.close().sync();
                 listening.close().sync();
             } finally {
@@ -150,8 +175,11 @@ class UninstallBehindTlsSocketTest {
 
         private final ByteArrayOutputStream app;
 
-        Recording(final @NotNull ByteArrayOutputStream app) {
+        private final CompletableFuture<Throwable> reported;
+
+        Recording(final @NotNull ByteArrayOutputStream app, final @NotNull CompletableFuture<Throwable> reported) {
             this.app = app;
+            this.reported = reported;
         }
 
         @Override
@@ -170,6 +198,7 @@ class UninstallBehindTlsSocketTest {
 
         @Override
         public void exceptionCaught(final ChannelHandlerContext ctx, final Throwable cause) {
+            this.reported.complete(cause);
             ctx.close();
         }
     }

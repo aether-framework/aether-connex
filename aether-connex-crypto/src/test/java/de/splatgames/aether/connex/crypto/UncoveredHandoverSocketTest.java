@@ -61,9 +61,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * both ends and in both dispatch modes, with the peer's packets written at once.
  *
  * <p>Whichever way it is queued, the connection ends with {@code AC3006} and never goes on into TLS
- * with a packet behind the switch packet handled in the clear. A tail task is covered: the packet
- * behind the switch packet reaches no listener. The others are refused as in 0.1.1, after the
- * packet was delivered.
+ * with a packet behind the switch packet handled in the clear. A tail task runs behind the end of
+ * the pause of its packet, like everything queued after the listener returned, so it is refused as
+ * the others are.
  */
 class UncoveredHandoverSocketTest {
 
@@ -161,11 +161,6 @@ class UncoveredHandoverSocketTest {
                     .extracting(failure -> ((ProtocolViolationException) failure).code())
                     .isEqualTo(Diagnostics.PLAINTEXT_PIGGY_BACKED_ON_A_HANDOVER);
             this.connex.shutdownOffloadedDelivery().await(WAIT_SECONDS, TimeUnit.SECONDS);
-            if (way == Deferral.AFTER_ITERATION) {
-                assertThat(this.plaintextSide)
-                        .as("a tail task queued before the listener returned is covered")
-                        .isEmpty();
-            }
             assertThat(this.protectedSide).isEmpty();
             peer.close().sync();
         }

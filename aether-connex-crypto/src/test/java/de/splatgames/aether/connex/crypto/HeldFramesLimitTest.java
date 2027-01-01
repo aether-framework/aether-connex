@@ -70,6 +70,36 @@ class HeldFramesLimitTest {
         }
     }
 
+    /**
+     * An empty frame carries no bytes of its own, and is counted all the same: a pause behind the first
+     * packet with many empty frames behind it in the same read ends the connection rather than holding
+     * every one of them.
+     */
+    @Test
+    void emptyFramesHeldPastTheQueueLimitRefuseTheConnection() {
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        final List<String> delivered = new ArrayList<>();
+        try {
+            ConnexChannel.forProtocol(protocol(), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
+                    .install(channel, (phase, connection) -> (HelloListener) packet -> delivered.add(packet.name()));
+            final ByteBuf read = channel.alloc().buffer();
+            read.writeBytes(framed("packet-0"));
+            // Length prefixes of zero with nothing behind them: empty frames, many more than the
+            // limit has bytes.
+            read.writeZero(16 * QUEUE_LIMIT);
+            final Throwable refusal = catchThrowable(() -> channel.writeInbound(read));
+            final Throwable reported = refusal != null ? refusal : catchThrowable(channel::checkException);
+
+            assertThat(reported).isInstanceOf(ProtocolViolationException.class)
+                    .extracting(failure -> ((ProtocolViolationException) failure).code())
+                    .isEqualTo(Diagnostics.OFFLOAD_BACKLOG_TOO_LONG);
+            assertThat(channel.isOpen()).isFalse();
+            assertThat(delivered).as("only the packet that started the pause").containsExactly("packet-0");
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
     private static Protocol protocol() {
         return new PacketRegistry()
                 .declarePhase(LOGIN, PhaseAttributes.defaults().withOffloadQueueLimit(QUEUE_LIMIT))
