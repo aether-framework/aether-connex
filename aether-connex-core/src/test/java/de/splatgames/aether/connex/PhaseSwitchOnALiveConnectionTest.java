@@ -3,6 +3,8 @@ package de.splatgames.aether.connex;
 import de.splatgames.aether.connex.api.buffer.PacketBuffer;
 import de.splatgames.aether.connex.api.codec.Codec;
 import de.splatgames.aether.connex.api.connection.Connection;
+import de.splatgames.aether.connex.api.diagnostic.Diagnostics;
+import de.splatgames.aether.connex.api.diagnostic.PhaseBoundaryRefusedException;
 import de.splatgames.aether.connex.api.packet.Packet;
 import de.splatgames.aether.connex.api.packet.PacketListener;
 import de.splatgames.aether.connex.api.protocol.PacketDirection;
@@ -14,6 +16,7 @@ import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -135,6 +139,14 @@ class PhaseSwitchOnALiveConnectionTest {
                     .as("so the refusal that would throw on the event loop closes the connection "
                             + "instead, exactly as an undeclared transition does")
                     .isTrue();
+            final Throwable reported = peer.reported().get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertThat(reported)
+                    .as("the close is reported to the pipeline as the refusal of the gate")
+                    .isInstanceOfSatisfying(PhaseBoundaryRefusedException.class, refusal ->
+                            assertThat(refusal.code()).isEqualTo(Diagnostics.PHASE_REQUIRES_A_PROTECTED_CHANNEL));
+            assertThat(peer.acceptorSide().phase())
+                    .as("a refused move leaves the connection in the phase it was in")
+                    .isEqualTo(LOGIN);
         } finally {
             peer.close();
         }
@@ -175,6 +187,7 @@ class PhaseSwitchOnALiveConnectionTest {
                 ConnexChannel.forProtocol(protocol, PacketDirection.TO_INITIATOR, MAX_FRAME_LENGTH);
         final AtomicReference<Connection> acceptorSide = new AtomicReference<>();
         final AtomicReference<Channel> accepted = new AtomicReference<>();
+        final CompletableFuture<Throwable> reported = new CompletableFuture<>();
         final CountDownLatch installed = new CountDownLatch(1);
 
         final Channel server = new ServerBootstrap()
@@ -185,6 +198,7 @@ class PhaseSwitchOnALiveConnectionTest {
                     protected void initChannel(final LocalChannel child) {
                         acceptorSide.set(acceptorInstaller.install(child,
                                 (phase, connection) -> new AcceptorRecorder()));
+                        child.pipeline().addLast(new FirstFailure(reported));
                         accepted.set(child);
                         installed.countDown();
                     }
@@ -208,7 +222,7 @@ class PhaseSwitchOnALiveConnectionTest {
                 .submit(() -> initiatorInstaller.install(client, (phase, connection) -> heard.on(connection)))
                 .get(WAIT_SECONDS, TimeUnit.SECONDS);
         assertThat(installed.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
-        return new Peer(server, client, accepted.get(), acceptorSide.get(), initiatorSide, heard);
+        return new Peer(server, client, accepted.get(), acceptorSide.get(), initiatorSide, heard, reported);
     }
 
     private static Protocol protocol() {
@@ -253,7 +267,8 @@ class PhaseSwitchOnALiveConnectionTest {
                         @NotNull Channel accepted,
                         @NotNull Connection acceptorSide,
                         @NotNull Connection initiatorSide,
-                        @NotNull InitiatorRecorder heard) {
+                        @NotNull InitiatorRecorder heard,
+                        @NotNull CompletableFuture<Throwable> reported) {
 
         // Runs an empty task on each end's loop and waits for it, which is done only once every task
         // queued ahead of it - the switch this test asked for among them - has run.
@@ -272,6 +287,23 @@ class PhaseSwitchOnALiveConnectionTest {
             this.client.close().sync();
             this.accepted.close().sync();
             this.server.close().sync();
+        }
+    }
+
+    // The last handler of the acceptor: keeps the first failure reported to the pipeline, and closes
+    // the connection on it as the tail would.
+    private static final class FirstFailure extends ChannelInboundHandlerAdapter {
+
+        private final CompletableFuture<Throwable> reported;
+
+        private FirstFailure(final @NotNull CompletableFuture<Throwable> reported) {
+            this.reported = reported;
+        }
+
+        @Override
+        public void exceptionCaught(final ChannelHandlerContext ctx, final Throwable cause) {
+            this.reported.complete(cause);
+            ctx.close();
         }
     }
 

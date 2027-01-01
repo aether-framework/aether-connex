@@ -7,6 +7,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.ByteToMessageDecoder;
 import io.netty.util.ReferenceCountUtil;
 import org.jetbrains.annotations.NotNull;
@@ -211,6 +212,15 @@ public final class FrameDecoder extends ByteToMessageDecoder {
     // asks about the read that carried its own packet.
     private boolean countStartsOver;
 
+    // Set by the first read that carries bytes, which is when firstBytesCameThroughTls is decided.
+    private boolean sawBytes;
+
+    // Whether a handler that refuses anything but TLS records was ahead of this decoder when the first
+    // bytes reached it. Asked at an uninstall: a pipeline that held a TLS handler at the install does
+    // not prove that this connection reads through TLS, because an OptionalSslHandler leaves again for
+    // a peer that starts none. What was ahead when the first bytes arrived does.
+    private boolean firstBytesCameThroughTls;
+
     // Set while keepWaitingBytesInABufferOfTheirOwnSize hands Netty the empty read that makes the
     // cumulator copy the waiting bytes rather than add to them.
     private boolean compacting;
@@ -298,6 +308,11 @@ public final class FrameDecoder extends ByteToMessageDecoder {
                             + "no longer belongs to it. A handler positioned ahead of the framing "
                             + "layer must not decode and forward inbound data synchronously out of "
                             + "its own read; hand it on from the event loop instead.");
+        }
+        if (!this.sawBytes && message instanceof final ByteBuf bytes && bytes.isReadable()) {
+            // Decided once, on the first bytes: a field read on every later read and nothing else.
+            this.sawBytes = true;
+            this.firstBytesCameThroughTls = EncryptionGate.refusesPlaintextAheadOf(ctx.pipeline(), ctx.name());
         }
         this.delivering = true;
         this.countStartsOver = true;
@@ -535,6 +550,32 @@ public final class FrameDecoder extends ByteToMessageDecoder {
      */
     boolean isDeliveringARead() {
         return this.delivering;
+    }
+
+    /**
+     * Returns whether what this decoder has read came through TLS, judged by what stood ahead of it
+     * when the first bytes reached it: {@code true} if a handler that refuses anything which is not a
+     * TLS record - {@code SslHandler}, or {@code SniHandler} - was ahead of it then.
+     *
+     * <p>Asked at an uninstall, for a connection whose pipeline held a TLS handler at the install.
+     * With an {@code SslHandler} or a {@code SniHandler} there, the first bytes arrive behind an
+     * {@code SslHandler}. With an {@code OptionalSslHandler} there, they arrive behind the
+     * {@code SslHandler} it replaced itself by if the peer started TLS, and behind nothing if the
+     * peer did not: that connection reads in the clear, and a TLS handler the application puts ahead
+     * of it later did not read what it holds.
+     *
+     * <p>A decoder that has read no bytes yet answers for the pipeline as it is now. Package-private
+     * and called on the connection's own event loop.
+     *
+     * @param pipeline the pipeline this decoder is installed in
+     * @param ownSlot  the slot this decoder is installed under
+     * @return whether the bytes this decoder has read, or would read now, came through TLS
+     * @since 0.1.3
+     */
+    boolean readsThroughTls(final @NotNull ChannelPipeline pipeline, final @NotNull String ownSlot) {
+        return this.sawBytes
+                ? this.firstBytesCameThroughTls
+                : EncryptionGate.refusesPlaintextAheadOf(pipeline, ownSlot);
     }
 
     /**

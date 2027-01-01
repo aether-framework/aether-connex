@@ -14,11 +14,13 @@ import de.splatgames.aether.connex.api.registry.PacketRegistry;
 import de.splatgames.aether.connex.api.registry.Protocol;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.EventLoopGroup;
@@ -174,6 +176,31 @@ class WritesThatWaitOrFailTest {
     }
 
     @Test
+    void isWritableAnswersTrueWithExactlyHalfTheLimitWaitingAndFalseWithOneByteMore() {
+        final EmbeddedChannel atHalf = new EmbeddedChannel();
+        final EmbeddedChannel pastHalf = new EmbeddedChannel();
+        try {
+            final Connection half = waitingOn(atHalf, 500);
+            final Connection more = waitingOn(pastHalf, 501);
+
+            assertThat(atHalf.isWritable())
+                    .as("Netty's own high water mark, 64 KiB, is far away, so only the half counts")
+                    .isTrue();
+            assertThat(half.isWritable())
+                    .as("500 of a limit of 1,000 bytes waiting is not more than half the limit")
+                    .isTrue();
+            assertThat(pastHalf.isWritable()).isTrue();
+            assertThat(more.isWritable())
+                    .as("501 of a limit of 1,000 bytes waiting is more than half the limit")
+                    .isFalse();
+            assertThat(pastHalf.isOpen()).as("not writable is not yet a reason to close").isTrue();
+        } finally {
+            atHalf.finishAndReleaseAll();
+            pastHalf.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void aWriteWhosePromiseFailsAtOnceClosesTheConnectionAndIsAnnounced() {
         final EmbeddedChannel channel = new EmbeddedChannel(new FailingWrites());
         final Connection connection = installedInto(channel);
@@ -290,6 +317,22 @@ class WritesThatWaitOrFailTest {
     private static Connection installedInto(final @NotNull EmbeddedChannel channel) {
         return ConnexChannel.forProtocol(protocol(), PacketDirection.TO_ACCEPTOR, MAX_FRAME_LENGTH)
                 .install(channel, (phase, established) -> new Quiet());
+    }
+
+    // Installs with a limit of 1,000 bytes and leaves exactly the given number of bytes, as Netty
+    // counts them, waiting in the channel's outbound buffer: written and not flushed, as bytes wait
+    // that the socket has not taken yet. Netty adds a fixed overhead to each message, so an empty
+    // message measures it first, and a second message brings the sum to the given number.
+    private static Connection waitingOn(final @NotNull EmbeddedChannel channel, final long bytes) {
+        final Connection connection = ConnexChannel.forProtocol(protocol(), PacketDirection.TO_ACCEPTOR, 64, 1_000)
+                .install(channel, (phase, established) -> new Quiet());
+        final ChannelOutboundBuffer waiting = channel.unsafe().outboundBuffer();
+        assertThat(waiting.totalPendingWriteBytes()).as("nothing waits after the install").isZero();
+        channel.pipeline().firstContext().write(Unpooled.EMPTY_BUFFER);
+        final long overhead = waiting.totalPendingWriteBytes();
+        channel.pipeline().firstContext().write(Unpooled.buffer().writeZero((int) (bytes - 2 * overhead)));
+        assertThat(waiting.totalPendingWriteBytes()).as("bytes waiting").isEqualTo(bytes);
+        return connection;
     }
 
     private static Announced announcedOn(final @NotNull Channel channel) {

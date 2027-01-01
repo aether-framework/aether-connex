@@ -59,6 +59,7 @@ SE-tls-server	secure	Encryption and compression	20	secure/encrypt-a-server-with-
 SE-tls-client	secure	Encryption and compression	30	secure/connect-a-client-with-tls.topic	howto	Connect a client with TLS	A07	todo	-	200	900	-	-	-
 SE-tls-test	secure	Encryption and compression	40	secure/create-certificates-for-tests.topic	howto	Create certificates for development	A07	todo	-	200	900	-	-	-
 SE-tls-custom	secure	Encryption and compression	50	secure/start-tls-after-a-first-packet.topic	howto	Start TLS later or with client certificates	A07	todo	-	200	900	-	-	-
+SE-tls-switch	secure	Encryption and compression	55	secure/when-a-switch-to-tls-goes-ahead.topic	concept	When a switch to TLS goes ahead	A07	todo	-	400	1400	-	-	-
 SE-compress	secure	Encryption and compression	60	secure/compress-packets.topic	howto	Compress packets	A07	todo	-	200	900	-	-	-
 SE-hostile	secure	Hostile peers	70	secure/what-a-hostile-peer-can-try.topic	concept	What a hostile peer can try	A08	todo	-	400	1400	-	-	-
 SE-exposed	secure	Hostile peers	80	secure/put-a-server-on-the-internet.topic	howto	Put a server on the internet	A08	todo	-	200	900	-	-	-

@@ -222,9 +222,17 @@ public final class PhaseAttributes {
      *
      * <p>The bytes of a frame are what the peer sent, not what the decoded packet weighs on the heap,
      * which depends on the packet's own fields. Choose the limit with that in mind. A phase on the
-     * event loop has no such queue, and the value is ignored there. When packets of several offloaded
-     * phases wait at the same time, they are counted together, against the limit of the phase the new
-     * packet arrived in.
+     * event loop has no such queue. The limit applies there too, to a plaintext phase with a declared
+     * transition into a phase declared {@code ENCRYPTED}: the frames it holds back during a pause, up
+     * to all further frames of one read from the socket, count against it in either dispatch mode, so
+     * such a phase needs a limit of at least the largest read it is to accept. Frames held back behind
+     * a move into such a phase that {@code requestPhase} or {@code sendAndRequestPhase} asked for and
+     * that is not made yet count against the limit of the phase the connection is still in. A frame
+     * held back counts as its length, and an empty frame as one byte. Packets of an offloaded phase
+     * that a move into such a phase takes back from the offload thread are counted in one sum with
+     * the frames held back, against the limit of the phase the connection is in when a further frame
+     * would be held. When packets of several offloaded phases wait at the same time, they are counted
+     * together, against the limit of the phase the new packet arrived in.
      *
      * {@snippet lang=java :
      * // A login that waits for a database: a handful of small packets is all an honest peer sends.
@@ -259,6 +267,12 @@ public final class PhaseAttributes {
      * {@link de.splatgames.aether.connex.api.connection.Connection#close()}, when Connex closed it
      * for a violation, or when the channel was closed by the peer or the network. A packet whose
      * listener is already running is not affected; the listener finishes.
+     *
+     * <p>The rule covers a complete packet that the peer sent right before it closed. The event loop
+     * can read the peer's end before the offload thread has taken the packet, also when that thread
+     * has nothing else to do, so whether such a packet reaches its listener depends on timing. A
+     * protocol whose last packet must arrive lets the peer wait for an answer before it closes, or
+     * declares {@code true} here.
      *
      * <p>{@code true} asks for the behaviour of 0.1.0, in which every packet that was handed over is
      * delivered, also after the end. Use it for packets that must not be lost once read, such as

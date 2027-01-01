@@ -85,7 +85,7 @@
             <tr><td>Dispatch</td><td>on the event loop, <code>EVENT_LOOP</code></td></tr>
             <tr><td>Encryption</td><td><code>PLAINTEXT</code>, encryption is not required</td></tr>
             <tr><td>Bytes that wait for an offloaded listener</td><td>1 MiB for each connection, change it with <code>withOffloadQueueLimit</code></td></tr>
-            <tr><td>Waiting packets of a connection that has ended</td><td>skipped, unless <code>withDeliveryAfterClose(true)</code></td></tr>
+            <tr><td>Waiting packets of a connection that has ended</td><td>skipped and released at once, unless <code>withDeliveryAfterClose(true)</code></td></tr>
         </table>
         <p>Pass <code>PhaseAttributes</code> to <code>declarePhase</code> to change one of them.</p>
     </chapter>
