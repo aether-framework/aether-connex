@@ -102,6 +102,7 @@ class HandoverAfterAnUnboundMoveSocketTest {
 
     enum Transport {
         NIO,
+        /** On Linux, where it must be available; skipped elsewhere. */
         EPOLL,
         /** Where the kernel offers io_uring; skipped where it does not. */
         IO_URING,
@@ -163,6 +164,8 @@ class HandoverAfterAnUnboundMoveSocketTest {
                                                              final @NotNull Move move,
                                                              final @NotNull Handover way) throws Exception {
         if (transport == Transport.EPOLL) {
+            Assumptions.assumeTrue(System.getProperty("os.name", "").startsWith("Linux"),
+                    "epoll exists only on Linux");
             Epoll.ensureAvailability();
         }
         if (transport == Transport.IO_URING) {
